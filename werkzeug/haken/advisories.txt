@@ -1,0 +1,14 @@
+# Mär — an audio player for self-hosted open ecosystems
+# Copyright (C) 2026 Laurenz Schröder
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+#
+# Known advisories for crates in Cargo.lock. One per line, fields separated
+# by " | ": crate, first fixed version, advisory id, date of the lookup,
+# source, reason. tests/test_advisories.py fails while Cargo.lock holds a
+# version below the fixed one, and for an entry whose crate is no longer in
+# Cargo.lock. A newer lookup adds lines here; an entry leaves only with its
+# crate.
+ctutils | 0.4.4 | RUSTSEC-2026-0385 | 2026-11-16 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0385 | mask generation and u128 comparisons not constant time
+libsqlite3-sys | 0.39.0 | RUSTSEC-2026-0459 | 2026-11-16 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0459 | bundled SQLite can return uninitialised page cache memory with a crafted database and WAL pair
+tokio | 1.53.3 | RUSTSEC-2026-0386 | 2026-11-16 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0386 | AsyncFd constructors violate I/O safety

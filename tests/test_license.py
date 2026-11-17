@@ -57,6 +57,7 @@ ROOT_FILES = ("Dockerfile", "compose.yaml", "Cargo.toml", "abruf/Cargo.toml", ".
 
 #: Exempt, each with the reason at the entry — not in a list elsewhere.
 EXEMPT = {
+    "werkzeug/haken/advisories.txt": "a list the advisory fence reads; it carries the header as comment lines",
     "werkzeug/haken/commit-msg": "a git hook, whose name git fixes without a suffix; it carries the header, "
                                  "the collection only knows suffixes",
     "werkzeug/haken/pre-commit": "a git hook, whose name git fixes without a suffix; it carries the header, "
