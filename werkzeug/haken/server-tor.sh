@@ -11,13 +11,21 @@
 # when one rule breaks:
 #   - an access value in an added line of any new commit, after the patterns
 #     of werkzeug/haken/muster.txt, read as rules.py reads them;
-#   - an author other than the agreed one;
+#   - an author or a committer other than the agreed one;
 #   - an attribution trailer in a message;
+#   - a new annotated tag whose tagger is not the agreed one;
 #   - the deletion of dev, or a push to dev that is not a fast-forward;
 #   - a head of a branch other than main without the note of a green run of
 #     push.sh for exactly its tree, with at least one case (main and tags
 #     are guarded by the protection rules of the server, which only the
 #     owner may pass).
+# A new commit is one that no branch and no tag of the server reaches before
+# the push (git rev-list --not --branches --tags), on a branch and on a tag
+# alike. The old commits Forgejo keeps under refs/pull/* are not part of it:
+# a push that brings them back onto a branch or a tag brings new commits.
+# Refs outside refs/heads and refs/tags pass unchecked; Forgejo writes
+# refs/pull itself, and refs/notes/lauf carries no commit of a branch.
+# A step it cannot measure refuses the push.
 # It needs bash, git and the grep and awk of BusyBox, nothing else. It writes
 # "tor: checked" when it lets a push through and one line
 # "tor: refused: <reason>: <detail>" for each rule broken; a detail never
@@ -104,9 +112,11 @@ check_path() {
 }
 
 check_commit() {
-    local commit="$1" author base status path source
+    local commit="$1" author committer base status path source
     author="$(git log -1 --format='%an <%ae>' "$commit")"
     [ "$author" = "$AUTHOR" ] || refuse "the author" "$(short "$commit") $author"
+    committer="$(git log -1 --format='%cn <%ce>' "$commit")"
+    [ "$committer" = "$AUTHOR" ] || refuse "the committer" "$(short "$commit") $committer"
     if git log -1 --format=%B "$commit" | grep -qiE '^(co-authored-by|generated with|signed-off-by: claude)'; then
         refuse "a trailer" "$(short "$commit")"
     fi
@@ -134,11 +144,43 @@ has_green_note() {
         && printf '%s\n' "$text" | grep -qE "(^| )tree=$tree( |$)"
 }
 
+# The tags the server holds before the push: a tag object among them is not new.
+git for-each-ref --format='%(objectname)' refs/tags > "$TMP/known-tags" \
+    || { echo "tor: refused: not measurable: the tags of the server" >&2; exit 1; }
+
+check_tag_objects() {
+    local ref="$1" obj="$2" body tagger
+    while [ "$(git cat-file -t "$obj" 2>/dev/null)" = tag ]; do
+        grep -qxF -e "$obj" "$TMP/known-tags" && return 0
+        body="$(git cat-file tag "$obj")" || { refuse "not measurable" "$ref"; return 0; }
+        tagger="$(printf '%s\n' "$body" | sed -n '/^$/q; s/^tagger \(.*>\) [0-9][0-9]* [-+][0-9][0-9]*$/\1/p')"
+        [ "$tagger" = "$AUTHOR" ] || refuse "the tagger" "$ref ${tagger:-none}"
+        obj="$(printf '%s\n' "$body" | sed -n '/^$/q; s/^object //p')"
+    done
+    return 0
+}
+
+# Every new commit of a ref, or a refusal when they cannot be listed.
+check_new_commits() {
+    local ref="$1" new="$2" commit
+    git rev-list "$new" --not --branches --tags > "$TMP/new" 2>/dev/null \
+        || { refuse "not measurable" "$ref"; return 0; }
+    while read -r commit <&3; do
+        check_commit "$commit"
+    done 3< "$TMP/new"
+}
+
 count=0
 while read -r old new ref; do
     count=$((count + 1))
     case "$ref" in
         refs/heads/*) ;;
+        refs/tags/*)
+            [ "$new" = "$ZERO" ] && continue
+            git cat-file -e "$new" 2>/dev/null || { refuse "not measurable" "$ref"; continue; }
+            check_tag_objects "$ref" "$new"
+            check_new_commits "$ref" "$new"
+            continue ;;
         *) continue ;;
     esac
     branch="${ref#refs/heads/}"
@@ -149,9 +191,8 @@ while read -r old new ref; do
     if [ "$branch" = dev ] && [ "$old" != "$ZERO" ] && ! git merge-base --is-ancestor "$old" "$new"; then
         refuse "not a fast-forward" "$ref"
     fi
-    for commit in $(git rev-list "$new" --not --all); do
-        check_commit "$commit"
-    done
+    git cat-file -e "$new" 2>/dev/null || { refuse "not measurable" "$ref"; continue; }
+    check_new_commits "$ref" "$new"
     if [ "$branch" != main ] && ! has_green_note "$new"; then
         refuse "no note of a green run" "$ref at $(short "$new")"
     fi
