@@ -350,6 +350,49 @@ verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^# api_key')" "P24 the lever
 verdict refuse "$(run_push "$green")" "P24 a commit past the hooks stored an access value in a comment line"
 "$GIT" reset -q --hard origin/dev
 
+# P25 to P28: push.sh reads the whole header line, its name too; a name that
+# is no plain name is given by its number, so a value inside it never shows.
+VALUE_Q="$(printf 'q%.0s' $(seq 20))"
+header_push() {
+    local case="$1" line="$2" what="$3" stamp commit
+    stamp="$(date +%s) +0000"
+    commit="$(printf 'tree %s\nparent %s\nauthor %s <%s> %s\ncommitter %s <%s> %s\n%s\n\nAdd a commit with a header\n' \
+        "$("$GIT" rev-parse HEAD^{tree})" "$("$GIT" rev-parse HEAD)" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" \
+        "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" "$line" | "$GIT" hash-object -t commit -w --stdin)"
+    [ -n "$commit" ] || { echo "not measured: the commit of $case cannot be written"; exit 2; }
+    "$GIT" reset -q --hard "$commit"
+    verdict refuse "$(run_push "$green")" "$case $what"
+    if grep -qF "header 5" "$WORK/err" && ! grep -qF "$VALUE_Q" "$WORK/err"; then got=numbered; else got="not numbered"; fi
+    verdict numbered "$got" "$case the refusal gives the header by its number, not the value"
+    "$GIT" reset -q --hard origin/dev
+}
+header_push P25 "$L_TOKEN" "a header whose name is the key word carries an access value"
+header_push P26 "$(printf 'api_key="%s"' "$VALUE_Q")" "a header that is all name carries an access value"
+header_push P27 "$(printf '%s: Bearer %s' authorization "$VALUE_Q")" "a header carries an authorization value"
+header_push P28 "$(printf 'password: "%s"' "$VALUE_Q")" "a header carries a password"
+
+# P29: a name of plain form that meets a pattern itself is given by its
+# number. No pattern of muster.txt meets a bare word, so the case brings one
+# of its own; push.sh wants a clean tree, so the case asks rules.py commit,
+# the step push.sh runs for each commit, and puts the file back.
+stamp="$(date +%s) +0000"
+P29="$(printf 'tree %s\nparent %s\nauthor %s <%s> %s\ncommitter %s <%s> %s\nzz-probe harmless\n\nAdd a commit with a probe header\n' \
+    "$("$GIT" rev-parse HEAD^{tree})" "$("$GIT" rev-parse HEAD)" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" \
+    "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" | "$GIT" hash-object -t commit -w --stdin)"
+[ -n "$P29" ] || { echo "not measured: the commit of P29 cannot be written"; exit 2; }
+rules_commit() {
+    if python3 -I "$HAKEN/rules.py" commit "$P29" > /dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+}
+verdict pass "$(rules_commit)" "P29 the lever: with the patterns of muster.txt the commit passes"
+cp werkzeug/haken/muster.txt "$WORK/muster.saved" || { echo "not measured: the patterns cannot be saved"; exit 2; }
+echo "access zz-probe" >> werkzeug/haken/muster.txt
+verdict refuse "$(rules_commit)" "P29 a header name of plain form that meets a pattern"
+if grep -qF "header 5" "$WORK/err" && ! grep -qF "zz-probe" "$WORK/err"; then got=numbered; else got="not numbered"; fi
+verdict numbered "$got" "P29 the refusal gives that header by its number, not its name"
+cp "$WORK/muster.saved" werkzeug/haken/muster.txt
+[ -z "$("$GIT" status --porcelain)" ] || { echo "not measured: the patterns were not put back"; exit 2; }
+"$GIT" reset -q --hard origin/dev
+
 # P10: the branch moves while the hook runs; the hook compares at the end.
 "$GIT" commit -q --allow-empty -m "The measured commit"
 old="$("$GIT" rev-parse HEAD)"

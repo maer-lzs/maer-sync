@@ -445,5 +445,57 @@ printf 'An inner release\n\n%s\n' "$L_TOKEN" > "$TAGMSG"; "$GIT" tag -a -F "$TAG
 verdict absent "$got" "S35 the lever: the server does not hold the inner tag"
 verdict "refused:an access value" "$(push_result origin refs/tags/s35)" "S35 an access value in the message of an inner tag"
 
+# S36 to S40: the patterns read the whole header line, its name too, since
+# every pattern begins with its key word. A name that is no plain name is
+# given by its number, so a value inside the name never shows. The added
+# header is the fifth: tree, parent, author and committer come first.
+header_case() {
+    local case="$1" line="$2" what="$3"
+    fresh
+    local commit
+    commit="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add a commit with a header" "$line" "$("$GIT" rev-parse HEAD)")"
+    [ -n "$commit" ] || { echo "not measured: the commit of $case cannot be written"; exit 2; }
+    "$GIT" reset -q --hard "$commit"; note green
+    verdict 1 "$("$GIT" cat-file commit HEAD | grep -cF -e "$line")" "$case the lever: the object carries the header"
+    if "$GIT" fsck --no-progress > /dev/null 2>&1; then got=green; else got=red; fi
+    verdict green "$got" "$case the lever: fsck takes the object"
+    verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "$case $what"
+    verdict named "$(detail "header 5")" "$case the refusal gives the header by its number, not the value"
+}
+header_case S36 "$L_TOKEN" "an access value in a header whose name is the key word"
+header_case S37 "$(printf 'api_key="%s"' "$TOKVAL")" "an access value in a header that is all name"
+header_case S38 "$(printf '%s: Bearer %s' authorization "$TOKVAL")" "an authorization value in a header"
+header_case S39 "$(printf 'password: "%s"' "$TOKVAL")" "a password in a header"
+
+fresh
+S40="$(raw_tag s40 "$("$GIT" rev-parse origin/dev)" "A release" "$(printf 'api_key="%s"' "$TOKVAL")")"
+[ -n "$S40" ] || { echo "not measured: the tag of S40 cannot be written"; exit 2; }
+"$GIT" update-ref refs/tags/s40 "$S40"
+verdict "refused:an access value" "$(push_result origin refs/tags/s40)" "S40 an access value in a header of a tag that is all name"
+verdict named "$(detail "s40 header 5")" "S40 the refusal gives the header by its number, not the value"
+
+# S41: a name of plain form that meets a pattern itself is given by its
+# number too. No pattern of muster.txt meets a bare word, so the witness
+# brings a pattern of its own for this one case and puts back the file the
+# gate held before.
+fresh
+S41="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add a commit with a probe header" "zz-probe harmless" "$("$GIT" rev-parse HEAD)")"
+[ -n "$S41" ] || { echo "not measured: the commit of S41 cannot be written"; exit 2; }
+"$GIT" reset -q --hard "$S41"; note green
+cp "$ORIGIN/hooks/pre-receive.muster" "$WORK/muster.saved" || { echo "not measured: the patterns cannot be saved"; exit 2; }
+{ cat "$WORK/muster.saved"; echo "access zz-probe"; } > "$ORIGIN/hooks/pre-receive.muster"
+verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S41 a header name of plain form that meets a pattern"
+if grep -qF "header 5" "$WORK/out" && ! grep -qF "zz-probe" "$WORK/out"; then got=numbered; else got="not numbered"; fi
+verdict numbered "$got" "S41 the refusal gives that header by its number, not its name"
+cp "$WORK/muster.saved" "$ORIGIN/hooks/pre-receive.muster"
+cmp -s "$WORK/muster.saved" "$ORIGIN/hooks/pre-receive.muster" \
+    || { echo "not measured: the patterns were not put back"; exit 2; }
+# The lever is a commit of its own, so it is new whatever came of the case.
+fresh
+S41B="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add another commit with a probe header" "zz-probe harmless" "$("$GIT" rev-parse HEAD)")"
+[ -n "$S41B" ] || { echo "not measured: the lever commit of S41 cannot be written"; exit 2; }
+"$GIT" reset -q --hard "$S41B"; note green
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S41 the lever: with the patterns the gate held before, the same header goes through"
+
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]
