@@ -22,6 +22,8 @@ AUTHOR_MAIL=352619651+maer-lzs@users.noreply.github.com
 ROLE="$(grep -v '^#' "$SOURCE/tests/role-names.txt" | grep -m1 .)" || { echo "not measured: no list of names"; exit 2; }
 ROLE_CAPITAL="$(echo "${ROLE:0:1}" | tr '[:lower:]' '[:upper:]')${ROLE:1}"
 ROLE_UPPER="$(echo "$ROLE" | tr '[:lower:]' '[:upper:]')"
+# A value built at run time, so this file carries none of the forms it tests.
+L_TOKEN="$(printf 'api_key = "%s"' "$(printf 'q%.0s' $(seq 20))")"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/haken-zeugen.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
@@ -97,6 +99,51 @@ expect refuse "M7 message is German"                docs/c.md "three" "Die Sitzu
 expect pass   "M8 English message"                  docs/c.md "four" "Keeps the session for one hour"
 expect pass   "M8 message names the app with its umlaut" docs/c.md "five" "Mär keeps the store"
 expect pass   "M8 message quotes a German sentence" docs/c.md "six" 'The reply said "Die Sitzung ist abgelaufen" before'
+expect refuse "M9 message carries an access value"  docs/c.md "thirteen" "$(printf 'Rotate a key\n\n%s' "$L_TOKEN")"
+expect pass   "M9 message names the token without a value" docs/c.md "fourteen" "Rotate the token of the service"
+
+# M10 to M17: the rules read the message git stores. Without an editor
+# (-m, -F) git keeps its comment lines, so the rules read them; in the
+# editor git drops them, and with -v everything below the scissors line.
+MSGFILE="$WORK/message"
+from_file() {
+    local want="$1" name="$2" file="$3" got
+    printf '%s\n' "$4" > "$MSGFILE"
+    printf 'a line\n' >> "$file"; "$GIT" add "$file"
+    if "$GIT" commit -q -F "$MSGFILE" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+    verdict "$want" "$got" "$name"
+    "$GIT" reset -q --hard origin/dev
+}
+printf 'Rotate a key\n\n# %s\n' "$L_TOKEN" > "$MSGFILE"
+printf 'a line\n' >> docs/c.md; "$GIT" add docs/c.md; "$GIT" commit -q --no-verify -F "$MSGFILE"
+verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^# api_key')" "M10 the lever: git stores a comment line given with -F"
+"$GIT" reset -q --hard origin/dev
+from_file refuse "M10 an access value in a comment line with -F" docs/c.md "$(printf 'Rotate a key\n\n# %s' "$L_TOKEN")"
+from_file refuse "M13 a role in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The %s session' "$ROLE")"
+from_file refuse "M14 a channel code in a comment line with -F" docs/c.md "$(printf 'Keep the session\n\n# Builds K-EQ-13')"
+from_file refuse "M15 a decision in a comment line with -F"     docs/c.md "$(printf 'Keep the session\n\n# As decided')"
+from_file refuse "M16 a dash in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The store \342\200\224 one file')"
+from_file refuse "M17 German in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# Die Sitzung wird nicht mehr gehalten')"
+
+# M12, M10b: in the editor the template of git is no message. An editor that
+# writes a subject above it stands in for a person.
+cat > "$WORK/editor" <<'ED'
+#!/bin/sh
+cp "$1" "$1.seen"
+{ echo "Keep the session for one hour"; cat "$1"; [ -z "${APPEND:-}" ] || echo "$APPEND"; } > "$1.new" && mv "$1.new" "$1"
+ED
+chmod +x "$WORK/editor"
+"$GIT" checkout -q --detach "$("$GIT" rev-parse origin/dev)"
+printf 'a line\n' >> docs/c.md; "$GIT" add docs/c.md
+if GIT_EDITOR="$WORK/editor" "$GIT" -c core.abbrev=40 commit -q >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict 1 "$(grep -cE '^# HEAD detached at [0-9a-f]{40}$' "$REPO/.git/COMMIT_EDITMSG.seen")" "M12 the lever: the template names the detached head by its hash"
+verdict pass "$got" "M12 the template of the editor on a detached head"
+"$GIT" checkout -q dev; "$GIT" reset -q --hard origin/dev
+printf 'a line\n' >> docs/c.md; "$GIT" add docs/c.md
+if APPEND="$L_TOKEN" GIT_EDITOR="$WORK/editor" "$GIT" commit -q -v >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict pass "$got" "M10b a value only below the scissors line of commit -v"
+verdict 0 "$("$GIT" cat-file commit HEAD | grep -c 'api_key')" "M10b the lever: git did not store it"
+"$GIT" reset -q --hard origin/dev
 
 # --- The index
 "$GIT" config user.email someone@example.com
@@ -285,6 +332,22 @@ verdict refuse "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note for another tree"
 "$GIT" reset -q --hard origin/dev
 printf 'one\n' > docs/i.md && "$GIT" add docs/i.md && "$GIT" commit -q -m "Die Zeile wird nicht mehr gezeigt" --no-verify
 verdict refuse "$(run_push "$green")" "P9 a commit in the range breaks the rules of the message"
+"$GIT" reset -q --hard origin/dev
+
+# P23, P24: push.sh reads the stored object, so a value in a header of its
+# own, or in a comment line a commit past the hooks stored, is held back.
+stamp="$(date +%s) +0000"
+P23="$(printf 'tree %s\nparent %s\nauthor %s <%s> %s\ncommitter %s <%s> %s\nx-note %s\n\nAdd a commit with a note\n' \
+    "$("$GIT" rev-parse HEAD^{tree})" "$("$GIT" rev-parse HEAD)" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" \
+    "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" "$L_TOKEN" | "$GIT" hash-object -t commit -w --stdin)"
+[ -n "$P23" ] || { echo "not measured: the commit of P23 cannot be written"; exit 2; }
+"$GIT" reset -q --hard "$P23"
+verdict refuse "$(run_push "$green")" "P23 a commit in the range carries an access value in a header"
+"$GIT" reset -q --hard origin/dev
+printf 'Rotate a key\n\n# %s\n' "$L_TOKEN" > "$WORK/message"
+printf 'one\n' > docs/p24.md && "$GIT" add docs/p24.md && "$GIT" commit -q --no-verify -F "$WORK/message"
+verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^# api_key')" "P24 the lever: the comment line is stored"
+verdict refuse "$(run_push "$green")" "P24 a commit past the hooks stored an access value in a comment line"
 "$GIT" reset -q --hard origin/dev
 
 # P10: the branch moves while the hook runs; the hook compares at the end.

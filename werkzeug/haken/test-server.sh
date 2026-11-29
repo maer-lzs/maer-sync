@@ -28,6 +28,9 @@ trap 'rm -rf "$WORK"' EXIT
 ORIGIN="$WORK/origin.git"
 REPO="$WORK/repo"
 "$GIT" init -q --bare "$ORIGIN"
+# Forgejo receives with fsck (transfer.fsckObjects in its own git config), so
+# the witness server does too: a case it lets through, Forgejo would receive.
+"$GIT" --git-dir="$ORIGIN" config transfer.fsckObjects true
 "$GIT" init -q -b dev "$REPO"
 mkdir "$WORK/no-hooks"
 cd "$REPO" || exit 2
@@ -132,6 +135,32 @@ add_line() {
 fresh() {
     "$GIT" fetch -q origin
     "$GIT" checkout -q -B "${1:-dev}" "origin/${1:-dev}"
+}
+
+# raw_commit <tree> <message> <headers> <parent>...: a commit object written
+# by hand with headers of its own after the committer, which git commit
+# cannot add; fsck lets such headers through.
+raw_commit() {
+    local tree="$1" message="$2" headers="$3" stamp parents="" p
+    shift 3
+    for p in "$@"; do parents="${parents}parent $p"$'\n'; done
+    stamp="$(date +%s) +0000"
+    printf 'tree %s\n%sauthor %s <%s> %s\ncommitter %s <%s> %s\n%s\n\n%s\n' \
+        "$tree" "$parents" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" \
+        "$headers" "$message" | "$GIT" hash-object -t commit -w --stdin
+}
+
+# raw_tag <name> <commit> <message> <headers>: an annotated tag object of the
+# agreed tagger written by hand, with headers of its own after the tagger.
+raw_tag() {
+    printf 'object %s\ntype commit\ntag %s\ntagger %s <%s> %s +0000\n%s\n\n%s\n' \
+        "$2" "$1" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$(date +%s)" "$4" "$3" \
+        | "$GIT" hash-object -t tag -w --stdin
+}
+
+# detail <text>: the refusal names this place, and the value never shows.
+detail() {
+    if grep -qF -e "$1" "$WORK/out" && ! grep -qF -e "$TOKVAL" "$WORK/out"; then echo named; else echo "not named"; fi
 }
 
 # S1 first: a clean commit with the note of a green run goes through, and the
@@ -363,6 +392,58 @@ fresh; add_line docs/s28.md "a line" "$(printf 'Add a line\n\n%s' "$L_TOKEN")"; 
 verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S28 an access value in the message of a commit"
 fresh; add_line docs/s29.md "a line" "Rotate the token of the service"; note green
 verdict accepted "$(push_result origin dev refs/notes/lauf)" "S29 the word token without a value in the message of a commit"
+
+# S30 to S35: the access values are read in the whole raw object, its
+# headers too, not only in its message. The attribution trailers stay a rule
+# of the message.
+fresh
+S30="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add a commit with a note" "x-note $L_TOKEN" "$("$GIT" rev-parse HEAD)")"
+[ -n "$S30" ] || { echo "not measured: the commit of S30 cannot be written"; exit 2; }
+"$GIT" reset -q --hard "$S30"; note green
+verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^x-note ')" "S30 the lever: the object carries the header"
+verdict 0 "$("$GIT" log -1 --format=%B HEAD | grep -c 'x-note')" "S30 the lever: its message does not"
+verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S30 an access value in a header of a new commit"
+verdict named "$(detail "header x-note")" "S30 the refusal names the header, not the value"
+
+fresh
+S31="$(raw_tag s31 "$("$GIT" rev-parse origin/dev)" "A release" "x-note $L_TOKEN")"
+[ -n "$S31" ] || { echo "not measured: the tag of S31 cannot be written"; exit 2; }
+"$GIT" update-ref refs/tags/s31 "$S31"
+verdict "refused:an access value" "$(push_result origin refs/tags/s31)" "S31 an access value in a header of a new annotated tag"
+verdict named "$(detail "header x-note")" "S31 the refusal names the header, not the value"
+
+# S32: a merge commit carries the tag it merged in a mergetag header, one
+# line of the tag per line of the header, so its message lies in the header.
+fresh; add_line docs/s32.md "a side line" "Add a side line"; SIDE="$("$GIT" rev-parse HEAD)"
+"$GIT" reset -q --hard origin/dev
+EMBEDDED="$(printf 'object %s\ntype commit\ntag s32\ntagger %s <%s> %s +0000\n\nA release\n%s' \
+    "$SIDE" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$(date +%s)" "$L_TOKEN" | sed '1s/^/mergetag /; 2,$s/^/ /')"
+S32="$(raw_commit "$("$GIT" rev-parse "$SIDE^{tree}")" "Merge the side" "$EMBEDDED" "$("$GIT" rev-parse HEAD)" "$SIDE")"
+[ -n "$S32" ] || { echo "not measured: the commit of S32 cannot be written"; exit 2; }
+"$GIT" reset -q --hard "$S32"; note green
+verdict 0 "$("$GIT" log -1 --format=%B HEAD | grep -c 'api_key')" "S32 the lever: the merged tag is not in the message"
+verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S32 an access value in the tag a merge commit carries"
+
+# S33, S34: headers of their own pass when they carry no value, a long block
+# without quotes as a signature carries it among them; a header named like
+# a trailer is no trailer.
+B64="$(printf 'QUJD%.0s' $(seq 16))"
+fresh
+S33="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add a commit with notes" "$(printf 'x-note harmless\nx-sig %s\n %s' "$B64" "$B64")" "$("$GIT" rev-parse HEAD)")"
+"$GIT" reset -q --hard "$S33"; note green
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S33 headers of their own without a value"
+fresh
+S34="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add a commit with a named header" "co-authored-by Somebody <somebody@example.org>" "$("$GIT" rev-parse HEAD)")"
+"$GIT" reset -q --hard "$S34"; note green
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S34 a header named like a trailer is no trailer"
+
+# S35: every message of a chain of tags is read, not only the outer one.
+fresh
+printf 'An inner release\n\n%s\n' "$L_TOKEN" > "$TAGMSG"; "$GIT" tag -a -F "$TAGMSG" s35-inner origin/dev
+"$GIT" tag -a -m "A clean release" s35 s35-inner 2>/dev/null
+"$GIT" --git-dir="$ORIGIN" cat-file -e "$("$GIT" rev-parse s35-inner)" 2>/dev/null && got=known || got=absent
+verdict absent "$got" "S35 the lever: the server does not hold the inner tag"
+verdict "refused:an access value" "$(push_result origin refs/tags/s35)" "S35 an access value in the message of an inner tag"
 
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]
