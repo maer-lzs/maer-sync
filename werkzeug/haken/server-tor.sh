@@ -12,8 +12,10 @@
 #   - an access value in an added line of any new commit, after the patterns
 #     of werkzeug/haken/muster.txt, read as rules.py reads them;
 #   - an author or a committer other than the agreed one;
-#   - an attribution trailer in a message;
+#   - an attribution trailer or an access value in the message of a new
+#     commit or of a new annotated tag;
 #   - a new annotated tag whose tagger is not the agreed one;
+#   - a tag whose target, past every tag object, is no commit;
 #   - the deletion of dev, or a push to dev that is not a fast-forward;
 #   - a head of a branch other than main without the note of a green run of
 #     push.sh for exactly its tree, with at least one case (main and tags
@@ -26,7 +28,7 @@
 # Refs outside refs/heads and refs/tags pass unchecked; Forgejo writes
 # refs/pull itself, and refs/notes/lauf carries no commit of a branch.
 # A step it cannot measure refuses the push.
-# It needs bash, git and the grep and awk of BusyBox, nothing else. It writes
+# It needs bash, git and the grep, sed and awk of BusyBox, nothing else. It writes
 # "tor: checked" when it lets a push through and one line
 # "tor: refused: <reason>: <detail>" for each rule broken; a detail never
 # repeats the line that broke the rule.
@@ -111,15 +113,25 @@ check_path() {
     fi
 }
 
+# The message in $TMP/message: no attribution trailer, no access value. The
+# exceptions of the patterns name paths, so none of them applies here.
+check_message() {
+    if grep -qiE '^(co-authored-by|generated with|signed-off-by: claude)' "$TMP/message"; then
+        refuse "a trailer" "$1"
+    fi
+    if grep -qiE -f "$TMP/access" "$TMP/message"; then
+        refuse "an access value" "$1 message"
+    fi
+}
+
 check_commit() {
     local commit="$1" author committer base status path source
     author="$(git log -1 --format='%an <%ae>' "$commit")"
     [ "$author" = "$AUTHOR" ] || refuse "the author" "$(short "$commit") $author"
     committer="$(git log -1 --format='%cn <%ce>' "$commit")"
     [ "$committer" = "$AUTHOR" ] || refuse "the committer" "$(short "$commit") $committer"
-    if git log -1 --format=%B "$commit" | grep -qiE '^(co-authored-by|generated with|signed-off-by: claude)'; then
-        refuse "a trailer" "$(short "$commit")"
-    fi
+    git log -1 --format=%B "$commit" > "$TMP/message" || { refuse "not measurable" "$(short "$commit")"; return 0; }
+    check_message "$(short "$commit")"
     base="$(git rev-parse -q --verify "$commit^")" || base="$EMPTY_TREE"
     git diff --name-status -z -M --diff-filter=ACMRT "$base" "$commit" > "$TMP/names-$commit"
     while IFS= read -r -d '' status; do
@@ -155,6 +167,8 @@ check_tag_objects() {
         body="$(git cat-file tag "$obj")" || { refuse "not measurable" "$ref"; return 0; }
         tagger="$(printf '%s\n' "$body" | sed -n '/^$/q; s/^tagger \(.*>\) [0-9][0-9]* [-+][0-9][0-9]*$/\1/p')"
         [ "$tagger" = "$AUTHOR" ] || refuse "the tagger" "$ref ${tagger:-none}"
+        printf '%s\n' "$body" | sed '1,/^$/d' > "$TMP/message"
+        check_message "$ref"
         obj="$(printf '%s\n' "$body" | sed -n '/^$/q; s/^object //p')"
     done
     return 0
@@ -178,6 +192,8 @@ while read -r old new ref; do
         refs/tags/*)
             [ "$new" = "$ZERO" ] && continue
             git cat-file -e "$new" 2>/dev/null || { refuse "not measurable" "$ref"; continue; }
+            target="$(git cat-file -t "$new^{}" 2>/dev/null)" || { refuse "not measurable" "$ref"; continue; }
+            [ "$target" = commit ] || { refuse "not a commit" "$ref is a $target"; continue; }
             check_tag_objects "$ref" "$new"
             check_new_commits "$ref" "$new"
             continue ;;
