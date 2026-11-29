@@ -13,7 +13,8 @@
 #     of werkzeug/haken/muster.txt, read as rules.py reads them;
 #   - an author or a committer other than the agreed one;
 #   - an attribution trailer or an access value in the message of a new
-#     commit or of a new annotated tag;
+#     commit or of a new annotated tag, and an access value in any header
+#     of either (a mergetag header carries a whole tag);
 #   - a new annotated tag whose tagger is not the agreed one;
 #   - a tag whose target, past every tag object, is no commit;
 #   - the deletion of dev, or a push to dev that is not a fast-forward;
@@ -124,6 +125,27 @@ check_message() {
     fi
 }
 
+# Access values in the headers of the raw object in $TMP/raw, up to its first
+# empty line, each header with its continuation lines. The detail names the
+# header, never its value.
+check_headers() {
+    local where="$1" n=0 name
+    rm -f "$TMP"/header.*
+    awk -v dir="$TMP" '
+        /^$/ { exit }
+        /^ / { if (n) print substr($0, 2) > (dir "/header." n); next }
+        { n++; name = $1; sub(/^[^ ]* ?/, ""); print name > (dir "/header-names"); print > (dir "/header." n) }
+    ' "$TMP/raw" || { refuse "not measurable" "$where"; return 0; }
+    [ -s "$TMP/header-names" ] || { refuse "not measurable" "$where"; return 0; }
+    while IFS= read -r name; do
+        n=$((n + 1))
+        if grep -qiE -f "$TMP/access" "$TMP/header.$n"; then
+            refuse "an access value" "$where header $name"
+        fi
+    done < "$TMP/header-names"
+    rm -f "$TMP/header-names"
+}
+
 check_commit() {
     local commit="$1" author committer base status path source
     author="$(git log -1 --format='%an <%ae>' "$commit")"
@@ -132,6 +154,8 @@ check_commit() {
     [ "$committer" = "$AUTHOR" ] || refuse "the committer" "$(short "$commit") $committer"
     git log -1 --format=%B "$commit" > "$TMP/message" || { refuse "not measurable" "$(short "$commit")"; return 0; }
     check_message "$(short "$commit")"
+    git cat-file commit "$commit" > "$TMP/raw" || { refuse "not measurable" "$(short "$commit")"; return 0; }
+    check_headers "$(short "$commit")"
     base="$(git rev-parse -q --verify "$commit^")" || base="$EMPTY_TREE"
     git diff --name-status -z -M --diff-filter=ACMRT "$base" "$commit" > "$TMP/names-$commit"
     while IFS= read -r -d '' status; do
@@ -169,6 +193,8 @@ check_tag_objects() {
         [ "$tagger" = "$AUTHOR" ] || refuse "the tagger" "$ref ${tagger:-none}"
         printf '%s\n' "$body" | sed '1,/^$/d' > "$TMP/message"
         check_message "$ref"
+        printf '%s\n' "$body" > "$TMP/raw"
+        check_headers "$ref"
         obj="$(printf '%s\n' "$body" | sed -n '/^$/q; s/^object //p')"
     done
     return 0

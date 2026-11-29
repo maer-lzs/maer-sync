@@ -6,7 +6,8 @@
 """The rules every commit of this repository keeps, in one place.
 
 `rules.py msg <file>` reads a commit message, `rules.py staged` the staged
-change, never the working tree. Each prints what breaks a rule, one line
+change, never the working tree, `rules.py commit <hash>` a made commit: its
+content, its stored message and its headers. Each prints what breaks a rule, one line
 each, and exits 1; a clean change exits 0. A rule that cannot be checked
 refuses with its reason: an unchecked commit is not a clean one.
 
@@ -134,8 +135,26 @@ def is_german(text):
     return hits >= 2
 
 
-def check_message(text):
-    body = "\n".join(line for line in text.split("\n") if not line.startswith("#"))
+SCISSORS = "# ------------------------ >8 ------------------------"
+
+
+def stored_message(text, editor):
+    """The message as git will store it. Without an editor git hands its
+    hooks GIT_EDITOR=: and only trims white space, so comment lines stay; in
+    the editor it drops them, and with commit -v everything from the scissors
+    line on. A message read from a made commit is stored already. A message
+    edited with commit.cleanup set to keep comment lines is read here without
+    them; push.sh and the server read what was stored."""
+    if not editor:
+        return text
+    lines = text.split("\n")
+    if SCISSORS in lines:
+        lines = lines[:lines.index(SCISSORS)]
+    return "\n".join(line for line in lines if not line.startswith("#"))
+
+
+def check_message(text, editor=False):
+    body = stored_message(text, editor)
     found = []
     if ROLES.search(without_allowed(body)):
         found.append("the message names a role or a person")
@@ -150,7 +169,33 @@ def check_message(text):
         found.append("the message carries a dash")
     if any(is_german(line) for line in body.split("\n")):
         found.append("the message is not English")
+    if any(pattern.search(body) for pattern in ACCESS):
+        found.append("the message carries an access value")
     return found
+
+
+def headers_of(raw):
+    """The headers of a raw object up to its first empty line, each with its
+    continuation lines (a mergetag carries a whole tag that way), as pairs of
+    name and text."""
+    headers = []
+    for line in raw.split("\n\n", 1)[0].split("\n"):
+        if line.startswith(" ") and headers:
+            headers[-1][1].append(line[1:])
+        else:
+            name, _, rest = line.partition(" ")
+            headers.append((name, [rest]))
+    return [(name, "\n".join(parts)) for name, parts in headers]
+
+
+def check_headers(rev):
+    """Access values in the headers of a made commit, which a commit of its
+    own making can carry past every rule of the message."""
+    rc, raw = git("cat-file", "commit", rev)
+    if rc != 0:
+        return [f"the headers of {rev} cannot be read"]
+    return [f"a header carries an access value: {name}"
+            for name, text in headers_of(raw) if any(pattern.search(text) for pattern in ACCESS)]
 
 
 def kind_of(path):
@@ -293,7 +338,8 @@ def check_staged(rev=None):
 
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "msg":
-        found = check_message(open(sys.argv[2], encoding="utf-8").read())
+        found = check_message(open(sys.argv[2], encoding="utf-8").read(),
+                              editor=os.environ.get("GIT_EDITOR") != ":")
     elif len(sys.argv) >= 2 and sys.argv[1] == "staged":
         found = check_staged()
     elif len(sys.argv) >= 3 and sys.argv[1] == "commit":
@@ -301,7 +347,7 @@ def main():
         if rc != 0:
             print(f"refused: no commit {sys.argv[2]}", file=sys.stderr)
             return 1
-        found = check_staged(sys.argv[2]) + check_message(text)
+        found = check_staged(sys.argv[2]) + check_message(text) + check_headers(sys.argv[2])
     else:
         print("usage: rules.py msg <file> | rules.py staged | rules.py commit <hash>", file=sys.stderr)
         return 2
