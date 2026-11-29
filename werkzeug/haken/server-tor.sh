@@ -125,22 +125,35 @@ check_message() {
     fi
 }
 
+# The label of a header in a refusal: its name when the name has the form
+# of one and meets no pattern itself, else its number in the object, so a
+# value inside a name never shows.
+header_label() {
+    if printf '%s\n' "$1" | grep -qE '^[a-z][a-z0-9-]*$' \
+        && ! printf '%s\n' "$1" | grep -qiE -f "$TMP/access"; then
+        printf '%s' "$1"
+    else
+        printf '%s' "$2"
+    fi
+}
+
 # Access values in the headers of the raw object in $TMP/raw, up to its first
-# empty line, each header with its continuation lines. The detail names the
-# header, never its value.
+# empty line: each whole header line, its name included, with its
+# continuation lines. The detail gives the label of the header, never its
+# value.
 check_headers() {
     local where="$1" n=0 name
     rm -f "$TMP"/header.*
     awk -v dir="$TMP" '
         /^$/ { exit }
         /^ / { if (n) print substr($0, 2) > (dir "/header." n); next }
-        { n++; name = $1; sub(/^[^ ]* ?/, ""); print name > (dir "/header-names"); print > (dir "/header." n) }
+        { n++; print $1 > (dir "/header-names"); print > (dir "/header." n) }
     ' "$TMP/raw" || { refuse "not measurable" "$where"; return 0; }
     [ -s "$TMP/header-names" ] || { refuse "not measurable" "$where"; return 0; }
     while IFS= read -r name; do
         n=$((n + 1))
         if grep -qiE -f "$TMP/access" "$TMP/header.$n"; then
-            refuse "an access value" "$where header $name"
+            refuse "an access value" "$where header $(header_label "$name" "$n")"
         fi
     done < "$TMP/header-names"
     rm -f "$TMP/header-names"

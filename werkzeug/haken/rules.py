@@ -174,18 +174,30 @@ def check_message(text, editor=False):
     return found
 
 
+HEADER_NAME = re.compile(r"[a-z][a-z0-9-]*")
+
+
 def headers_of(raw):
     """The headers of a raw object up to its first empty line, each with its
     continuation lines (a mergetag carries a whole tag that way), as pairs of
-    name and text."""
+    name and the whole header, its name included: every pattern begins with
+    its key word, which may be the name."""
     headers = []
     for line in raw.split("\n\n", 1)[0].split("\n"):
         if line.startswith(" ") and headers:
             headers[-1][1].append(line[1:])
         else:
-            name, _, rest = line.partition(" ")
-            headers.append((name, [rest]))
+            headers.append((line.partition(" ")[0], [line]))
     return [(name, "\n".join(parts)) for name, parts in headers]
+
+
+def header_label(name, number):
+    """The label of a header in a refusal: its name when the name has the
+    form of one and meets no pattern itself, else its number in the object,
+    so a value inside a name never shows."""
+    if HEADER_NAME.fullmatch(name) and not any(pattern.search(name) for pattern in ACCESS):
+        return name
+    return str(number)
 
 
 def check_headers(rev):
@@ -194,8 +206,9 @@ def check_headers(rev):
     rc, raw = git("cat-file", "commit", rev)
     if rc != 0:
         return [f"the headers of {rev} cannot be read"]
-    return [f"a header carries an access value: {name}"
-            for name, text in headers_of(raw) if any(pattern.search(text) for pattern in ACCESS)]
+    return [f"a header carries an access value: header {header_label(name, number)}"
+            for number, (name, text) in enumerate(headers_of(raw), 1)
+            if any(pattern.search(text) for pattern in ACCESS)]
 
 
 def kind_of(path):
