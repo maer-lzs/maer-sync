@@ -45,6 +45,25 @@ echo "base" > docs/base.md
 # case deletes later.
 "$GIT" branch -q main && "$GIT" branch -q gone
 "$GIT" push -q origin dev main gone || { echo "not measured: the base cannot be pushed"; exit 2; }
+# Two old commits that only refs/pull/* keeps, as Forgejo keeps the heads of
+# pull requests after a history is rewritten: one by another author, one
+# with an access value. They go up before the gate, off every branch.
+# (add_line is defined further down, so plain git here.)
+"$GIT" checkout -q -b old-one
+echo "an old line" > docs/old-one.md && "$GIT" add docs/old-one.md
+"$GIT" commit -q -m "An old commit" --author="somebody <somebody@example.org>"
+OLD_AUTHOR="$("$GIT" rev-parse HEAD)"
+"$GIT" checkout -q dev && "$GIT" checkout -q -b old-two
+printf 'api_key = "%s"\n' "$(printf 'q%.0s' $(seq 20))" > docs/old-two.txt && "$GIT" add docs/old-two.txt
+"$GIT" commit -q -m "Another old commit"
+OLD_VALUE="$("$GIT" rev-parse HEAD)"
+# Both are children of the base, or the cases below measure the base.
+[ "$("$GIT" rev-parse "$OLD_AUTHOR^")" = "$("$GIT" rev-parse dev)" ] \
+    && [ "$("$GIT" rev-parse "$OLD_VALUE^")" = "$("$GIT" rev-parse dev)" ] \
+    || { echo "not measured: the old heads were not made"; exit 2; }
+"$GIT" checkout -q dev && "$GIT" branch -q -D old-one old-two
+"$GIT" push -q origin "$OLD_AUTHOR:refs/pull/1/head" "$OLD_VALUE:refs/pull/2/head" \
+    || { echo "not measured: the old heads cannot be pushed"; exit 2; }
 cp "$HAKEN/server-tor.sh" "$ORIGIN/hooks/pre-receive"
 chmod 755 "$ORIGIN/hooks/pre-receive"
 cp "$HAKEN/muster.txt" "$ORIGIN/hooks/pre-receive.muster"
@@ -262,6 +281,56 @@ cp "$WORK/installed.kept" "$INSTALLED"
 cp "$WORK/tracked.kept" "$TRACKED"
 verdict accepted "$(push_result origin dev refs/notes/lauf)" "S12 the gate takes the same push once the file is whole"
 verdict accepted "$(rules_verdict)" "S12 rules.py takes the same commit once the file is whole"
+
+# S13: what is new. A commit that only refs/pull/* still reaches is new, for
+# every rule: brought back onto a branch it is checked like any other. The
+# lever first: the old count (--not --all) saw nothing new here, the new one
+# sees the commit.
+verdict 0 "$("$GIT" --git-dir="$ORIGIN" rev-list "$OLD_AUTHOR" --not --all | wc -l | tr -d ' ')" \
+    "S13 the lever: counted with --not --all the old commit is not new"
+verdict 1 "$("$GIT" --git-dir="$ORIGIN" rev-list "$OLD_AUTHOR" --not --branches --tags | wc -l | tr -d ' ')" \
+    "S13 the lever: counted with --not --branches --tags it is"
+fresh; "$GIT" checkout -q -B back-one "$OLD_AUTHOR"; note green
+verdict "refused:the author" "$(push_result origin back-one refs/notes/lauf)" "S13 a branch onto an old commit of another author, kept only under refs/pull"
+fresh; "$GIT" checkout -q -B back-two "$OLD_VALUE"; note green
+verdict "refused:an access value" "$(push_result origin back-two refs/notes/lauf)" "S13 a branch onto an old commit with an access value, kept only under refs/pull"
+"$GIT" checkout -q dev
+
+# S14: the committer is held to the same identity as the author.
+fresh; add_line docs/s14.md "a line"
+GIT_COMMITTER_NAME=somebody GIT_COMMITTER_EMAIL=somebody@example.org "$GIT" commit -q --amend --no-edit
+note green
+verdict "refused:the committer" "$(push_result origin dev refs/notes/lauf)" "S14 another committer"
+
+# S15: a tag that brings new commits brings them through every rule.
+fresh; add_line docs/s15.txt "$L_TOKEN" "Add a line under a tag"; "$GIT" tag s15-value
+verdict "refused:an access value" "$(push_result origin refs/tags/s15-value)" "S15 a tag on a new commit with an access value"
+fresh; add_line docs/s15.md "a line" "Add a line under a tag"
+"$GIT" commit -q --amend --no-edit --author="somebody <somebody@example.org>"; "$GIT" tag s15-author
+verdict "refused:the author" "$(push_result origin refs/tags/s15-author)" "S15 a tag on a new commit of another author"
+
+# S16: a new annotated tag carries the agreed tagger; a known commit under it
+# is not new.
+fresh
+GIT_COMMITTER_NAME=somebody GIT_COMMITTER_EMAIL=somebody@example.org "$GIT" tag -a -m "A tag" s16-other origin/dev
+verdict "refused:the tagger" "$(push_result origin refs/tags/s16-other)" "S16 an annotated tag of another tagger"
+"$GIT" tag -a -m "A tag" s16-agreed origin/dev
+verdict accepted "$(push_result origin refs/tags/s16-agreed)" "S16 an annotated tag of the agreed tagger on a known commit"
+
+# S17: refs outside heads and tags pass; Forgejo writes refs/pull itself.
+fresh; add_line docs/s17.md "a line"
+"$GIT" commit -q --amend --no-edit --author="somebody <somebody@example.org>"
+verdict accepted "$(push_result origin HEAD:refs/pull/3/head)" "S17 a head under refs/pull of another author passes"
+verdict "refused:the author" "$(push_result origin HEAD:refs/heads/from-pull)" "S17 the same commit onto a branch is new and refused"
+
+# S18: a step the gate cannot measure refuses the push. Called directly, with
+# a commit that does not exist, as a broken push would hand it over.
+printf '%s %s refs/heads/nowhere\n' 0000000000000000000000000000000000000000 "$(printf '1%.0s' $(seq 40))" \
+    | GIT_DIR="$ORIGIN" "$ORIGIN/hooks/pre-receive" > "$WORK/out" 2>&1
+rc=$?
+got="unknown(rc $rc)"
+[ $rc -ne 0 ] && grep -q "tor: refused: not measurable" "$WORK/out" && got="refused:not measurable"
+verdict "refused:not measurable" "$got" "S18 a commit the gate cannot read"
 
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]
