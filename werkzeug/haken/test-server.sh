@@ -332,5 +332,37 @@ got="unknown(rc $rc)"
 [ $rc -ne 0 ] && grep -q "tor: refused: not measurable" "$WORK/out" && got="refused:not measurable"
 verdict "refused:not measurable" "$got" "S18 a commit the gate cannot read"
 
+# S19 to S27: a new tag object is read as well as the commits it brings. Its
+# message meets the rules of a commit message, and a tag whose target is no
+# commit is refused, whether light or annotated, nested or not.
+TAGMSG="$WORK/tagmsg"
+fresh
+printf 'A release\n\n%s\n' "$L_TOKEN" > "$TAGMSG"; "$GIT" tag -a -F "$TAGMSG" s19 origin/dev
+verdict "refused:an access value" "$(push_result origin refs/tags/s19)" "S19 an annotated tag with an access value in its message"
+printf 'A release\n\nCo-Authored-By: Somebody <somebody@example.org>\n' > "$TAGMSG"; "$GIT" tag -a -F "$TAGMSG" s20 origin/dev
+verdict "refused:a trailer" "$(push_result origin refs/tags/s20)" "S20 an annotated tag with an attribution trailer in its message"
+BLOB="$(printf '%s\n' "$L_TOKEN" | "$GIT" hash-object -w --stdin)"
+TREE="$(printf '100644 blob %s\tvalue.txt\n' "$BLOB" | "$GIT" mktree)"
+"$GIT" tag -a -m "A tree" s21 "$TREE"
+verdict "refused:not a commit" "$(push_result origin refs/tags/s21)" "S21 an annotated tag on a tree"
+"$GIT" tag -a -m "A blob" s22 "$BLOB"
+verdict "refused:not a commit" "$(push_result origin refs/tags/s22)" "S22 an annotated tag on a blob"
+"$GIT" tag s23 "$BLOB"
+verdict "refused:not a commit" "$(push_result origin refs/tags/s23)" "S23 a light tag on a blob"
+"$GIT" tag s24 "$TREE"
+verdict "refused:not a commit" "$(push_result origin refs/tags/s24)" "S24 a light tag on a tree"
+"$GIT" tag -a -m "Inner" s25-inner "$TREE"; "$GIT" tag -a -m "Outer" s25 s25-inner
+verdict "refused:not a commit" "$(push_result origin refs/tags/s25)" "S25 an annotated tag on an annotated tag on a tree"
+"$GIT" tag -a -m "A clean release" s26 origin/dev
+verdict accepted "$(push_result origin refs/tags/s26)" "S26 an annotated tag with a clean message on a known commit"
+verdict accepted "$(push_result origin refs/tags/s26:refs/tags/s27)" "S27 a tag object the server holds, under a new name"
+
+# S28, S29: the message of a new commit meets the patterns of access values;
+# the word alone is no value.
+fresh; add_line docs/s28.md "a line" "$(printf 'Add a line\n\n%s' "$L_TOKEN")"; note green
+verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S28 an access value in the message of a commit"
+fresh; add_line docs/s29.md "a line" "Rotate the token of the service"; note green
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S29 the word token without a value in the message of a commit"
+
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]
