@@ -22,6 +22,10 @@ OWN_FILES = {"tests/role-names.txt", "tests/role-names-allowed.txt"}
 HEADER = re.compile(r"^\s*(//!?|#)\s*Copyright \(C\) \d{4} .+$")
 
 
+def role_pattern(names):
+    return re.compile(r"\b(" + "|".join(map(re.escape, names)) + r")\b", re.I)
+
+
 def read_list(path):
     entries = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -42,7 +46,7 @@ class RoleNameTests(unittest.TestCase):
         self.assertGreater(len(files), 0, "no tracked file was read")
         names = read_list(NAMES)
         allowed = read_list(ALLOWED)
-        pattern = re.compile(r"\b(" + "|".join(map(re.escape, names)) + r")\b", re.I)
+        pattern = role_pattern(names)
         found = []
         for name in files:
             try:
@@ -57,6 +61,30 @@ class RoleNameTests(unittest.TestCase):
                 if pattern.search(line):
                     found.append(f"{name}:{number}")
         self.assertEqual(found, [], "names of roles or people in tracked files")
+
+    def test_the_fence_finds_a_name_inside_an_identifier(self):
+        # An underscore is a word character, so a name joined to another word
+        # by one would pass a fence that asks for whole words.
+        names = read_list(NAMES)
+        pattern = role_pattern(names)
+        missed = []
+        for name in names:
+            for form in (name.upper() + "_FIXTURES", "app_" + name, "x_" + name + "_y", name + "2"):
+                if not pattern.search(form):
+                    missed.append(form)
+        self.assertEqual(missed, [], "names the fence does not find inside an identifier")
+
+    def test_the_fence_leaves_a_name_inside_a_word(self):
+        # A name that is part of a longer word is not a name: the fence stays
+        # quiet on it, in plain letters and in letters beyond ASCII.
+        names = read_list(NAMES)
+        pattern = role_pattern(names)
+        found = []
+        for name in names:
+            for form in ("x" + name + "y", "\u00fc" + name, name + "\u00e4"):
+                if pattern.search(form):
+                    found.append(form)
+        self.assertEqual(found, [], "names the fence finds inside a longer word")
 
     def test_every_allowed_phrase_still_occurs(self):
         files = [f for f in gitquery.tracked() if f not in OWN_FILES]
