@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 # The names of roles and people that stay out of this repository: commit
-# messages, comments and documents. One name per line, matched as a whole
-# word and without regard to case. The hooks in werkzeug/haken and the fence
-# tests/test_role_names.py read this file and nothing else.
+# messages, comments and documents. One name per line, matched without
+# regard to case where it stands as a word of its own, also as a word inside
+# an identifier (werkzeug/haken/rules.py says where such a word begins and
+# ends). The hooks in werkzeug/haken and the fence tests/test_role_names.py
+# read this file and nothing else.
 laurenz
 momo
 pie
