@@ -15,6 +15,10 @@ import importlib.util
 import os
 import pathlib
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from tests import gitquery
@@ -115,6 +119,35 @@ class RoleNameTests(unittest.TestCase):
             if roles.search(word):
                 found.append(word)
         self.assertEqual(found, [], "names the fence finds inside a longer word")
+
+    def test_a_git_tree_fails_when_the_rules_do_not_load(self):
+        # Skipping is right only where the question cannot be asked, in a copy
+        # without git. In a git tree a rules.py that does not load is a broken
+        # fence: the fence fails there instead of staying quiet. The witness
+        # builds such a tree, runs one case of the fence in it with intact
+        # lists (it must pass) and then without the list of allowed phrases
+        # (it must fail, not skip).
+        if not gitquery.is_a_checkout():
+            self.skipTest("no git here, so no git tree can be built for the witness")
+        case = "tests.test_role_names.RoleNameTests.test_the_fence_finds_a_name_inside_an_identifier"
+        with tempfile.TemporaryDirectory() as work:
+            copy = pathlib.Path(work)
+            for name in ("tests/__init__.py", "tests/gitquery.py", "tests/test_role_names.py",
+                         "tests/role-names.txt", "tests/role-names-allowed.txt",
+                         "werkzeug/haken/rules.py", "werkzeug/haken/muster.txt"):
+                (copy / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, copy / name)
+            subprocess.run(["git", "init", "-q"], cwd=copy, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=copy, check=True)
+            intact = subprocess.run([sys.executable, "-m", "unittest", case],
+                                    cwd=copy, capture_output=True, text=True)
+            self.assertEqual(intact.returncode, 0, "the tree with intact lists fails: " + intact.stderr[-400:])
+            self.assertNotIn("skipped", intact.stderr, "the tree with intact lists skips the fence")
+            (copy / "tests" / "role-names-allowed.txt").unlink()
+            broken = subprocess.run([sys.executable, "-m", "unittest", case],
+                                    cwd=copy, capture_output=True, text=True)
+            self.assertNotIn("skipped", broken.stderr, "a git tree with a missing list skips the fence")
+            self.assertNotEqual(broken.returncode, 0, "a git tree with a missing list passes the fence")
 
     def test_every_allowed_phrase_still_occurs(self):
         files = [f for f in gitquery.tracked() if f not in OWN_FILES]
