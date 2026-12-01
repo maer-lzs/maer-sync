@@ -79,6 +79,10 @@ expect() {
 expect refuse "M1 message names a role"            docs/a.md "one" "The $ROLE session adds a line"
 expect refuse "M2 message names a role in capitals" docs/a.md "two" "The $ROLE_UPPER review adds a line"
 expect refuse "M2 message names a role inside a compound" docs/a.md "three" "A $ROLE-built row"
+expect refuse "M2 message names a role inside an identifier" docs/a.md "four" "Move ${ROLE_UPPER}_FIXTURES to the tests"
+expect pass   "M2 message with a name inside a longer word" docs/a.md "five" "Keep x${ROLE}y as it is"
+expect refuse "M2 message names a role in camel case" docs/a.md "six" "Move app${ROLE_CAPITAL} to the tests"
+expect pass   "M2 message with a name before a small letter" docs/a.md "seven" "Keep ${ROLE_CAPITAL}er as it is"
 expect refuse "M3 message carries a trailer"        docs/b.md "one" $'Adds a line\n\nCo-Authored-By: Someone <a@b.c>'
 expect refuse "M3 message says generated with"      docs/b.md "two" $'Adds a line\n\nGenerated with a tool'
 expect refuse "M4 message names a channel code"     docs/b.md "three" "Builds K-EQ-13 in the sheet"
@@ -172,6 +176,10 @@ expect refuse "I5 German doc comment"               src/e.rs "/// Die Sitzung wi
 expect refuse "I5 German module comment"            src/f.rs "//! Die Sitzung wird nicht mehr gehalten" "A comment in the source"
 expect pass   "I6 English comment"                  src/g.rs "// The session ends after one hour" "A comment in the source"
 expect refuse "I7 comment names a role"             src/h.rs "// $ROLE_CAPITAL asked for this" "A comment in the source"
+expect refuse "I7 comment names a role inside an identifier" src/h.rs "// ${ROLE_UPPER}_FIXTURES hold the bytes" "A comment in the source"
+expect pass   "I7 comment with a name inside a longer word" src/h.rs "// keep x${ROLE}y as it is" "A comment in the source"
+expect refuse "I7 comment names a role in camel case" src/h.rs "// ${ROLE}Fixtures hold the bytes" "A comment in the source"
+expect pass   "I7 comment with a name before a small letter" src/h.rs "// keep ${ROLE_CAPITAL}er as it is" "A comment in the source"
 expect refuse "I8 comment carries a dash"           src/i.rs "// The store — one file" "A comment in the source"
 # The header is read from a file of this tree, so the witness carries no name.
 expect pass   "I9 licence header of a new file"     src/j.rs "$(head -4 "$SOURCE/src/main.rs")" "A new file with its header"
