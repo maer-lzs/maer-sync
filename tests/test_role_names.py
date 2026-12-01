@@ -32,10 +32,11 @@ HEADER = re.compile(r"^\s*(//!?|#)\s*Copyright \(C\) \d{4} .+$")
 
 
 def load_rules():
-    """The rules of the hooks, or a skip when this copy cannot load them:
-    rules.py asks git for the top of the repository while it loads."""
-    if not RULES.is_file():
-        raise unittest.SkipTest("werkzeug/haken/rules.py is not in this copy")
+    """The rules of the hooks. Only a copy without a git tree skips, since
+    rules.py asks git for the top of the repository while it loads; in a git
+    tree a rules.py that does not load fails the fence."""
+    if not gitquery.is_a_checkout():
+        raise unittest.SkipTest("no git tree here, and rules.py asks git for the top of the repository")
     spec = importlib.util.spec_from_file_location("haken_rules", RULES)
     module = importlib.util.module_from_spec(spec)
     here = os.getcwd()
@@ -43,7 +44,7 @@ def load_rules():
         os.chdir(ROOT)
         spec.loader.exec_module(module)
     except (OSError, SystemExit) as error:
-        raise unittest.SkipTest(f"rules.py cannot be loaded in this copy: {error}")
+        raise AssertionError(f"rules.py does not load in this git tree: {error}") from error
     finally:
         os.chdir(here)
     return module
