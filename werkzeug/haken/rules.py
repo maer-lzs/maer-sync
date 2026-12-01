@@ -38,7 +38,8 @@ def top():
 
 def read_list(path, what):
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
     except OSError:
         raise SystemExit(f"rules.py: the {what} is missing: {path}")
     entries = [line.split(" # ", 1)[0].strip() for line in lines
@@ -51,12 +52,52 @@ def read_list(path, what):
 ROOT = top()
 NAMES = read_list(os.path.join(ROOT, "tests", "role-names.txt"), "list of names")
 ALLOWED_PHRASES = read_list(os.path.join(ROOT, "tests", "role-names-allowed.txt"), "list of allowed phrases")
-# A name counts when no letter stands right before or after it, or where the
-# case changes from small to capital (camel case): found inside an identifier,
-# not inside a longer word. Only the name itself ignores case.
-CASE_EDGE = r"(?<=[a-z\u00e4\u00f6\u00fc\u00df])(?=[A-Z\u00c4\u00d6\u00dc])"
-ROLES = re.compile(r"(?:(?<![^\W\d_])|" + CASE_EDGE + r")(?i:" + "|".join(map(re.escape, NAMES))
-                   + r")(?:(?![^\W\d_])|" + CASE_EDGE + r")")
+
+
+# Where a word begins and ends inside an identifier, as identifiers are
+# usually split: between a small and a capital letter (appName, nameFixtures),
+# and between two capitals when a small letter follows the second (XMLName,
+# NAMEFixtures). The case of each letter is read by the string methods, so the
+# boundaries hold in any script, not only in ASCII.
+def starts_word(text, start):
+    if start == 0 or not text[start - 1].isalpha():
+        return True
+    before, first = text[start - 1], text[start]
+    if before.islower() and first.isupper():
+        return True
+    return before.isupper() and first.isupper() and start + 1 < len(text) and text[start + 1].islower()
+
+
+def ends_word(text, end):
+    if end == len(text) or not text[end].isalpha():
+        return True
+    last, after = text[end - 1], text[end]
+    if last.islower() and after.isupper():
+        return True
+    return last.isupper() and after.isupper() and end + 1 < len(text) and text[end + 1].islower()
+
+
+class NameFinder:
+    """A name of the list counts where it stands as a word of its own: no
+    letter right before or after it, or a word boundary inside an identifier.
+    Inside a longer word it does not count. Only the name itself ignores
+    case. The fence tests/test_role_names.py uses this finder too."""
+
+    def __init__(self, names):
+        # A lookahead finds every start, so a match that fails its boundaries
+        # does not hide a later one that overlaps it.
+        self.each = [re.compile("(?=(" + re.escape(name) + "))", re.I) for name in names]
+
+    def search(self, text):
+        for pattern in self.each:
+            for match in pattern.finditer(text):
+                start, end = match.span(1)
+                if starts_word(text, start) and ends_word(text, end):
+                    return True
+        return False
+
+
+ROLES = NameFinder(NAMES)
 TRAILER = re.compile(r"^(co-authored-by|generated with|signed-off-by: claude)", re.I | re.M)
 CHANNEL_CODE = re.compile(r"(^|[^A-Za-z])[A-Z]{1,4}[0-9]{0,3}-[A-Za-z0-9]{1,6}(-[A-Za-z0-9]{1,6})*([^A-Za-z0-9]|$)")
 HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
@@ -94,7 +135,8 @@ def read_patterns(path):
     whose added lines are not read, from the one file the gate on the server
     reads too (its format is stated at its head)."""
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
     except OSError:
         raise SystemExit(f"rules.py: the list of patterns is missing: {path}")
     access, exceptions, exempt = [], [], {}
