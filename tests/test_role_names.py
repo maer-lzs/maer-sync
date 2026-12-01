@@ -66,12 +66,15 @@ class RoleNameTests(unittest.TestCase):
 
     def test_the_fence_finds_a_name_inside_an_identifier(self):
         # An underscore is a word character, so a name joined to another word
-        # by one would pass a fence that asks for whole words.
+        # by one would pass a fence that asks for whole words; so would a name
+        # joined in camel case, where only the case of a letter changes.
         names = read_list(NAMES)
         pattern = role_pattern(names)
         missed = []
         for name in names:
-            for form in (name.upper() + "_FIXTURES", "app_" + name, "x_" + name + "_y", name + "2"):
+            capital = name[:1].upper() + name[1:]
+            for form in (name.upper() + "_FIXTURES", "app_" + name, "x_" + name + "_y", name + "2",
+                         "app" + capital, name + "Fixtures", capital + "Fixtures"):
                 if not pattern.search(form):
                     missed.append(form)
         self.assertEqual(missed, [], "names the fence does not find inside an identifier")
@@ -86,6 +89,11 @@ class RoleNameTests(unittest.TestCase):
             for form in ("x" + name + "y", "\u00fc" + name, name + "\u00e4"):
                 if pattern.search(form):
                     found.append(form)
+        # Words that hold a name with no change of case, in both spellings a
+        # sentence gives them.
+        for word in ("Kontakt", "kontakt", "Spielplan", "spielplan", "Pier", "pier"):
+            if pattern.search(word):
+                found.append(word)
         self.assertEqual(found, [], "names the fence finds inside a longer word")
 
     def test_every_allowed_phrase_still_occurs(self):
