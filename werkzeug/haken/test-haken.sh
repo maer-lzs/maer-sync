@@ -83,6 +83,11 @@ expect refuse "M2 message names a role inside an identifier" docs/a.md "four" "M
 expect pass   "M2 message with a name inside a longer word" docs/a.md "five" "Keep x${ROLE}y as it is"
 expect refuse "M2 message names a role in camel case" docs/a.md "six" "Move app${ROLE_CAPITAL} to the tests"
 expect pass   "M2 message with a name before a small letter" docs/a.md "seven" "Keep ${ROLE_CAPITAL}er as it is"
+expect refuse "M2 message names a role after an acronym" docs/a.md "eight" "Move XML${ROLE_CAPITAL} to the tests"
+expect refuse "M2 message names a role in capitals before a word" docs/a.md "nine" "Move ${ROLE_UPPER}Fixtures to the tests"
+expect refuse "M2 message names a role before a digit" docs/a.md "ten" "Move ${ROLE}2 to the tests"
+expect pass   "M2 message with a name after an umlaut" docs/a.md "eleven" "Keep ü${ROLE} as it is"
+expect pass   "M2 message with a name before an umlaut" docs/a.md "twelve" "Keep ${ROLE}ä as it is"
 expect refuse "M3 message carries a trailer"        docs/b.md "one" $'Adds a line\n\nCo-Authored-By: Someone <a@b.c>'
 expect refuse "M3 message says generated with"      docs/b.md "two" $'Adds a line\n\nGenerated with a tool'
 expect refuse "M4 message names a channel code"     docs/b.md "three" "Builds K-EQ-13 in the sheet"
@@ -180,6 +185,11 @@ expect refuse "I7 comment names a role inside an identifier" src/h.rs "// ${ROLE
 expect pass   "I7 comment with a name inside a longer word" src/h.rs "// keep x${ROLE}y as it is" "A comment in the source"
 expect refuse "I7 comment names a role in camel case" src/h.rs "// ${ROLE}Fixtures hold the bytes" "A comment in the source"
 expect pass   "I7 comment with a name before a small letter" src/h.rs "// keep ${ROLE_CAPITAL}er as it is" "A comment in the source"
+expect refuse "I7 comment names a role after an acronym" src/h.rs "// XML${ROLE_CAPITAL} holds the bytes" "A comment in the source"
+expect refuse "I7 comment names a role in capitals before a word" src/h.rs "// ${ROLE_UPPER}Fixtures hold the bytes" "A comment in the source"
+expect refuse "I7 comment names a role before a digit" src/h.rs "// ${ROLE}2 holds the bytes" "A comment in the source"
+expect pass   "I7 comment with a name after an umlaut" src/h.rs "// keep ü${ROLE} as it is" "A comment in the source"
+expect pass   "I7 comment with a name before an umlaut" src/h.rs "// keep ${ROLE}ä as it is" "A comment in the source"
 expect refuse "I8 comment carries a dash"           src/i.rs "// The store — one file" "A comment in the source"
 # The header is read from a file of this tree, so the witness carries no name.
 expect pass   "I9 licence header of a new file"     src/j.rs "$(head -4 "$SOURCE/src/main.rs")" "A new file with its header"

@@ -7,8 +7,12 @@
 
 The list lives in tests/role-names.txt; the hooks read the same file. A
 phrase in tests/role-names-allowed.txt may carry a name when it is not a
-role or a person, and each such phrase must still occur somewhere.
+role or a person, and each such phrase must still occur somewhere. The
+fence finds names with the finder of the hooks (werkzeug/haken/rules.py),
+so the two cannot drift apart.
 """
+import importlib.util
+import os
 import pathlib
 import re
 import unittest
@@ -18,17 +22,27 @@ from tests import gitquery
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAMES = ROOT / "tests" / "role-names.txt"
 ALLOWED = ROOT / "tests" / "role-names-allowed.txt"
+RULES = ROOT / "werkzeug" / "haken" / "rules.py"
 OWN_FILES = {"tests/role-names.txt", "tests/role-names-allowed.txt"}
 HEADER = re.compile(r"^\s*(//!?|#)\s*Copyright \(C\) \d{4} .+$")
 
 
-def role_pattern(names):
-    # A name counts when no letter stands right before or after it, or where
-    # the case changes from small to capital (camel case): found inside an
-    # identifier, not inside a word. Only the name itself ignores case.
-    edge = r"(?<=[a-z\u00e4\u00f6\u00fc\u00df])(?=[A-Z\u00c4\u00d6\u00dc])"
-    return re.compile(r"(?:(?<![^\W\d_])|" + edge + r")(?i:" + "|".join(map(re.escape, names))
-                      + r")(?:(?![^\W\d_])|" + edge + r")")
+def load_rules():
+    """The rules of the hooks, or a skip when this copy cannot load them:
+    rules.py asks git for the top of the repository while it loads."""
+    if not RULES.is_file():
+        raise unittest.SkipTest("werkzeug/haken/rules.py is not in this copy")
+    spec = importlib.util.spec_from_file_location("haken_rules", RULES)
+    module = importlib.util.module_from_spec(spec)
+    here = os.getcwd()
+    try:
+        os.chdir(ROOT)
+        spec.loader.exec_module(module)
+    except (OSError, SystemExit) as error:
+        raise unittest.SkipTest(f"rules.py cannot be loaded in this copy: {error}")
+    finally:
+        os.chdir(here)
+    return module
 
 
 def read_list(path):
@@ -49,9 +63,7 @@ class RoleNameTests(unittest.TestCase):
         files = [f for f in gitquery.tracked()
                  if f not in OWN_FILES and not f.startswith("LICENSE")]
         self.assertGreater(len(files), 0, "no tracked file was read")
-        names = read_list(NAMES)
-        allowed = read_list(ALLOWED)
-        pattern = role_pattern(names)
+        rules = load_rules()
         found = []
         for name in files:
             try:
@@ -61,24 +73,27 @@ class RoleNameTests(unittest.TestCase):
             for number, line in enumerate(text.splitlines(), 1):
                 if HEADER.match(line):
                     continue
-                for phrase in allowed:
-                    line = line.replace(phrase, " ")
-                if pattern.search(line):
+                if rules.ROLES.search(rules.without_allowed(line)):
                     found.append(f"{name}:{number}")
         self.assertEqual(found, [], "names of roles or people in tracked files")
 
     def test_the_fence_finds_a_name_inside_an_identifier(self):
         # An underscore is a word character, so a name joined to another word
         # by one would pass a fence that asks for whole words; so would a name
-        # joined in camel case, where only the case of a letter changes.
+        # joined in camel case, where only the case of a letter changes, a
+        # name after an acronym (the last capital of the acronym starts no
+        # word), and a name in capitals before a capitalised word. Letters
+        # beyond ASCII change case as well.
         names = read_list(NAMES)
-        pattern = role_pattern(names)
+        roles = load_rules().ROLES
         missed = []
         for name in names:
             capital = name[:1].upper() + name[1:]
             for form in (name.upper() + "_FIXTURES", "app_" + name, "x_" + name + "_y", name + "2",
-                         "app" + capital, name + "Fixtures", capital + "Fixtures"):
-                if not pattern.search(form):
+                         "app" + capital, name + "Fixtures", capital + "Fixtures",
+                         "XML" + capital, "URL" + capital, name.upper() + "Fixtures",
+                         "é" + capital, name + "État"):
+                if not roles.search(form):
                     missed.append(form)
         self.assertEqual(missed, [], "names the fence does not find inside an identifier")
 
@@ -86,16 +101,18 @@ class RoleNameTests(unittest.TestCase):
         # A name that is part of a longer word is not a name: the fence stays
         # quiet on it, in plain letters and in letters beyond ASCII.
         names = read_list(NAMES)
-        pattern = role_pattern(names)
+        roles = load_rules().ROLES
         found = []
         for name in names:
-            for form in ("x" + name + "y", "\u00fc" + name, name + "\u00e4"):
-                if pattern.search(form):
+            for form in ("x" + name + "y", "ü" + name, name + "ä", "é" + name):
+                if roles.search(form):
                     found.append(form)
         # Words that hold a name with no change of case, in both spellings a
-        # sentence gives them.
-        for word in ("Kontakt", "kontakt", "Spielplan", "spielplan", "Pier", "pier"):
-            if pattern.search(word):
+        # sentence gives them, in capitals, and joined to a capitalised word
+        # that does not start at the name.
+        for word in ("Kontakt", "kontakt", "Spielplan", "spielplan", "Pier", "pier",
+                     "PIECE", "KontaktListe", "SpielPlan"):
+            if roles.search(word):
                 found.append(word)
         self.assertEqual(found, [], "names the fence finds inside a longer word")
 
