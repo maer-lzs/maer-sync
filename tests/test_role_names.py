@@ -23,9 +23,12 @@ HEADER = re.compile(r"^\s*(//!?|#)\s*Copyright \(C\) \d{4} .+$")
 
 
 def role_pattern(names):
-    # A name counts when no letter stands right before or after it: found
-    # inside an identifier joined by an underscore or a digit, not inside a word.
-    return re.compile(r"(?<![^\W\d_])(" + "|".join(map(re.escape, names)) + r")(?![^\W\d_])", re.I)
+    # A name counts when no letter stands right before or after it, or where
+    # the case changes from small to capital (camel case): found inside an
+    # identifier, not inside a word. Only the name itself ignores case.
+    edge = r"(?<=[a-z\u00e4\u00f6\u00fc\u00df])(?=[A-Z\u00c4\u00d6\u00dc])"
+    return re.compile(r"(?:(?<![^\W\d_])|" + edge + r")(?i:" + "|".join(map(re.escape, names))
+                      + r")(?:(?![^\W\d_])|" + edge + r")")
 
 
 def read_list(path):

@@ -51,9 +51,12 @@ def read_list(path, what):
 ROOT = top()
 NAMES = read_list(os.path.join(ROOT, "tests", "role-names.txt"), "list of names")
 ALLOWED_PHRASES = read_list(os.path.join(ROOT, "tests", "role-names-allowed.txt"), "list of allowed phrases")
-# A name counts when no letter stands right before or after it: found inside
-# an identifier joined by an underscore or a digit, not inside a longer word.
-ROLES = re.compile(r"(?<![^\W\d_])(" + "|".join(map(re.escape, NAMES)) + r")(?![^\W\d_])", re.I)
+# A name counts when no letter stands right before or after it, or where the
+# case changes from small to capital (camel case): found inside an identifier,
+# not inside a longer word. Only the name itself ignores case.
+CASE_EDGE = r"(?<=[a-z\u00e4\u00f6\u00fc\u00df])(?=[A-Z\u00c4\u00d6\u00dc])"
+ROLES = re.compile(r"(?:(?<![^\W\d_])|" + CASE_EDGE + r")(?i:" + "|".join(map(re.escape, NAMES))
+                   + r")(?:(?![^\W\d_])|" + CASE_EDGE + r")")
 TRAILER = re.compile(r"^(co-authored-by|generated with|signed-off-by: claude)", re.I | re.M)
 CHANNEL_CODE = re.compile(r"(^|[^A-Za-z])[A-Z]{1,4}[0-9]{0,3}-[A-Za-z0-9]{1,6}(-[A-Za-z0-9]{1,6})*([^A-Za-z0-9]|$)")
 HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
