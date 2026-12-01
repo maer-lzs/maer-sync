@@ -51,7 +51,9 @@ def read_list(path, what):
 ROOT = top()
 NAMES = read_list(os.path.join(ROOT, "tests", "role-names.txt"), "list of names")
 ALLOWED_PHRASES = read_list(os.path.join(ROOT, "tests", "role-names-allowed.txt"), "list of allowed phrases")
-ROLES = re.compile(r"\b(" + "|".join(map(re.escape, NAMES)) + r")\b", re.I)
+# A name counts when no letter stands right before or after it: found inside
+# an identifier joined by an underscore or a digit, not inside a longer word.
+ROLES = re.compile(r"(?<![^\W\d_])(" + "|".join(map(re.escape, NAMES)) + r")(?![^\W\d_])", re.I)
 TRAILER = re.compile(r"^(co-authored-by|generated with|signed-off-by: claude)", re.I | re.M)
 CHANNEL_CODE = re.compile(r"(^|[^A-Za-z])[A-Z]{1,4}[0-9]{0,3}-[A-Za-z0-9]{1,6}(-[A-Za-z0-9]{1,6})*([^A-Za-z0-9]|$)")
 HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")

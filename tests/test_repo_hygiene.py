@@ -33,7 +33,7 @@ def locked_crates(lock):
     return set(re.findall(r'^name = "([^"]+)"', (ROOT / lock).read_text(encoding="utf-8"), re.M))
 
 
-FABLE_FIXTURES = {
+APP_TEST_FIXTURES = {
     "vektoren/katalog/gutenberg/art-music.json": "4f44fffe011d",
     "vektoren/katalog/gutenberg/pg_catalog-excerpt.csv": "b129fc5b3b48",
     "vektoren/katalog/gutenberg/pg3002.rdf": "53c7105c7846",
@@ -46,7 +46,7 @@ class RepoHygieneTests(unittest.TestCase):
         # They come from the app's tests; a change here would part the two
         # readers without either seeing it.
         import subprocess
-        for path, blob in FABLE_FIXTURES.items():
+        for path, blob in APP_TEST_FIXTURES.items():
             got = subprocess.run(["git", "hash-object", str(ROOT / path)], capture_output=True, text=True, check=True).stdout.strip()
             self.assertTrue(got.startswith(blob), f"{path} is {got[:12]}, the app holds {blob}")
 
