@@ -52,6 +52,20 @@ pub fn befehl(args: &[String]) -> Result<Befehl, String> {
 /// The sources that have a reader today, in the order of their names.
 pub const QUELLEN: &[&str] = &["archive-buch", "gutenberg", "librivox", "musopen", "netlabel", "otr", "radio", "schellack"];
 
+/// A message on a source whose runs are refused again and again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Meldung {
+    pub quelle: String,
+    pub grund: String,
+}
+
+impl Meldung {
+    /// The text of the message.
+    pub fn text(&self) -> String {
+        String::new()
+    }
+}
+
 pub struct Programm<H: Holer, U: Uhr> {
     pub netz: Netz<H, U>,
     path: String,
@@ -137,6 +151,11 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
             }
             Err(err) => ohne(LaufFehler::Katalog(err.to_string())),
         }
+    }
+
+    /// The messages left since the last call.
+    pub fn meldungen(&mut self) -> Vec<Meldung> {
+        Vec::new()
     }
 
     /// Run the source that is due, if any, and answer the seconds to sleep.
