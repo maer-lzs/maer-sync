@@ -141,3 +141,39 @@ fn c6_only_the_first_page_names_the_count() {
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!(b.gelesen, 5, "{}", b.zeile());
 }
+
+// The cross check has a bound (02.12.2026): the pass is refused when
+// numFound stands further off the scrape total than 10 records or a
+// thousandth of the total, whichever is more. Measured that day on the four
+// scrape sources: never more than one, either way.
+
+#[test]
+fn c7_one_off_passes_with_its_line() {
+    let (b, _) = voll("c7", 4, vec![3], ids(3), 1000);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert!(b.zeile().contains("gegenprobe numfound=4 total=3"), "{}", b.zeile());
+}
+
+#[test]
+fn c8_on_the_bound_passes() {
+    // Ten off three: the fixed rest of ten holds.
+    let (b, _) = voll("c8", 13, vec![3], ids(3), 1000);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+}
+
+#[test]
+fn c9_beyond_the_bound_is_refused() {
+    let (b, k) = voll("c9", 14, vec![3], ids(3), 1000);
+    assert!(b.ausgang.is_err(), "{}", b.zeile());
+    assert!(b.zeile().contains("Gegenprobe"), "the reason names the cross check: {}", b.zeile());
+    assert_eq!(k.version("librivox").unwrap(), 0, "written");
+}
+
+#[test]
+fn c10_a_thousandth_of_a_large_source() {
+    // 20 000 records: the bound is 20, below it passes, beyond it not.
+    let (b, _) = voll("c10a", 20_020, vec![20_000], ids(20_000), 1000);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    let (b, _) = voll("c10b", 19_979, vec![20_000], ids(20_000), 1000);
+    assert!(b.ausgang.is_err() && b.zeile().contains("Gegenprobe"), "{}", b.zeile());
+}
