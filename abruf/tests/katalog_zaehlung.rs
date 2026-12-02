@@ -51,6 +51,13 @@ impl Holer for Archiv {
                    "response": {"numFound": self.numfound, "start": 0, "docs": []}})
         } else if a.url.starts_with("https://archive.org/services/search/v1/scrape") {
             let count: usize = p["count"].parse().unwrap();
+            // Measured 02.12.2026 11:35 on librivox, twice: with count=100
+            // scrape answers one foreign record, total=1 and no cursor; from
+            // 101 on the answer holds (101, 200, 500, 999, 1000, 10000).
+            if count == 100 {
+                let v = json!({"items": [{"identifier": "theses-and-dissertations"}], "count": 1, "total": 1});
+                return Ok(Antwort { status: 200, koerper: v.to_string().into_bytes(), ..Default::default() });
+            }
             let start: usize = p.get("cursor").map(|c| c.parse().unwrap()).unwrap_or(0);
             let total = if start == 0 {
                 let t = self.totals[self.erste_seiten.min(self.totals.len() - 1)];
@@ -88,7 +95,7 @@ fn voll(name: &str, numfound: usize, totals: Vec<usize>, ids: Vec<String>, seite
 #[test]
 fn c1_numfound_off_the_scrape_total_is_a_cross_check_only() {
     // The pair of 02.12.2026, one smaller.
-    let (b, k) = voll("c1", 4, vec![3], ids(3), 100);
+    let (b, k) = voll("c1", 4, vec![3], ids(3), 1000);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!(k.version("librivox").unwrap(), 1);
     let z = b.zeile();
@@ -99,14 +106,14 @@ fn c1_numfound_off_the_scrape_total_is_a_cross_check_only() {
 fn c2_fewer_records_than_the_scrape_total_are_refused() {
     // advancedsearch agrees with what was read, the scrape answer does not:
     // the pass counts against the answer it reads.
-    let (b, k) = voll("c2", 3, vec![4], ids(3), 100);
+    let (b, k) = voll("c2", 3, vec![4], ids(3), 1000);
     assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 4, gelesen: 3, .. })), "{}", b.zeile());
     assert_eq!(k.version("librivox").unwrap(), 0);
 }
 
 #[test]
 fn c3_when_both_agree_the_line_names_no_cross_check() {
-    let (b, _) = voll("c3", 3, vec![3], ids(3), 100);
+    let (b, _) = voll("c3", 3, vec![3], ids(3), 1000);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert!(!b.zeile().contains("numfound="), "{}", b.zeile());
 }
@@ -115,7 +122,7 @@ fn c3_when_both_agree_the_line_names_no_cross_check() {
 fn c4_a_double_record_is_refused() {
     let mut v = ids(3);
     v[2] = v[0].clone();
-    let (b, _) = voll("c4", 3, vec![3], v, 100);
+    let (b, _) = voll("c4", 3, vec![3], v, 1000);
     assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { eindeutig: 2, .. })), "{}", b.zeile());
 }
 
@@ -123,7 +130,7 @@ fn c4_a_double_record_is_refused() {
 fn c5_a_record_added_while_reading_passes_on_the_second_scrape_count() {
     // The first page counted 3, the pages handed out 4, the scrape count
     // asked again says 4; advancedsearch still says 3.
-    let (b, _) = voll("c5", 3, vec![3, 4], ids(4), 100);
+    let (b, _) = voll("c5", 3, vec![3, 4], ids(4), 1000);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
 }
 
@@ -133,4 +140,40 @@ fn c6_only_the_first_page_names_the_count() {
     let (b, _) = voll("c6", 5, vec![5], ids(5), 2);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!(b.gelesen, 5, "{}", b.zeile());
+}
+
+// The cross check has a bound (02.12.2026): the pass is refused when
+// numFound stands further off the scrape total than 10 records or a
+// thousandth of the total, whichever is more. Measured that day on the four
+// scrape sources: never more than one, either way.
+
+#[test]
+fn c7_one_off_passes_with_its_line() {
+    let (b, _) = voll("c7", 4, vec![3], ids(3), 1000);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert!(b.zeile().contains("gegenprobe numfound=4 total=3"), "{}", b.zeile());
+}
+
+#[test]
+fn c8_on_the_bound_passes() {
+    // Ten off three: the fixed rest of ten holds.
+    let (b, _) = voll("c8", 13, vec![3], ids(3), 1000);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+}
+
+#[test]
+fn c9_beyond_the_bound_is_refused() {
+    let (b, k) = voll("c9", 14, vec![3], ids(3), 1000);
+    assert!(b.ausgang.is_err(), "{}", b.zeile());
+    assert!(b.zeile().contains("Gegenprobe"), "the reason names the cross check: {}", b.zeile());
+    assert_eq!(k.version("librivox").unwrap(), 0, "written");
+}
+
+#[test]
+fn c10_a_thousandth_of_a_large_source() {
+    // 20 000 records: the bound is 20, below it passes, beyond it not.
+    let (b, _) = voll("c10a", 20_020, vec![20_000], ids(20_000), 1000);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    let (b, _) = voll("c10b", 19_979, vec![20_000], ids(20_000), 1000);
+    assert!(b.ausgang.is_err() && b.zeile().contains("Gegenprobe"), "{}", b.zeile());
 }

@@ -32,6 +32,39 @@ fn witness_files() -> Vec<(String, String)> {
     out
 }
 
+/// Whether a line of a fake answers advancedsearch without the echo of
+/// archive.org. Asked positively: a line with the key `"responseHeader"` calls
+/// `wie_archive(` or `echo(`. The one exception is a header without any
+/// query (`"params": {}`), the witness of a missing echo (katalog_befunde.rs, e5).
+fn wie_gestellt(l: &str) -> bool {
+    l.contains("\"responseHeader\"")
+        && !(l.contains("wie_archive(") || l.contains("echo("))
+        && !l.contains("\"params\": {}")
+}
+
+#[test]
+fn the_fence_on_the_fakes_catches_every_form_of_the_query_as_asked() {
+    // Calibration: one line per form a fake could write.
+    for l in [
+        r#"json!({"responseHeader": {"params": {"query": q, "qin": q}}})"#,
+        r#"json!({"responseHeader": {"params": {"query": &q}}})"#,
+        r#"json!({"responseHeader": {"params": {"query": q.clone()}}})"#,
+        r#"json!({"responseHeader": {"params": {"query": q.as_str()}}})"#,
+        r#"json!({"responseHeader": {"params": {"query": q.to_string()}}})"#,
+        r#"json!({"responseHeader": {"params": {"query": anfrage}}})"#,
+    ] {
+        assert!(wie_gestellt(l), "the fence lets through: {l}");
+    }
+    for l in [
+        r#"json!({"responseHeader": {"params": {"query": wie_archive(&q), "qin": q}}})"#,
+        r#"json!({"responseHeader": {"params": {"query": echo(&q), "qin": q}}})"#,
+        r#"let x = q.clone();"#,
+        r#"ok(json!({"responseHeader": {"status": 0, "params": {}}, "response": {"numFound": 1}}))"#,
+    ] {
+        assert!(!wie_gestellt(l), "the fence stops: {l}");
+    }
+}
+
 #[test]
 fn no_fake_states_a_query_of_archive_org_back_as_it_was_asked() {
     // Both echo faults of November and December went through because the
@@ -39,7 +72,7 @@ fn no_fake_states_a_query_of_archive_org_back_as_it_was_asked() {
     let mut found = vec![];
     for (name, text) in witness_files() {
         for (i, l) in text.lines().enumerate() {
-            if l.contains("\"query\": q,") || l.contains("\"query\": q}") || l.contains("\"query\": &q") {
+            if wie_gestellt(l) {
                 found.push(format!("{name}:{}", i + 1));
             }
         }
