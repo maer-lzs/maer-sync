@@ -32,7 +32,7 @@ use maer_sync_abruf::programm::{Meldung, Programm};
 use serde_json::{json, Value};
 
 mod archiv;
-use archiv::wie_archive;
+use archiv::Echo;
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
 
@@ -75,8 +75,8 @@ fn katalog(name: &str) -> Katalog {
 
 // The echo as archive.org states it: `wie_archive` in tests/archiv.
 
-/// archive.org for every collection and shelf, each echo through `echo`.
-fn archive(echo: fn(&str) -> String) -> Handler {
+/// archive.org for every collection and shelf, each echo as `echo` names it.
+fn archive(echo: Echo) -> Handler {
     Box::new(move |a, p| {
         let q = p.get("q").cloned().unwrap_or_default();
         let ids: Vec<String> = (0..3).map(|i| format!("r-{i}")).collect();
@@ -87,7 +87,7 @@ fn archive(echo: fn(&str) -> String) -> Handler {
             let rows: usize = p.get("rows").and_then(|r| r.parse().ok()).unwrap_or(0);
             let page: usize = p.get("page").and_then(|r| r.parse().ok()).unwrap_or(1);
             let docs: Vec<Value> = ids.iter().skip((page - 1) * rows).take(rows).map(item).collect();
-            return ok(json!({"responseHeader": {"status": 0, "params": {"query": echo(&q), "qin": q}},
+            return ok(json!({"responseHeader": {"status": 0, "params": {"query": echo.antwort(&q), "qin": q}},
                              "response": {"numFound": ids.len(), "start": 0, "docs": docs}}));
         }
         if a.url.starts_with("https://archive.org/services/search/v1/scrape") {
@@ -114,7 +114,7 @@ fn asked(log: &Rc<RefCell<Vec<Anfrage>>>) -> Vec<String> {
 
 /// A full pass of `quelle` at the time of the log, then a delta three days
 /// later; the answer of the delta.
-fn voll_dann_delta(name: &str, quelle: &str, echo: fn(&str) -> String) -> (maer_sync_abruf::lauf::Laufbericht, Vec<String>, Katalog) {
+fn voll_dann_delta(name: &str, quelle: &str, echo: Echo) -> (maer_sync_abruf::lauf::Laufbericht, Vec<String>, Katalog) {
     let mut n = net(archive(echo), VOLL_MS);
     let mut k = katalog(&format!("{name}-{quelle}"));
     let v = lauf(&mut n.netz, &mut k, quelle, Art::Voll, &e());
@@ -129,7 +129,7 @@ fn voll_dann_delta(name: &str, quelle: &str, echo: fn(&str) -> String) -> (maer_
 
 #[test]
 fn d1_the_delta_asks_in_the_form_archive_org_states_back() {
-    let (b, qs, _) = voll_dann_delta("d1", "librivox", wie_archive);
+    let (b, qs, _) = voll_dann_delta("d1", "librivox", Echo::WieArchive);
     assert!(!qs.is_empty(), "the delta asked nothing");
     for q in &qs {
         assert_eq!(q, LOG_ZURUECK, "the delta of the log, asked");
@@ -140,7 +140,7 @@ fn d1_the_delta_asks_in_the_form_archive_org_states_back() {
 #[test]
 fn d2_the_echo_of_archive_org_passes_the_delta_of_all_five_sources() {
     for quelle in ["librivox", "archive-buch", "netlabel", "otr", "schellack"] {
-        let (b, qs, _) = voll_dann_delta("d2", quelle, wie_archive);
+        let (b, qs, _) = voll_dann_delta("d2", quelle, Echo::WieArchive);
         assert_eq!(b.ausgang, Ok(()), "{quelle}: {}", b.zeile());
         for q in qs {
             assert!(q.ends_with("addeddate:[2026-11-27T00\\:00\\:00Z TO *]"), "{quelle}: {q}");
@@ -160,24 +160,21 @@ fn d3_the_comparison_stays_strict_on_the_pair_of_the_log() {
 
 #[test]
 fn d4_an_echo_with_another_day_stays_refused() {
-    fn anderer_tag(q: &str) -> String { wie_archive(q).replace("2026-11-27T", "2026-11-20T") }
-    let (b, _, k) = voll_dann_delta("d4", "librivox", anderer_tag);
+    let (b, _, k) = voll_dann_delta("d4", "librivox", Echo::Ersetzt(&[("2026-11-27T", "2026-11-20T")]));
     assert!(matches!(b.ausgang, Err(LaufFehler::Echo { .. })), "{}", b.zeile());
     assert_eq!(k.last_run("librivox", "delta").unwrap(), None, "a refused delta moved the time of the last run");
 }
 
 #[test]
 fn d5_a_refused_delta_keeps_the_time_of_the_last_run() {
-    fn wie_gestellt(q: &str) -> String { q.to_string() }
-    // Only the delta comes back foreign; the full pass before it passes.
-    fn fremd(q: &str) -> String {
-        if q.contains("addeddate") { wie_archive(q).replace("librivoxaudio", "something-else") } else { wie_archive(q) }
-    }
+    // Only the delta comes back foreign (the replacement meets the delta
+    // query alone); the full pass before it passes.
+    let fremd = Echo::Ersetzt(&[("librivoxaudio AND addeddate", "something-else AND addeddate")]);
     let (b, _, k) = voll_dann_delta("d5a", "librivox", fremd);
     assert!(matches!(b.ausgang, Err(LaufFehler::Echo { .. })), "{}", b.zeile());
     assert_eq!(k.last_run("librivox", "delta").unwrap(), None);
     // The other way round: a delta that passes moves it.
-    let (b, _, k) = voll_dann_delta("d5b", "librivox", wie_gestellt);
+    let (b, _, k) = voll_dann_delta("d5b", "librivox", Echo::WieArchive);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert!(k.last_run("librivox", "delta").unwrap().is_some());
 }
@@ -237,7 +234,7 @@ fn m2_a_run_that_succeeds_starts_the_count_again() {
     let mut a = aufbau("zurueck", status(503));
     for s in [0, BACKOFF_S[0], BACKOFF_S[1]] { warte(&a, s); runde(&mut a); }
     assert_eq!(von(&a.programm.meldungen(), "librivox"), 1);
-    *a.handler.borrow_mut() = archive(wie_archive);
+    *a.handler.borrow_mut() = archive(Echo::WieArchive);
     warte(&a, BACKOFF_S[2]);
     runde(&mut a);
     // Two refusals after the success leave nothing, the third one message.
@@ -293,7 +290,7 @@ fn m6_a_redirect_with_access_reaches_the_message_without_it() {
 
 #[test]
 fn m5_a_busy_catalog_counts_no_refusal() {
-    let mut a = aufbau("belegt", archive(wie_archive));
+    let mut a = aufbau("belegt", archive(Echo::WieArchive));
     runde(&mut a);
     let _sperre = Katalog::laufsperre(&a.path).unwrap();
     *a.handler.borrow_mut() = status(503);
@@ -302,4 +299,11 @@ fn m5_a_busy_catalog_counts_no_refusal() {
     assert_eq!(b.expect("a source is due").ausgang, Err(LaufFehler::Belegt));
     for _ in 0..5 { warte(&a, 86_400); runde(&mut a); }
     assert_eq!(a.programm.meldungen(), vec![], "a busy catalog was counted as a refusal");
+}
+
+#[test]
+#[should_panic(expected = "Echo::Ersetzt without a replacement")]
+fn e_an_echo_with_no_replacement_is_refused() {
+    // An empty list would be one more name for Echo::WieArchive.
+    Echo::Ersetzt(&[]).antwort("collection:librivoxaudio");
 }

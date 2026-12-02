@@ -30,7 +30,7 @@ use maer_sync_abruf::plan::Art;
 use serde_json::{json, Value};
 
 mod archiv;
-use archiv::wie_archive;
+use archiv::Echo;
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
 
@@ -76,8 +76,8 @@ fn live(k: &Katalog, q: &str) -> usize { k.full(q, None, MAX_PAGE).unwrap().zeil
 // The echo as archive.org states it: `wie_archive` in tests/archiv.
 
 /// archive.org for every collection and shelf: the count and the pages of
-/// advancedsearch, the scrape pages, each echo through `echo`.
-fn archive(echo: fn(&str) -> String) -> Handler {
+/// advancedsearch, the scrape pages, each echo as `echo` names it.
+fn archive(echo: Echo) -> Handler {
     Box::new(move |a, p| {
         let q = p.get("q").cloned().unwrap_or_default();
         let ids: Vec<String> = (0..3).map(|i| format!("r-{i}")).collect();
@@ -88,7 +88,7 @@ fn archive(echo: fn(&str) -> String) -> Handler {
             let rows: usize = p.get("rows").and_then(|r| r.parse().ok()).unwrap_or(0);
             let page: usize = p.get("page").and_then(|r| r.parse().ok()).unwrap_or(1);
             let docs: Vec<Value> = ids.iter().skip((page - 1) * rows).take(rows).map(item).collect();
-            return ok(json!({"responseHeader": {"status": 0, "params": {"query": echo(&q), "qin": q}},
+            return ok(json!({"responseHeader": {"status": 0, "params": {"query": echo.antwort(&q), "qin": q}},
                              "response": {"numFound": ids.len(), "start": 0, "docs": docs}}));
         }
         if a.url.starts_with("https://archive.org/services/search/v1/scrape") {
@@ -110,7 +110,7 @@ fn e1_the_queries_carry_audio_without_parentheses() {
         assert!(b.ends_with("mediatype:audio"), "{q}: {b}");
         assert!(!b.contains("(audio)"), "{q}: {b}");
     }
-    let (mut n, log, _) = net(archive(wie_archive));
+    let (mut n, log, _) = net(archive(Echo::WieArchive));
     let mut k = katalog("e1");
     let _ = lauf(&mut n, &mut k, "schellack", Art::Voll, &e(10));
     let qs = asked(&log);
@@ -124,7 +124,7 @@ fn e1_the_queries_carry_audio_without_parentheses() {
 #[test]
 fn e2_the_echo_of_archive_org_passes_for_all_four_sources() {
     for quelle in ["archive-buch", "netlabel", "otr", "schellack"] {
-        let (mut n, _, _) = net(archive(wie_archive));
+        let (mut n, _, _) = net(archive(Echo::WieArchive));
         let mut k = katalog(&format!("e2-{quelle}"));
         let b = lauf(&mut n, &mut k, quelle, Art::Voll, &e(10));
         assert_eq!(b.ausgang, Ok(()), "{quelle}: {}", b.zeile());
@@ -135,8 +135,7 @@ fn e2_the_echo_of_archive_org_passes_for_all_four_sources() {
 #[test]
 fn e3_an_echo_is_unmasked_once_only() {
     // `&amp;quot;` is unmasked to `&quot;`, not to a quote: it stays unequal.
-    fn doppelt(q: &str) -> String { wie_archive(q).replace("&quot;", "&amp;quot;") }
-    let (mut n, _, _) = net(archive(doppelt));
+    let (mut n, _, _) = net(archive(Echo::Ersetzt(&[("&quot;", "&amp;quot;")])));
     let mut k = katalog("e3");
     let b = lauf(&mut n, &mut k, "schellack", Art::Voll, &e(10));
     assert!(matches!(b.ausgang, Err(LaufFehler::Echo { .. })), "{}", b.zeile());
@@ -145,9 +144,9 @@ fn e3_an_echo_is_unmasked_once_only() {
 
 #[test]
 fn e4_a_foreign_echo_stays_refused() {
-    fn fremd(q: &str) -> String { wie_archive(q).replace("georgeblood", "something-else").replace("oldtimeradio", "something-else") }
+    const FREMD: Echo = Echo::Ersetzt(&[("georgeblood", "something-else"), ("oldtimeradio", "something-else")]);
     for quelle in ["otr", "schellack"] {
-        let (mut n, _, _) = net(archive(fremd));
+        let (mut n, _, _) = net(archive(FREMD));
         let mut k = katalog(&format!("e4-{quelle}"));
         let b = lauf(&mut n, &mut k, quelle, Art::Voll, &e(10));
         assert!(matches!(b.ausgang, Err(LaufFehler::Echo { .. })), "{quelle}: {}", b.zeile());

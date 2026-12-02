@@ -32,14 +32,18 @@ fn witness_files() -> Vec<(String, String)> {
     out
 }
 
-/// Whether a line of a fake answers advancedsearch without the echo of
-/// archive.org. Asked positively: a line with the key `"responseHeader"` calls
-/// `wie_archive(` or `echo(`. The one exception is a header without any
-/// query (`"params": {}`), the witness of a missing echo (katalog_befunde.rs, e5).
+/// Whether a line of a fake could answer advancedsearch without the echo of
+/// archive.org. Asked positively: a line with the key `"responseHeader"`
+/// calls `wie_archive(` or `.antwort(` (a named case of `Echo` in
+/// tests/archiv); the one exception is a header without any query
+/// (`"params": {}`), the witness of a missing echo (katalog_befunde.rs, e5).
+/// And no witness takes a free function for an echo (`fn(&str) -> String`):
+/// any function would pass, also one that states the query back as asked.
 fn wie_gestellt(l: &str) -> bool {
-    l.contains("\"responseHeader\"")
-        && !(l.contains("wie_archive(") || l.contains("echo("))
-        && !l.contains("\"params\": {}")
+    let kopf = l.contains("\"responseHeader\"")
+        && !(l.contains("wie_archive(") || l.contains(".antwort("))
+        && !l.contains("\"params\": {}");
+    kopf || l.contains("fn(&str) -> String")
 }
 
 #[test]
@@ -71,8 +75,10 @@ fn the_fence_on_the_fakes_catches_every_form_of_the_query_as_asked() {
 
 #[test]
 fn no_fake_states_a_query_of_archive_org_back_as_it_was_asked() {
-    // Both echo faults of November and December went through because the
-    // fakes answered with the query as asked; archive.org does not.
+    // The echo faults of 28.11. and 02.12.2026 went through because the
+    // fakes stated the query back as it was asked; archive.org does not.
+    // Every fake answers through tests/archiv, by wie_archive or a named
+    // case of Echo.
     let mut found = vec![];
     for (name, text) in witness_files() {
         for (i, l) in text.lines().enumerate() {
