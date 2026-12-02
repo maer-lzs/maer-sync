@@ -292,7 +292,8 @@ fn delta_asks_advancedsearch_since_the_last_run() {
     let urls: Vec<String> = log.borrow().iter().map(|(_, a)| a.url.clone()).collect();
     assert!(urls.iter().all(|u| u.starts_with("https://archive.org/advancedsearch.php")), "{urls:?}");
     let p: BTreeMap<String, String> = decode_params(&urls[0]).into_iter().collect();
-    assert_eq!(p["q"], format!("{} AND addeddate:[{since} TO null]", base_query("otr").unwrap()));
+    // The form archive.org states back (katalog_delta.rs); "TO null" was refused for its echo.
+    assert_eq!(p["q"], format!("{} AND addeddate:[{since}T00\\:00\\:00Z TO *]", base_query("otr").unwrap()));
     let pages: Vec<String> = urls.iter().map(|u| decode_params(u).into_iter().collect::<BTreeMap<_, _>>()["page"].clone()).collect();
     assert_eq!(pages, vec!["1", "2", "3"], "paged by rows and page");
 }

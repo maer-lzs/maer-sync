@@ -52,10 +52,65 @@ pub fn befehl(args: &[String]) -> Result<Befehl, String> {
 /// The sources that have a reader today, in the order of their names.
 pub const QUELLEN: &[&str] = &["archive-buch", "gutenberg", "librivox", "musopen", "netlabel", "otr", "radio", "schellack"];
 
+/// A message on a source whose runs are refused again and again: three in
+/// a row, or again 24 hours after the first refusal of the row. One per
+/// source until a run of it succeeds. The program writes it as a line of
+/// its own; the host forwards it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Meldung {
+    pub quelle: String,
+    pub grund: String,
+}
+
+impl Meldung {
+    /// One line, `meldung quelle=<source> ...`; the reason carries no access
+    /// in an address.
+    pub fn text(&self) -> String {
+        format!("meldung quelle={} wiederholt abgewiesen grund={}", self.quelle, self.grund)
+    }
+}
+
+/// Refusals in a row before a message.
+pub const MELDEN_NACH: u32 = 3;
+/// Or a refusal this long after the first refusal of the row.
+pub const MELDEN_NACH_S: i64 = 86_400;
+
+/// The row of refusals of one source. It lives in memory, like the backoff:
+/// a restart forgets it and counts again.
+#[derive(Debug, Clone, Default)]
+struct Folge {
+    anzahl: u32,
+    seit: i64,
+    gemeldet: bool,
+}
+
+/// The text with the user and password of every address replaced:
+/// `scheme://user:pass@host` becomes `scheme://***@host`.
+pub fn ohne_zugang(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let (vor, nach) = rest.split_at(i + 3);
+        out.push_str(vor);
+        let ende = nach.find(|c: char| c == '/' || c == '"' || c == '\'' || c.is_whitespace()).unwrap_or(nach.len());
+        match nach[..ende].rfind('@') {
+            Some(at) => {
+                out.push_str("***");
+                rest = &nach[at..];
+            }
+            None => rest = nach,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 pub struct Programm<H: Holer, U: Uhr> {
     pub netz: Netz<H, U>,
     path: String,
     zustaende: BTreeMap<String, Zustand>,
+    folgen: BTreeMap<String, Folge>,
+    meldungen: Vec<Meldung>,
 }
 
 impl<H: Holer, U: Uhr> Programm<H, U> {
@@ -87,7 +142,7 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
             };
             zustaende.insert(q.to_string(), z);
         }
-        Ok(Programm { netz, path: path.to_string(), zustaende })
+        Ok(Programm { netz, path: path.to_string(), zustaende, folgen: BTreeMap::new(), meldungen: vec![] })
     }
 
     fn jetzt_s(&self) -> i64 {
@@ -139,6 +194,33 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
         }
     }
 
+    /// The messages left since the last call.
+    pub fn meldungen(&mut self) -> Vec<Meldung> {
+        std::mem::take(&mut self.meldungen)
+    }
+
+    /// Count a run in the row of its source; a busy catalog is no run.
+    fn zaehle(&mut self, quelle: &str, ausgang: &Result<(), LaufFehler>, nach: i64) {
+        match ausgang {
+            Err(LaufFehler::Belegt) => {}
+            Ok(()) => {
+                self.folgen.remove(quelle);
+            }
+            Err(err) => {
+                let f = self.folgen.entry(quelle.to_string()).or_default();
+                if f.anzahl == 0 {
+                    f.seit = nach;
+                }
+                f.anzahl += 1;
+                if !f.gemeldet && (f.anzahl >= MELDEN_NACH || nach - f.seit >= MELDEN_NACH_S) {
+                    f.gemeldet = true;
+                    let grund = format!("{err:?}").replace(['\n', '\r'], " ");
+                    self.meldungen.push(Meldung { quelle: quelle.to_string(), grund: ohne_zugang(&grund) });
+                }
+            }
+        }
+    }
+
     /// Run the source that is due, if any, and answer the seconds to sleep.
     pub fn schritt(&mut self) -> (Option<Laufbericht>, i64) {
         let jetzt = self.jetzt_s();
@@ -147,6 +229,7 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
         };
         let bericht = self.ein_lauf(&quelle, art, false);
         let nach = self.jetzt_s();
+        self.zaehle(&quelle, &bericht.ausgang, nach);
         let z = self.zustaende.entry(quelle).or_default();
         match &bericht.ausgang {
             // Another run holds the catalog: later again, and no failure.
