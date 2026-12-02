@@ -5,7 +5,9 @@
 # Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 #
 # Forwards the lines "meldung quelle=..." that maer-sync-abruf writes to its
-# journal (a source refused again and again) to a command of the host.
+# journal (a source refused again and again) to a command of the host. The
+# prefix is the one abruf/src/programm.rs fixes as MELDUNG_PRAEFIX; the
+# witness test-meldung.sh reads it there and finds it in the pattern below.
 #
 #   MAER_SYNC_MELDER         the command that sends; it gets two arguments,
 #                            the level and the line, and answers 0 when sent
@@ -35,6 +37,15 @@ if [ -z "$MELDER" ]; then
   exit 2
 fi
 
+# Keep the cursor; a cursor that cannot be written fails the run, or the
+# forwarding would stand still or send again without a word.
+halte() {
+  if ! { printf '%s\n' "$1" > "$STAND.neu" && mv "$STAND.neu" "$STAND"; } 2>/dev/null; then
+    echo "abruf-meldung: the cursor cannot be written to $STAND" >&2
+    exit 1
+  fi
+}
+
 AUS=$(mktemp) || exit 2
 [ -f "$AUS" ] || exit 2
 trap 'rm -f "$AUS"' EXIT
@@ -43,7 +54,7 @@ if [ ! -s "$STAND" ]; then
   journalctl -u "$UNIT" -o cat --no-pager --show-cursor -n 0 > "$AUS" || exit 1
   stelle=$(sed -n 's/^-- cursor: //p' "$AUS" | tail -1)
   [ -n "$stelle" ] || stelle="@$(date +%s)"
-  printf '%s\n' "$stelle" > "$STAND.neu" && mv "$STAND.neu" "$STAND"
+  halte "$stelle"
   exit 0
 fi
 
@@ -67,6 +78,6 @@ done < "$AUS"
 
 [ "$fehler" -eq 0 ] || exit 1
 if [ -n "$cursor" ]; then
-  printf '%s\n' "$cursor" > "$STAND.neu" && mv "$STAND.neu" "$STAND"
+  halte "$cursor"
 fi
 exit 0

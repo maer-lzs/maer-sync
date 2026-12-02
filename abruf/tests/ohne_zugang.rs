@@ -7,6 +7,9 @@
 //! password of `scheme://user:pass@host` become `***`, and nothing else in
 //! the text changes.
 
+use maer_sync_abruf::lauf::{LaufFehler, Laufbericht};
+use maer_sync_abruf::netz::HolFehler;
+use maer_sync_abruf::plan::Art;
 use maer_sync_abruf::programm::ohne_zugang;
 
 #[test]
@@ -33,6 +36,21 @@ fn z3_two_addresses_in_one_text_both_lose_it() {
 fn z4_an_address_without_a_path() {
     assert_eq!(ohne_zugang("https://a:b@x.org"), "https://***@x.org");
     assert_eq!(ohne_zugang("\"https://a:b@x.org\")"), "\"https://***@x.org\")");
+}
+
+#[test]
+fn z6_the_line_of_a_run_carries_no_access_of_a_location() {
+    // Only a Location the server hands over can bring an address with
+    // access into a reason; the holer refuses it to plain http as
+    // UnsichereWeiterleitung(<the address>).
+    let b = Laufbericht {
+        quelle: "librivox".into(), art: Art::Delta, gelesen: 0, version_vorher: 1, version_nachher: 1, dauer_ms: 5,
+        ausgang: Err(LaufFehler::Holen(HolFehler::UnsichereWeiterleitung("http://nutzer:geheim@archive.org/x".into()))),
+        bestaetigt: false, stufen_gewechselt: 0, wege: None, gegenprobe: None,
+    };
+    let z = b.zeile();
+    assert!(z.contains("UnsichereWeiterleitung") && z.contains("archive.org/x"), "{z}");
+    assert!(!z.contains("geheim") && !z.contains("nutzer"), "an address with access in the line: {z}");
 }
 
 #[test]

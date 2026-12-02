@@ -11,5 +11,8 @@ Description=Maer-Sync: Meldungen des Abrufprogramms weiterreichen
 [Service]
 Type=oneshot
 ExecStart=/usr/local/lib/maer-sync-abruf/abruf-meldung.sh
+# A melder that hangs would hold this oneshot unit, and the timer starts no
+# new run while it is active.
+TimeoutStartSec=2min
 StateDirectory=maer-sync-meldung
 Environment=MAER_SYNC_MELDUNG_STAND=/var/lib/maer-sync-meldung/cursor

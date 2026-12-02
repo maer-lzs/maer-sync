@@ -120,5 +120,27 @@ PATH="$WEG/bin:$PATH" JOURNAL="$WEG/journal" MAER_SYNC_MELDUNG_STAND="$WEG/stand
 [ "$rc" -ne 0 ] && [ ! -e "$WEG/stand2" ]
 pruefe "W5 without a melder the run fails and moves nothing" $?
 
+# The cursor cannot be written: the run fails with a line on stderr, on the
+# first run and on a later one. A directory that is not there refuses the
+# write for root as well.
+PATH="$WEG/bin:$PATH" WEG="$WEG" JOURNAL="$WEG/journal" \
+  MAER_SYNC_MELDER="$WEG/bin/melder" MAER_SYNC_MELDUNG_STAND="$WEG/fehlt/stand" \
+  sh "$SKRIPT" > "$WEG/aus" 2> "$WEG/err"; rc=$?
+[ "$rc" -ne 0 ] && grep -q "cursor" "$WEG/err"
+pruefe "W8 a first run that cannot keep its place fails and says so" $?
+mkdir "$WEG/nur-lesen" && cp "$WEG/stand" "$WEG/nur-lesen/stand" && echo "f1|lauf quelle=otr ausgang=ok" >> "$WEG/journal"
+mkdir "$WEG/nur-lesen/stand.neu"
+PATH="$WEG/bin:$PATH" WEG="$WEG" JOURNAL="$WEG/journal" \
+  MAER_SYNC_MELDER="$WEG/bin/melder" MAER_SYNC_MELDUNG_STAND="$WEG/nur-lesen/stand" \
+  sh "$SKRIPT" > "$WEG/aus" 2> "$WEG/err"; rc=$?
+[ "$rc" -ne 0 ] && grep -q "cursor" "$WEG/err"
+pruefe "W9 a later run that cannot move its cursor fails and says so" $?
+
+# The prefix of a message line, read from where the program fixes it.
+QUELLE="$HIER/../../abruf/src/programm.rs"
+PRAEFIX=$(sed -n 's/^ *pub const MELDUNG_PRAEFIX: &str = "\(.*\)";$/\1/p' "$QUELLE" 2>/dev/null)
+[ -n "$PRAEFIX" ] && grep -qF "\"$PRAEFIX\"*)" "$SKRIPT"
+pruefe "W10 the script picks out the lines by the prefix programm.rs fixes" $?
+
 echo "$faelle Faelle, $fehler rot"
 [ "$fehler" -eq 0 ]
