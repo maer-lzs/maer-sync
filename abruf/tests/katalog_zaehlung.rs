@@ -51,6 +51,13 @@ impl Holer for Archiv {
                    "response": {"numFound": self.numfound, "start": 0, "docs": []}})
         } else if a.url.starts_with("https://archive.org/services/search/v1/scrape") {
             let count: usize = p["count"].parse().unwrap();
+            // Measured 02.12.2026 11:35 on librivox, twice: with count=100
+            // scrape answers one foreign record, total=1 and no cursor; from
+            // 101 on the answer holds (101, 200, 500, 999, 1000, 10000).
+            if count == 100 {
+                let v = json!({"items": [{"identifier": "theses-and-dissertations"}], "count": 1, "total": 1});
+                return Ok(Antwort { status: 200, koerper: v.to_string().into_bytes(), ..Default::default() });
+            }
             let start: usize = p.get("cursor").map(|c| c.parse().unwrap()).unwrap_or(0);
             let total = if start == 0 {
                 let t = self.totals[self.erste_seiten.min(self.totals.len() - 1)];
@@ -88,7 +95,7 @@ fn voll(name: &str, numfound: usize, totals: Vec<usize>, ids: Vec<String>, seite
 #[test]
 fn c1_numfound_off_the_scrape_total_is_a_cross_check_only() {
     // The pair of 02.12.2026, one smaller.
-    let (b, k) = voll("c1", 4, vec![3], ids(3), 100);
+    let (b, k) = voll("c1", 4, vec![3], ids(3), 1000);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!(k.version("librivox").unwrap(), 1);
     let z = b.zeile();
@@ -99,14 +106,14 @@ fn c1_numfound_off_the_scrape_total_is_a_cross_check_only() {
 fn c2_fewer_records_than_the_scrape_total_are_refused() {
     // advancedsearch agrees with what was read, the scrape answer does not:
     // the pass counts against the answer it reads.
-    let (b, k) = voll("c2", 3, vec![4], ids(3), 100);
+    let (b, k) = voll("c2", 3, vec![4], ids(3), 1000);
     assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 4, gelesen: 3, .. })), "{}", b.zeile());
     assert_eq!(k.version("librivox").unwrap(), 0);
 }
 
 #[test]
 fn c3_when_both_agree_the_line_names_no_cross_check() {
-    let (b, _) = voll("c3", 3, vec![3], ids(3), 100);
+    let (b, _) = voll("c3", 3, vec![3], ids(3), 1000);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert!(!b.zeile().contains("numfound="), "{}", b.zeile());
 }
@@ -115,7 +122,7 @@ fn c3_when_both_agree_the_line_names_no_cross_check() {
 fn c4_a_double_record_is_refused() {
     let mut v = ids(3);
     v[2] = v[0].clone();
-    let (b, _) = voll("c4", 3, vec![3], v, 100);
+    let (b, _) = voll("c4", 3, vec![3], v, 1000);
     assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { eindeutig: 2, .. })), "{}", b.zeile());
 }
 
@@ -123,7 +130,7 @@ fn c4_a_double_record_is_refused() {
 fn c5_a_record_added_while_reading_passes_on_the_second_scrape_count() {
     // The first page counted 3, the pages handed out 4, the scrape count
     // asked again says 4; advancedsearch still says 3.
-    let (b, _) = voll("c5", 3, vec![3, 4], ids(4), 100);
+    let (b, _) = voll("c5", 3, vec![3, 4], ids(4), 1000);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
 }
 
