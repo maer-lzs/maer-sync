@@ -20,6 +20,9 @@ use maer_sync_abruf::plan::{Art, BACKOFF_S};
 use maer_sync_abruf::programm::{Programm, QUELLEN};
 use serde_json::{json, Value};
 
+mod archiv;
+use archiv::wie_archive;
+
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
 
 #[derive(Clone)]
@@ -50,7 +53,7 @@ fn ok(v: Value) -> Result<Antwort, HolFehler> {
 }
 
 fn adv(q: &str, total: usize, docs: Vec<Value>) -> Value {
-    json!({"responseHeader": {"params": {"query": q}}, "response": {"numFound": total, "start": 0, "docs": docs}})
+    json!({"responseHeader": {"params": {"query": wie_archive(q)}}, "response": {"numFound": total, "start": 0, "docs": docs}})
 }
 
 /// One Musopen file and one station, for the two sources beside archive.org.

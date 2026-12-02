@@ -31,6 +31,9 @@ use maer_sync_abruf::plan::{Art, BACKOFF_S};
 use maer_sync_abruf::programm::{Meldung, Programm};
 use serde_json::{json, Value};
 
+mod archiv;
+use archiv::wie_archive;
+
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
 
 #[derive(Clone)]
@@ -70,17 +73,7 @@ fn katalog(name: &str) -> Katalog {
     Katalog::open(p.to_str().unwrap()).unwrap()
 }
 
-/// The echo as archive.org states it: the quotes masked, and the bound on
-/// `addeddate` as a time with masked colons and `*` above, whatever form it
-/// was asked in. Only the day of the bound is kept, as archive.org keeps it.
-fn wie_archive(q: &str) -> String {
-    let q = q.replace('"', "&quot;");
-    let Some(i) = q.find("addeddate:[") else { return q };
-    let von = i + "addeddate:[".len();
-    let ende = von + q[von..].find(']').expect("a closed bound");
-    let tag = &q[von..von + 10];
-    format!("{}{tag}T00\\:00\\:00Z TO *{}", &q[..von], &q[ende..])
-}
+// The echo as archive.org states it: `wie_archive` in tests/archiv.
 
 /// archive.org for every collection and shelf, each echo through `echo`.
 fn archive(echo: fn(&str) -> String) -> Handler {

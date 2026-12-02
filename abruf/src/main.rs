@@ -5,7 +5,11 @@
 
 //! `maer-sync-abruf`: the fetch program of the catalog index. It runs one
 //! source at a time as the plan says and sleeps in between; every run leaves
-//! one line on stderr. `MAER_SYNC_KATALOG` names the catalog file.
+//! one line on stderr, `lauf quelle=... ausgang=...`. A source refused three
+//! runs in a row, or again 24 hours after the first refusal, leaves one line
+//! more, `meldung quelle=... wiederholt abgewiesen grund=...`, once until a
+//! run of it succeeds; a host may forward it (werkzeug/meldung).
+//! `MAER_SYNC_KATALOG` names the catalog file.
 //!
 //! `maer-sync-abruf --bestaetigt <quelle>` runs one full pass of that
 //! source that the operator confirmed, for a source the catalog refused

@@ -23,6 +23,9 @@ use maer_sync_abruf::programm::{befehl, Befehl};
 use maer_sync_abruf::plan::{faellig, naechster, schlaf_s, wann, Art, Zustand, BACKOFF_S, DELTA_S, VOLL_S};
 use serde_json::{json, Value};
 
+mod archiv;
+use archiv::wie_archive;
+
 // ---------------------------------------------------------------- the fake
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
@@ -73,7 +76,7 @@ fn ids(n: usize, prefix: &str) -> Vec<String> {
 }
 
 fn adv(q: &str, total: usize, docs: Vec<Value>) -> Value {
-    json!({"responseHeader": {"status": 0, "params": {"query": q, "qin": q}},
+    json!({"responseHeader": {"status": 0, "params": {"query": wie_archive(q), "qin": q}},
            "response": {"numFound": total, "start": 0, "docs": docs}})
 }
 

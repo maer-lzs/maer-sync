@@ -48,7 +48,14 @@ die Katalog-Pfade mit 404 oder 503, und alles andere funktioniert wie zuvor.
 
 Setz `MAER_SYNC_KATALOG` in der Umgebung von Compose (oder in `.env`), damit
 der Dienst die Datei liest, und starte das Profil, damit das Abrufprogramm
-läuft. Sein Log hat eine Zeile pro Lauf.
+läuft. Sein Log hat eine Zeile pro Lauf, `lauf quelle=... ausgang=...`. Wird
+eine Quelle dreimal in Folge abgewiesen, oder einen Tag nach ihrer ersten
+Abweisung noch einmal, kommt eine Zeile dazu,
+`meldung quelle=... wiederholt abgewiesen grund=...`, einmal, bis ein Lauf
+dieser Quelle gelingt; der Grund trägt keinen Nutzer und kein Passwort einer
+Adresse. Das Programm sendet selbst nichts;
+`werkzeug/meldung/abruf-meldung.sh` mit Unit und Timer reicht solche Zeilen
+an einen Befehl des Wirts weiter.
 
 **Wenn eine Quelle schrumpft.** Der Katalog weist einen vollen Durchlauf ab,
 der eine Quelle leeren würde oder mehr als ein Fünftel ihrer lebenden Zeilen

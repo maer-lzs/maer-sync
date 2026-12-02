@@ -29,6 +29,9 @@ use maer_sync_abruf::netz::{decode_params, Anfrage, Antwort, HolFehler, Holer, N
 use maer_sync_abruf::plan::Art;
 use serde_json::{json, Value};
 
+mod archiv;
+use archiv::wie_archive;
+
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
 
 #[derive(Clone)]
@@ -70,11 +73,7 @@ fn live(k: &Katalog, q: &str) -> usize { k.full(q, None, MAX_PAGE).unwrap().zeil
 
 // ---------------------------------------------------------------- echo
 
-/// The echo as archive.org states it (measured 28.11.2026): no parentheses
-/// around `audio`, the quotes masked.
-fn wie_archive(q: &str) -> String {
-    q.replace("mediatype:(audio)", "mediatype:audio").replace('"', "&quot;")
-}
+// The echo as archive.org states it: `wie_archive` in tests/archiv.
 
 /// archive.org for every collection and shelf: the count and the pages of
 /// advancedsearch, the scrape pages, each echo through `echo`.
