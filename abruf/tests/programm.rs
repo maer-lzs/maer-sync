@@ -231,17 +231,20 @@ fn settings() -> Einstellungen { Einstellungen { scrape_count: 10_000, adv_rows:
 
 #[test]
 fn a_count_that_moves_during_the_pass_is_counted_again() {
-    // The count says 5, a record is added before the pages are read: the
-    // second count says 6 and the pass of 6 is written.
+    // The scrape count says 5, a record is added before the pages are read:
+    // the second scrape count says 6 and the pass of 6 is written (since
+    // 02.12.2026 the pass counts against the scrape total; advancedsearch is
+    // a cross check, katalog_zaehlung.rs).
     let counts = Rc::new(RefCell::new(vec![5usize, 6]));
     let c2 = counts.clone();
     let handler: Handler = Box::new(move |a, p| {
         let q = p.get("q").cloned().unwrap_or_default();
         if a.url.contains("advancedsearch") {
-            let n = { let mut c = c2.borrow_mut(); if c.len() > 1 { c.remove(0) } else { c[0] } };
-            return ok(adv(&q, n, vec![]));
+            return ok(adv(&q, 6, vec![]));
         }
-        ok(json!({"items": (0..6).map(|i| json!({"identifier": format!("ot-{i}"), "collection": ["oldtimeradio"]})).collect::<Vec<_>>()}))
+        let n = { let mut c = c2.borrow_mut(); if c.len() > 1 { c.remove(0) } else { c[0] } };
+        ok(json!({"items": (0..6).map(|i| json!({"identifier": format!("ot-{i}"), "collection": ["oldtimeradio"]})).collect::<Vec<_>>(),
+                  "total": n}))
     });
     let mut a = aufbau("moving", handler, T0_MS);
     let mut k = Katalog::open(&a.path).unwrap();
