@@ -46,6 +46,11 @@ fn main() -> std::process::ExitCode {
         if let Some(b) = bericht {
             eprintln!("{}", b.zeile());
         }
+        // A source refused again and again: one line of its own, which the
+        // host forwards as a message.
+        for m in p.meldungen() {
+            eprintln!("{}", m.text());
+        }
         p.netz.uhr.schlafe_ms(schlaf * 1000);
     }
 }

@@ -616,7 +616,10 @@ fn delta<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, quelle: &st
     let last = [katalog.last_run(quelle, "voll").map_err(k)?, katalog.last_run(quelle, "delta").map_err(k)?]
         .into_iter().flatten().max()
         .ok_or_else(|| LaufFehler::Quelle(format!("{quelle}: a delta without a full pass")))?;
-    let since = format!(" AND addeddate:[{} TO null]", datum(last - DELTA_S));
+    // The bound in the form archive.org states back: a time with masked
+    // colons and an open upper end (measured 02.12.2026 on four forms; only
+    // this one came back as asked, the count was the same for all).
+    let since = format!(" AND addeddate:[{}T00\\:00\\:00Z TO *]", datum(last - DELTA_S));
     if quelle == "schellack" {
         let mut parts = vec![];
         for s in regale_der_app() {
