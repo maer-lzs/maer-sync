@@ -32,14 +32,17 @@ fn witness_files() -> Vec<(String, String)> {
     out
 }
 
-/// Whether a line of a fake could answer advancedsearch without the echo of
-/// archive.org. Asked positively: a line with the key `"responseHeader"`
-/// calls `wie_archive(` or `.antwort(` (a named case of `Echo` in
-/// tests/archiv); the one exception is a header without any query
-/// (`"params": {}`), the witness of a missing echo (katalog_befunde.rs, e5).
-/// And no witness takes a free function for an echo (`fn(&str) -> String`):
-/// any function would pass, also one that states the query back as asked.
-fn wie_gestellt(l: &str) -> bool {
+/// Whether a line of a witness answers advancedsearch outside tests/archiv.
+/// What the fence holds, and no more: a line with the key `"responseHeader"`
+/// calls `wie_archive(` or `.antwort(` (a named case of `Echo`), but for one
+/// header without any query (`"params": {}`), the witness of a missing echo
+/// (katalog_befunde.rs, e5); and no witness takes a free function for an
+/// echo (`fn(&str) -> String`). It does not check what a named replacement
+/// does: `Echo::Ersetzt` names its pairs at the call, and they are read
+/// there. Nor does it promise an answer unlike the query: archive.org itself
+/// states most queries back as asked (measured 02.12.2026 02:45), and so do
+/// `wie_archive` and a replacement that meets only another query.
+fn ausserhalb_archiv(l: &str) -> bool {
     let kopf = l.contains("\"responseHeader\"")
         && !(l.contains("wie_archive(") || l.contains(".antwort("))
         && !l.contains("\"params\": {}");
@@ -47,7 +50,7 @@ fn wie_gestellt(l: &str) -> bool {
 }
 
 #[test]
-fn the_fence_on_the_fakes_catches_every_form_of_the_query_as_asked() {
+fn the_fence_on_the_fakes_catches_every_answer_outside_tests_archiv() {
     // Calibration: one line per form a fake could write.
     for l in [
         r#"json!({"responseHeader": {"params": {"query": q, "qin": q}}})"#,
@@ -61,7 +64,7 @@ fn the_fence_on_the_fakes_catches_every_form_of_the_query_as_asked() {
         r#"fn archive(echo: fn(&str) -> String) -> Handler {"#,
         r#"json!({"responseHeader": {"params": {"query": echo(&q), "qin": q}}})"#,
     ] {
-        assert!(wie_gestellt(l), "the fence lets through: {l}");
+        assert!(ausserhalb_archiv(l), "the fence lets through: {l}");
     }
     for l in [
         r#"json!({"responseHeader": {"params": {"query": wie_archive(&q), "qin": q}}})"#,
@@ -69,25 +72,25 @@ fn the_fence_on_the_fakes_catches_every_form_of_the_query_as_asked() {
         r#"let x = q.clone();"#,
         r#"ok(json!({"responseHeader": {"status": 0, "params": {}}, "response": {"numFound": 1}}))"#,
     ] {
-        assert!(!wie_gestellt(l), "the fence stops: {l}");
+        assert!(!ausserhalb_archiv(l), "the fence stops: {l}");
     }
 }
 
 #[test]
-fn no_fake_states_a_query_of_archive_org_back_as_it_was_asked() {
+fn every_fake_answers_through_tests_archiv() {
     // The echo faults of 28.11. and 02.12.2026 went through because the
-    // fakes stated the query back as it was asked; archive.org does not.
-    // Every fake answers through tests/archiv, by wie_archive or a named
-    // case of Echo.
+    // fakes stated every query back as it was asked, also those archive.org
+    // states back in another form. Every fake answers through tests/archiv,
+    // by wie_archive or a named case of Echo, which carry what was measured.
     let mut found = vec![];
     for (name, text) in witness_files() {
         for (i, l) in text.lines().enumerate() {
-            if wie_gestellt(l) {
+            if ausserhalb_archiv(l) {
                 found.push(format!("{name}:{}", i + 1));
             }
         }
     }
-    assert_eq!(found, Vec::<String>::new(), "fakes that state the query back as asked");
+    assert_eq!(found, Vec::<String>::new(), "fakes that answer outside tests/archiv");
 }
 
 #[test]

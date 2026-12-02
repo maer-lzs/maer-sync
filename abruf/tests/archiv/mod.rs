@@ -27,8 +27,9 @@ pub fn wie_archive(q: &str) -> String {
 
 /// The echo a fake states back: the one of archive.org, or that one with
 /// named replacements, for a witness that needs a foreign echo. No free
-/// function: a fake cannot be handed one that states the query back as it
-/// was asked. Not every witness file asks a named case.
+/// function: a fake gets a case with a name, and a replacement is read at
+/// the call that names it (the fence in zaeune.rs does not check what it
+/// does). Not every witness file asks a named case.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy)]
 pub enum Echo {
