@@ -58,6 +58,32 @@ fn the_echo_of_archive_org_lives_in_one_place_with_its_date() {
 }
 
 #[test]
+fn the_forwarding_unit_has_a_time_limit() {
+    // A melder that hangs would hold the oneshot unit, and the timer starts
+    // no new run while it is active: the forwarding would stop without a word.
+    let unit = read("../werkzeug/meldung/maer-sync-meldung.service");
+    assert!(unit.lines().any(|l| l.trim() == "TimeoutStartSec=2min"), "{unit}");
+}
+
+/// The prefix of a message line as `programm.rs` fixes it, read from the
+/// source as the shell witness of the forwarding reads it.
+fn praefix_aus_der_quelle() -> Option<String> {
+    let src = read("src/programm.rs");
+    src.lines().find_map(|l| l.trim().strip_prefix("pub const MELDUNG_PRAEFIX: &str = \"")
+        .and_then(|r| r.strip_suffix("\";")).map(str::to_string))
+}
+
+#[test]
+fn the_prefix_of_a_message_line_is_fixed_in_one_place() {
+    // The program writes the line, the forwarding on the host picks it out
+    // by its start: both read the prefix from programm.rs.
+    let p = praefix_aus_der_quelle().expect("programm.rs fixes MELDUNG_PRAEFIX");
+    assert_eq!(p, "meldung quelle=");
+    let m = maer_sync_abruf::programm::Meldung { quelle: "otr".into(), grund: "Echo".into() };
+    assert!(m.text().starts_with(&format!("{p}otr ")), "{}", m.text());
+}
+
+#[test]
 fn the_plain_http_holer_stays_in_the_witnesses() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for e in std::fs::read_dir(&src).unwrap() {
