@@ -16,6 +16,9 @@
 //!
 //! Failures stay in memory (backoff, `Retry-After`); a restart forgets them
 //! and tries again, which is the safe side. Run times come from the catalog.
+//! The row of refusals behind a `Meldung` lives in memory as well: after a
+//! restart a source counts its refusals from the start again, so a message
+//! may come later than three refusals after the first.
 //!
 //! One run at a time on a catalog file: every run, planned or confirmed by
 //! the operator, holds the run lock (`Katalog::laufsperre`) from its first

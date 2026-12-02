@@ -47,6 +47,11 @@ def run_gate(service, fetch):
         shutil.copy(ROOT / "werkzeug" / "vor-dem-commit.sh", d / "werkzeug" / "vor-dem-commit.sh")
         (d / "werkzeug" / "bau.sh").write_text(STAND_IN, encoding="utf-8")
         (d / "werkzeug" / "bau.sh").chmod(0o755)
+        # The gate also runs the witnesses of the forwarding of messages; the
+        # copy carries them as they are, so that step measures here too.
+        (d / "werkzeug" / "meldung").mkdir()
+        for f in ("abruf-meldung.sh", "test-meldung.sh"):
+            shutil.copy(ROOT / "werkzeug" / "meldung" / f, d / "werkzeug" / "meldung" / f)
         (d / "tests").mkdir()
         (d / "tests" / "__init__.py").write_text("", encoding="utf-8")
         (d / "tests" / "test_one.py").write_text(ONE_FENCE, encoding="utf-8")
