@@ -15,19 +15,29 @@ trap 'rm -rf "$WEG"' EXIT
 fehler=0; faelle=0
 
 # The fake journal: one entry per line of $WEG/journal, "<cursor>|<text>".
-# It honours --after-cursor= and prints the cursor of its last entry, as
-# journalctl does with --show-cursor.
+# It honours --after-cursor=, --since= (every entry: the witnesses append
+# after the time they would name) and -n 0 (no entry, only the cursor of the
+# last one), and prints the cursor of its last entry, as journalctl does with
+# --show-cursor (measured on the host 02.12.2026: with -n 0 it prints the
+# cursor alone, and for a unit without entries nothing at all).
 mkdir "$WEG/bin"
 cat > "$WEG/bin/journalctl" <<'FAKE'
 #!/bin/sh
-nach=""
+nach=""; keine=0; vorher=""
 for a in "$@"; do
   case "$a" in --after-cursor=*) nach=${a#--after-cursor=} ;; esac
+  [ "$vorher" = "-n" ] && [ "$a" = 0 ] && keine=1
+  vorher=$a
 done
+echo "$*" >> "$WEG/aufrufe"
 letzter=""; drin=1
 [ -n "$nach" ] && drin=0
+[ -f "$JOURNAL" ] || : > "$JOURNAL"
 while IFS='|' read -r c t; do
-  if [ "$drin" -eq 1 ]; then printf '%s\n' "$t"; letzter=$c; fi
+  if [ "$drin" -eq 1 ]; then
+    [ "$keine" -eq 0 ] && printf '%s\n' "$t"
+    letzter=$c
+  fi
   [ "$c" = "$nach" ] && drin=1
 done < "$JOURNAL"
 [ -n "$letzter" ] && printf -- '-- cursor: %s\n' "$letzter"
@@ -56,10 +66,19 @@ pruefe() { # name, condition result (0 = ok)
 
 gesendet() { [ -f "$WEG/gesendet" ] && wc -l < "$WEG/gesendet" | tr -d ' ' || echo 0; }
 
+# What the journal held before the forwarding was installed.
+printf '%s\n' \
+  "a1|lauf quelle=otr art=delta ausgang=abgewiesen grund=Echo" \
+  "a2|meldung quelle=otr wiederholt abgewiesen grund=Echo" > "$WEG/journal"
+
+lauf; rc=$?
+[ "$rc" -eq 0 ] && [ "$(gesendet)" = 0 ] && [ -s "$WEG/stand" ]
+pruefe "W6 a first run without a cursor sends nothing old and keeps the place" $?
+
 printf '%s\n' \
   "c1|lauf quelle=librivox art=delta ausgang=abgewiesen grund=Holen(Zeit)" \
   "c2|meldung quelle=librivox wiederholt abgewiesen grund=Holen(Zeit)" \
-  "c3|lauf quelle=otr art=delta ausgang=ok" > "$WEG/journal"
+  "c3|lauf quelle=otr art=delta ausgang=ok" >> "$WEG/journal"
 
 lauf; rc=$?
 [ "$rc" -eq 0 ] && [ "$(gesendet)" = 1 ] \
@@ -80,6 +99,21 @@ rm -f "$WEG/kaputt"
 lauf; rc=$?
 [ "$rc" -eq 0 ] && [ "$(gesendet)" = 2 ] && tail -1 "$WEG/gesendet" | grep -q "quelle=otr"
 pruefe "W4 the refused line is sent on the next run, and only once" $?
+
+# A journal without any entry gives no cursor: the first run keeps the
+# time instead, and what comes after it is sent.
+leer() {
+  PATH="$WEG/bin:$PATH" WEG="$WEG" JOURNAL="$WEG/journal-leer" \
+    MAER_SYNC_MELDER="$WEG/bin/melder" MAER_SYNC_MELDUNG_STAND="$WEG/stand-leer" \
+    sh "$SKRIPT" > "$WEG/aus" 2>&1
+}
+: > "$WEG/journal-leer"
+leer; rc1=$?
+echo "e1|meldung quelle=netlabel wiederholt abgewiesen grund=Holen(Zeit)" >> "$WEG/journal-leer"
+leer; rc2=$?
+[ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ] && [ "$(gesendet)" = 3 ] && tail -1 "$WEG/gesendet" | grep -q "quelle=netlabel" \
+  && grep -q -- "--since=@" "$WEG/aufrufe"
+pruefe "W7 after a first run on an empty journal the next line is sent" $?
 
 PATH="$WEG/bin:$PATH" JOURNAL="$WEG/journal" MAER_SYNC_MELDUNG_STAND="$WEG/stand2" \
   sh "$SKRIPT" > "$WEG/aus" 2>&1; rc=$?
