@@ -1,0 +1,136 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+//! The full pass of the archive.org sources read by scrape counts against
+//! the `total` of the scrape answer it reads, strictly; `numFound` of
+//! advancedsearch is a cross check that only writes both numbers into the
+//! line of the run (02.12.2026).
+//!
+//! Measured on librivox, 02.12.2026: advancedsearch `numFound=21989`, scrape
+//! `total=21988` and 21988 distinct records, no doubles; the two indexes of
+//! archive.org disagree by one, and the pass that counted against
+//! `numFound` was refused for it. The `total` of a scrape page is the rest
+//! from its cursor on (21988, 11988, 1988 over three pages of 10 000), so
+//! only the first page names the count of the pass.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use maer_sync::katalog::Katalog;
+use maer_sync_abruf::lauf::{lauf, Einstellungen, LaufFehler, Laufbericht};
+use maer_sync_abruf::netz::{decode_params, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
+use maer_sync_abruf::plan::Art;
+use serde_json::{json, Value};
+
+mod archiv;
+use archiv::wie_archive;
+
+#[derive(Clone)]
+struct Clock(Rc<RefCell<i64>>);
+impl Uhr for Clock {
+    fn jetzt_ms(&self) -> i64 { *self.0.borrow() }
+    fn schlafe_ms(&mut self, ms: i64) { *self.0.borrow_mut() += ms.max(0); }
+}
+
+/// archive.org for librivox: `numfound` answers advancedsearch, `totals`
+/// the first scrape page of each pass (the last one repeats), `ids` the
+/// records the pages hand out.
+struct Archiv { clock: Clock, numfound: usize, totals: Vec<usize>, ids: Vec<String>, erste_seiten: usize }
+
+impl Holer for Archiv {
+    fn hole(&mut self, a: &Anfrage) -> Result<Antwort, HolFehler> {
+        *self.clock.0.borrow_mut() += 50;
+        let p: BTreeMap<String, String> = decode_params(&a.url).into_iter().collect();
+        let q = p.get("q").cloned().unwrap_or_default();
+        let item = |i: &String| json!({"identifier": i, "title": i, "collection": ["librivoxaudio"]});
+        let body = if a.url.starts_with("https://archive.org/advancedsearch.php") {
+            json!({"responseHeader": {"status": 0, "params": {"query": wie_archive(&q), "qin": q}},
+                   "response": {"numFound": self.numfound, "start": 0, "docs": []}})
+        } else if a.url.starts_with("https://archive.org/services/search/v1/scrape") {
+            let count: usize = p["count"].parse().unwrap();
+            let start: usize = p.get("cursor").map(|c| c.parse().unwrap()).unwrap_or(0);
+            let total = if start == 0 {
+                let t = self.totals[self.erste_seiten.min(self.totals.len() - 1)];
+                self.erste_seiten += 1;
+                t
+            } else {
+                self.totals[(self.erste_seiten - 1).min(self.totals.len() - 1)]
+            };
+            let items: Vec<Value> = self.ids.iter().skip(start).take(count).map(item).collect();
+            // The rest from the cursor on, as archive.org counts it.
+            let mut v = json!({"items": items, "count": items.len(), "total": total.saturating_sub(start)});
+            if start + count < self.ids.len() {
+                v["cursor"] = json!((start + count).to_string());
+            }
+            v
+        } else {
+            panic!("the fake does not know {}", a.url);
+        };
+        Ok(Antwort { status: 200, koerper: body.to_string().into_bytes(), ..Default::default() })
+    }
+}
+
+fn ids(n: usize) -> Vec<String> { (0..n).map(|i| format!("lv-{i}")).collect() }
+
+fn voll(name: &str, numfound: usize, totals: Vec<usize>, ids: Vec<String>, seite: usize) -> (Laufbericht, Katalog) {
+    let clock = Clock(Rc::new(RefCell::new(1_764_000_000_000)));
+    let mut n = Netz::new(Archiv { clock: clock.clone(), numfound, totals, ids, erste_seiten: 0 }, clock);
+    let p = std::env::temp_dir().join(format!("maer-sync-zaehlung-{name}-{}", std::process::id()));
+    for s in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{s}", p.display())); }
+    let mut k = Katalog::open(p.to_str().unwrap()).unwrap();
+    let b = lauf(&mut n, &mut k, "librivox", Art::Voll, &Einstellungen { scrape_count: seite, adv_rows: 10, kalenderjahr: 2026 });
+    (b, k)
+}
+
+#[test]
+fn c1_numfound_off_the_scrape_total_is_a_cross_check_only() {
+    // The pair of 02.12.2026, one smaller.
+    let (b, k) = voll("c1", 4, vec![3], ids(3), 100);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert_eq!(k.version("librivox").unwrap(), 1);
+    let z = b.zeile();
+    assert!(z.contains("numfound=4") && z.contains("total=3"), "the line names both numbers: {z}");
+}
+
+#[test]
+fn c2_fewer_records_than_the_scrape_total_are_refused() {
+    // advancedsearch agrees with what was read, the scrape answer does not:
+    // the pass counts against the answer it reads.
+    let (b, k) = voll("c2", 3, vec![4], ids(3), 100);
+    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 4, gelesen: 3, .. })), "{}", b.zeile());
+    assert_eq!(k.version("librivox").unwrap(), 0);
+}
+
+#[test]
+fn c3_when_both_agree_the_line_names_no_cross_check() {
+    let (b, _) = voll("c3", 3, vec![3], ids(3), 100);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert!(!b.zeile().contains("numfound="), "{}", b.zeile());
+}
+
+#[test]
+fn c4_a_double_record_is_refused() {
+    let mut v = ids(3);
+    v[2] = v[0].clone();
+    let (b, _) = voll("c4", 3, vec![3], v, 100);
+    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { eindeutig: 2, .. })), "{}", b.zeile());
+}
+
+#[test]
+fn c5_a_record_added_while_reading_passes_on_the_second_scrape_count() {
+    // The first page counted 3, the pages handed out 4, the scrape count
+    // asked again says 4; advancedsearch still says 3.
+    let (b, _) = voll("c5", 3, vec![3, 4], ids(4), 100);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+}
+
+#[test]
+fn c6_only_the_first_page_names_the_count() {
+    // Three pages of two; the later pages name only the rest.
+    let (b, _) = voll("c6", 5, vec![5], ids(5), 2);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert_eq!(b.gelesen, 5, "{}", b.zeile());
+}
