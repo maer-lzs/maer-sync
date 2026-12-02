@@ -14,6 +14,49 @@ fn read(rel: &str) -> String {
         .unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
+/// The witness files, each with its name, but this file.
+fn witness_files() -> Vec<(String, String)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut out = vec![];
+    let mut stack = vec![dir.clone()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() { stack.push(p); continue; }
+            if p.extension().and_then(|x| x.to_str()) != Some("rs") || p.ends_with("zaeune.rs") { continue; }
+            let name = p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned();
+            out.push((name, std::fs::read_to_string(&p).unwrap()));
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn no_fake_states_a_query_of_archive_org_back_as_it_was_asked() {
+    // Both echo faults of November and December went through because the
+    // fakes answered with the query as asked; archive.org does not.
+    let mut found = vec![];
+    for (name, text) in witness_files() {
+        for (i, l) in text.lines().enumerate() {
+            if l.contains("\"query\": q,") || l.contains("\"query\": q}") || l.contains("\"query\": &q") {
+                found.push(format!("{name}:{}", i + 1));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new(), "fakes that state the query back as asked");
+}
+
+#[test]
+fn the_echo_of_archive_org_lives_in_one_place_with_its_date() {
+    let places: Vec<String> = witness_files().into_iter()
+        .filter(|(_, t)| t.contains("fn wie_archive("))
+        .map(|(n, _)| n).collect();
+    assert_eq!(places, vec!["archiv/mod.rs".to_string()], "where the echo of archive.org is written");
+    let text = read("tests/archiv/mod.rs");
+    assert!(text.contains("02.12.2026"), "the form names the day it was measured");
+}
+
 #[test]
 fn the_plain_http_holer_stays_in_the_witnesses() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

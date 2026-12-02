@@ -23,6 +23,9 @@ use maer_sync_abruf::plan::{Art, BACKOFF_S, MIN_SCHLAF_S};
 use maer_sync_abruf::programm::{Programm, QUELLEN};
 use serde_json::{json, Value};
 
+mod archiv;
+use archiv::wie_archive;
+
 // ---------------------------------------------------------------- the fake
 
 #[derive(Clone)]
@@ -53,7 +56,7 @@ impl Holer for Fake {
         let p: BTreeMap<String, String> = decode_params(&a.url).into_iter().collect();
         let q = p.get("q").cloned().unwrap_or_default();
         if a.url.starts_with("https://archive.org/advancedsearch.php") {
-            return ok(json!({"responseHeader": {"status": 0, "params": {"query": q, "qin": q}},
+            return ok(json!({"responseHeader": {"status": 0, "params": {"query": wie_archive(&q), "qin": q}},
                              "response": {"numFound": self.n, "start": 0, "docs": []}}));
         }
         if let Some(mut f) = self.vor_seite.take() {

@@ -45,7 +45,13 @@ everything else works as before.
 
 Set `MAER_SYNC_KATALOG` in the environment of compose (or in `.env`) so
 the service reads the file, and start the profile so the fetch program runs.
-Its log has one line per run.
+Its log has one line per run, `lauf quelle=... ausgang=...`. When a source
+is refused three runs in a row, or again a day after its first refusal, the
+log gets one line more, `meldung quelle=... wiederholt abgewiesen grund=...`,
+once until a run of that source succeeds; the reason carries no user or
+password of an address. The program sends nothing itself;
+`werkzeug/meldung/abruf-meldung.sh` with its unit and timer hands such lines
+to a command of the host.
 
 **When a source shrinks.** The catalog refuses a full pass that would
 empty a source, or delete more than a fifth of its live rows once it holds

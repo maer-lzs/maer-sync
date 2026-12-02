@@ -111,6 +111,9 @@ pub struct Laufbericht {
     pub stufen_gewechselt: usize,
     /// Gutenberg: the requests this code addressed to `www` and to the mirror.
     pub wege: Option<(usize, usize)>,
+    /// A full pass read by scrape: advancedsearch `numFound` and the scrape
+    /// `total` it counted against, when they differ. A cross check only.
+    pub gegenprobe: Option<(usize, usize)>,
 }
 
 impl Laufbericht {
@@ -132,6 +135,9 @@ impl Laufbericht {
             "lauf quelle={} art={} gelesen={} version={}->{} dauer_ms={} ausgang={ausgang}",
             self.quelle, self.art.name(), self.gelesen, self.version_vorher, self.version_nachher, self.dauer_ms);
         zeile.push_str(&format!(" stufen_gewechselt={}", self.stufen_gewechselt));
+        if let Some((numfound, total)) = self.gegenprobe {
+            zeile.push_str(&format!(" gegenprobe numfound={numfound} total={total}"));
+        }
         if let Some((www, spiegel)) = self.wege {
             zeile.push_str(&format!(" www={www} spiegel={spiegel}"));
         }
@@ -540,15 +546,17 @@ fn radio_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, e: &Einstellungen, zahlen
 }
 
 /// A full pass sees every row of the source, so it alone sets the steps.
-fn full_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstellungen) -> Result<Vec<Row>, LaufFehler> {
+fn full_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstellungen,
+                               gegenprobe: &mut Option<(usize, usize)>) -> Result<Vec<Row>, LaufFehler> {
     let mut zahlen = BTreeMap::new();
-    let mut rows = full_rows(netz, quelle, e, &mut zahlen)?;
+    let mut rows = full_rows(netz, quelle, e, &mut zahlen, gegenprobe)?;
     stufen(&mut rows, &zahlen);
     Ok(rows)
 }
 
 fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstellungen,
-                               zahlen: &mut BTreeMap<String, i64>) -> Result<Vec<Row>, LaufFehler> {
+                               zahlen: &mut BTreeMap<String, i64>, gegenprobe: &mut Option<(usize, usize)>)
+                               -> Result<Vec<Row>, LaufFehler> {
     match quelle {
         "musopen" => return musopen_pass(netz, e),
         "radio" => return radio_pass(netz, e, zahlen),
@@ -562,30 +570,53 @@ fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstell
         return Ok(merge_shelves(parts));
     }
     let q = base_query(quelle).ok_or_else(|| LaufFehler::Quelle(quelle.into()))?;
-    let (n, _) = adv_page(netz, q, 0, 1)?;
+    // advancedsearch is asked for its echo and its count, a cross check only:
+    // its index and the scrape index of archive.org may disagree (21989 and
+    // 21988 on librivox, measured 02.12.2026). The pass counts against the
+    // scrape answer it reads.
+    let (numfound, _) = adv_page(netz, q, 0, 1)?;
     let mut rows = vec![];
     let mut cursor: Option<String> = None;
+    let mut n = None;
     loop {
         let a = netz.get(&scrape_url(q, e.scrape_count, cursor.as_deref()))?;
+        let v = parse(&a.koerper)?;
+        // The total of a page is the rest from its cursor on: only the
+        // first page names the count of the pass.
+        if n.is_none() {
+            n = Some(scrape_total(&v)?);
+        }
         rows.extend(rows_from_answer(quelle, &a.koerper, e.kalenderjahr, None)?);
         zahlen.extend(downloads_from_answer(&a.koerper));
-        cursor = parse(&a.koerper)?.get("cursor").and_then(Value::as_str).map(str::to_string);
+        cursor = v.get("cursor").and_then(Value::as_str).map(str::to_string);
         if cursor.is_none() {
             break;
         }
-        if rows.len() > n {
+        if rows.len() > n.unwrap_or(0) {
             break; // more than counted: the check below refuses it
         }
     }
+    let mut n = n.expect("the first page was read");
     // A record added while the pages were read: count again, and the pass
     // stands if it matches the second count.
     if rows.len() != n {
-        let (again, _) = adv_page(netz, q, 0, 1)?;
-        check_count(&rows, again)?;
-        return Ok(rows);
+        let a = netz.get(&scrape_url(q, SCRAPE_ZAEHLEN, None))?;
+        n = scrape_total(&parse(&a.koerper)?)?;
+    }
+    if numfound != n {
+        *gegenprobe = Some((numfound, n));
     }
     check_count(&rows, n)?;
     Ok(rows)
+}
+
+/// The smallest page scrape answers, for a count alone.
+const SCRAPE_ZAEHLEN: usize = 100;
+
+/// The `total` of a scrape answer.
+fn scrape_total(v: &Value) -> Result<usize, LaufFehler> {
+    v.get("total").and_then(Value::as_u64).map(|t| t as usize)
+        .ok_or_else(|| LaufFehler::Lesen(ReadError::Unreadable("no total in the scrape answer".into())))
 }
 
 /// A shellac delta sees a record only on the shelves it was added to again;
@@ -655,6 +686,7 @@ fn lauf_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &mut Katalog, quel
     let mut gelesen = 0;
     let mut stufen_gewechselt = 0;
     let mut wege = None;
+    let mut gegenprobe = None;
     let ausgang = (|| -> Result<(), LaufFehler> {
         // Musopen and Radio Browser have no delta: their day is a full pass.
         let voll = art == Art::Voll || OHNE_DELTA.contains(&quelle);
@@ -665,7 +697,7 @@ fn lauf_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &mut Katalog, quel
             return Ok(());
         }
         let rows = if quelle == "gutenberg" { gutenberg_pass(netz, katalog, &mut wege)? }
-            else if voll { full_pass(netz, quelle, e)? } else { delta(netz, katalog, quelle, e)? };
+            else if voll { full_pass(netz, quelle, e, &mut gegenprobe)? } else { delta(netz, katalog, quelle, e)? };
         gelesen = rows.len();
         let k = |e: maer_sync::katalog::KatalogError| LaufFehler::Katalog(e.to_string());
         if voll {
@@ -693,6 +725,7 @@ fn lauf_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &mut Katalog, quel
         bestaetigt,
         stufen_gewechselt,
         wege,
+        gegenprobe,
     }
 }
 

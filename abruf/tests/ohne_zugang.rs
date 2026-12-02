@@ -1,0 +1,46 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+//! The reason of a message carries no access in an address: the user and
+//! password of `scheme://user:pass@host` become `***`, and nothing else in
+//! the text changes.
+
+use maer_sync_abruf::programm::ohne_zugang;
+
+#[test]
+fn z1_an_address_with_access_loses_it() {
+    assert_eq!(ohne_zugang("Verbindung(\"https://nutzer:geheim@archive.org/x\")"),
+               "Verbindung(\"https://***@archive.org/x\")");
+    assert_eq!(ohne_zugang("https://nur-nutzer@archive.org/x"), "https://***@archive.org/x");
+}
+
+#[test]
+fn z2_an_address_without_access_stays_as_it_is() {
+    for t in ["https://archive.org/advancedsearch.php?q=a", "Status(503)", "http://a.b/c d", "no address at all"] {
+        assert_eq!(ohne_zugang(t), t);
+    }
+}
+
+#[test]
+fn z3_two_addresses_in_one_text_both_lose_it() {
+    assert_eq!(ohne_zugang("von https://a:b@x.org/1 nach http://c:d@y.org/2"),
+               "von https://***@x.org/1 nach http://***@y.org/2");
+}
+
+#[test]
+fn z4_an_address_without_a_path() {
+    assert_eq!(ohne_zugang("https://a:b@x.org"), "https://***@x.org");
+    assert_eq!(ohne_zugang("\"https://a:b@x.org\")"), "\"https://***@x.org\")");
+}
+
+#[test]
+fn z5_an_at_sign_in_the_query_is_no_access() {
+    // Userinfo ends before the first `/`, `?` or `#`; an `@` after them
+    // belongs to the path, the query or the fragment.
+    for t in ["https://x.org/s?mail=a@b.c", "https://x.org?mail=a@b.c", "https://x.org#a@b"] {
+        assert_eq!(ohne_zugang(t), t);
+    }
+    assert_eq!(ohne_zugang("https://a:b@x.org?mail=c@d.e"), "https://***@x.org?mail=c@d.e");
+}

@@ -5,8 +5,12 @@
 
 //! The system clock, and a probe run against archive.org that runs only by
 //! hand (`--ignored`, and only with `MAER_PROBELAUF=1` set): it fetches one
-//! full pass of LibriVox into a throwaway catalog and prints the line of the
-//! run. No witness here reaches the network unless both are given.
+//! full pass of LibriVox into a throwaway catalog, then a delta into the
+//! same catalog, and prints the line of each run. Both have to pass the
+//! comparison of the echo with the real archive.org, which no fake can
+//! promise (the delta was refused for its echo from 29.11. to 02.12.2026,
+//! and only this probe can see such a fault before a host does). No witness
+//! here reaches the network unless both are given.
 
 use std::time::Duration;
 
@@ -74,6 +78,11 @@ fn probe_run_librivox_against_archive_org() {
         }
         println!("PROBELAUF zeilen={rows} rechte={kinds:?}");
     }
+    drop(k);
+    // The delta of the same source, as the plan runs it a day later.
+    let d = prog.ein_lauf("librivox", Art::Delta, false);
+    println!("PROBELAUF {}", d.zeile());
+    assert_eq!(d.ausgang, Ok(()), "the delta of the probe run failed");
 }
 
 /// Clears the files of the probe run, also when it failed.

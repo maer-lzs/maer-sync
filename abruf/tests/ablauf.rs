@@ -23,6 +23,9 @@ use maer_sync_abruf::programm::{befehl, Befehl};
 use maer_sync_abruf::plan::{faellig, naechster, schlaf_s, wann, Art, Zustand, BACKOFF_S, DELTA_S, VOLL_S};
 use serde_json::{json, Value};
 
+mod archiv;
+use archiv::wie_archive;
+
 // ---------------------------------------------------------------- the fake
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
@@ -73,7 +76,7 @@ fn ids(n: usize, prefix: &str) -> Vec<String> {
 }
 
 fn adv(q: &str, total: usize, docs: Vec<Value>) -> Value {
-    json!({"responseHeader": {"status": 0, "params": {"query": q, "qin": q}},
+    json!({"responseHeader": {"status": 0, "params": {"query": wie_archive(q), "qin": q}},
            "response": {"numFound": total, "start": 0, "docs": docs}})
 }
 
@@ -213,15 +216,16 @@ fn full_pass_writes_when_the_count_agrees() {
 
 #[test]
 fn full_pass_refuses_a_short_or_doubled_pass() {
-    // The count says 6, the pages carry 5.
+    // The scrape count says 6, the pages carry 5 (since 02.12.2026 the pass
+    // counts against the scrape total, katalog_zaehlung.rs).
     let short: Handler = {
         let mut inner = archive_source("oldtimeradio", ids(5, "ot"), 10);
         Box::new(move |a, p| {
-            if a.url.contains("advancedsearch") {
-                let q = p.get("q").cloned().unwrap_or_default();
-                return ok(adv(&q, 6, vec![]));
-            }
-            inner(a, p)
+            let r = inner(a, p);
+            if !a.url.contains("/scrape") { return r; }
+            let mut v: Value = serde_json::from_slice(&r.unwrap().koerper).unwrap();
+            v["total"] = json!(6);
+            ok(v)
         })
     };
     // A record twice on two pages.

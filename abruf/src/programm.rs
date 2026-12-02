@@ -95,7 +95,9 @@ pub fn ohne_zugang(text: &str) -> String {
     while let Some(i) = rest.find("://") {
         let (vor, nach) = rest.split_at(i + 3);
         out.push_str(vor);
-        let ende = nach.find(|c: char| c == '/' || c == '"' || c == '\'' || c.is_whitespace()).unwrap_or(nach.len());
+        // Userinfo ends before the first `/`, `?` or `#` (RFC 3986): an `@`
+        // after them belongs to the path, the query or the fragment.
+        let ende = nach.find(|c: char| matches!(c, '/' | '?' | '#' | '"' | '\'') || c.is_whitespace()).unwrap_or(nach.len());
         match nach[..ende].rfind('@') {
             Some(at) => {
                 out.push_str("***");
@@ -173,7 +175,7 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
     pub fn ein_lauf(&mut self, quelle: &str, art: Art, bestaetigt: bool) -> Laufbericht {
         let ohne = |ausgang| Laufbericht {
             quelle: quelle.into(), art, gelesen: 0, version_vorher: -1, version_nachher: -1, dauer_ms: 0,
-            ausgang: Err(ausgang), bestaetigt, stufen_gewechselt: 0, wege: None,
+            ausgang: Err(ausgang), bestaetigt, stufen_gewechselt: 0, wege: None, gegenprobe: None,
         };
         let _sperre = match Katalog::laufsperre(&self.path) {
             Ok(s) => s,
