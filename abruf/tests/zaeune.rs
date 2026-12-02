@@ -32,10 +32,14 @@ fn witness_files() -> Vec<(String, String)> {
     out
 }
 
-/// Whether a line of a fake states a query of archive.org back as it was
-/// asked.
+/// Whether a line of a fake answers advancedsearch without the echo of
+/// archive.org. Asked positively: a line with the key `"responseHeader"` calls
+/// `wie_archive(` or `echo(`. The one exception is a header without any
+/// query (`"params": {}`), the witness of a missing echo (katalog_befunde.rs, e5).
 fn wie_gestellt(l: &str) -> bool {
-    l.contains("\"query\": q,") || l.contains("\"query\": q}") || l.contains("\"query\": &q")
+    l.contains("\"responseHeader\"")
+        && !(l.contains("wie_archive(") || l.contains("echo("))
+        && !l.contains("\"params\": {}")
 }
 
 #[test]
@@ -55,6 +59,7 @@ fn the_fence_on_the_fakes_catches_every_form_of_the_query_as_asked() {
         r#"json!({"responseHeader": {"params": {"query": wie_archive(&q), "qin": q}}})"#,
         r#"json!({"responseHeader": {"params": {"query": echo(&q), "qin": q}}})"#,
         r#"let x = q.clone();"#,
+        r#"ok(json!({"responseHeader": {"status": 0, "params": {}}, "response": {"numFound": 1}}))"#,
     ] {
         assert!(!wie_gestellt(l), "the fence stops: {l}");
     }

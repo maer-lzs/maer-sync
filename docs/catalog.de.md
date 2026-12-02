@@ -57,6 +57,14 @@ Adresse. Das Programm sendet selbst nichts;
 `werkzeug/meldung/abruf-meldung.sh` mit Unit und Timer reicht solche Zeilen
 an einen Befehl des Wirts weiter.
 
+Ein voller Lauf von LibriVox, den Archive-Hörbüchern, den Netlabels und Old
+Time Radio zählt gegen `total` der scrape-Antwort, die er liest.
+advancedsearch nennt seine eigene Zahl, `numFound`, aus einem anderen Index;
+weichen beide ab, nennt die Zeile beide (`gegenprobe numfound=... total=...`).
+Sie weichen ab und zu um eins ab; ab mehr als 10 Einträgen oder einem
+Tausendstel von `total`, je nachdem, was größer ist, wird der Lauf abgewiesen
+(`grund=Gegenprobe { ... }`) und später erneut versucht.
+
 **Wenn eine Quelle schrumpft.** Der Katalog weist einen vollen Durchlauf ab,
 der eine Quelle leeren würde oder mehr als ein Fünftel ihrer lebenden Zeilen
 löschen würde, sobald sie 50 oder mehr hat; nichts wird geschrieben, und der

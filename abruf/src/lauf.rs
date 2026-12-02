@@ -70,6 +70,9 @@ pub enum LaufFehler {
     /// (0 but for Radio Browser).
     Zaehlung { erwartet: usize, gelesen: usize, eindeutig: usize, toleranz: usize },
     Echo { gestellt: String, zurueck: Option<String> },
+    /// advancedsearch `numFound` stands further off the scrape `total` than
+    /// `grenze` (10 records or a thousandth of the total, whichever is more).
+    Gegenprobe { numfound: usize, total: usize, grenze: usize },
     Katalog(String),
     Quelle(String),
     /// The catalog refused the run as too large a loss (no rows, or too many
@@ -610,11 +613,26 @@ fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstell
         *gegenprobe = Some((numfound, n));
     }
     check_count(&rows, n)?;
+    let grenze = gegenprobe_grenze(n);
+    if numfound.abs_diff(n) > grenze {
+        return Err(LaufFehler::Gegenprobe { numfound, total: n, grenze });
+    }
     Ok(rows)
 }
 
-/// The smallest page scrape answers, for a count alone.
-const SCRAPE_ZAEHLEN: usize = 100;
+/// How far numFound may stand off the scrape total before a full pass is
+/// refused: 10 records or a thousandth of the total, whichever is more.
+/// Measured 02.12.2026 on the four scrape sources at 02:47, 11:35 and
+/// 11:45: never more than one, either way.
+pub fn gegenprobe_grenze(total: usize) -> usize {
+    (total / 1000).max(10)
+}
+
+/// The page asked for a count alone. Not 100: measured 02.12.2026 11:35 on
+/// librivox, twice, scrape answers count=100 with one foreign record,
+/// total=1 and no cursor; 101, 200, 500, 999, 1000 and 10000 hold, and
+/// 1000 gave the right total on all four scrape sources at 11:35 and 11:45.
+const SCRAPE_ZAEHLEN: usize = 1000;
 
 /// The `total` of a scrape answer.
 fn scrape_total(v: &Value) -> Result<usize, LaufFehler> {

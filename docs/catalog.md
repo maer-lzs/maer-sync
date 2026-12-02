@@ -53,6 +53,14 @@ password of an address. The program sends nothing itself;
 `werkzeug/meldung/abruf-meldung.sh` with its unit and timer hands such lines
 to a command of the host.
 
+A full pass of LibriVox, the archive books, the netlabels and old time radio
+counts against the `total` of the scrape answer it reads. advancedsearch
+answers its own count, `numFound`, from another index; when the two differ,
+the line names both (`gegenprobe numfound=... total=...`). They differ by
+one now and then; beyond 10 records or a thousandth of the total, whichever
+is more, the pass is refused (`grund=Gegenprobe { ... }`) and tried again
+later.
+
 **When a source shrinks.** The catalog refuses a full pass that would
 empty a source, or delete more than a fifth of its live rows once it holds
 50 or more; nothing is written, and the run is tried again later. Its line
