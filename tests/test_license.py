@@ -61,6 +61,10 @@ EXEMPT = {
                                  "the collection only knows suffixes",
     "werkzeug/haken/pre-push": "a git hook, whose name git fixes without a suffix; it carries the header, "
                                "the collection only knows suffixes",
+    "werkzeug/meldung/maer-sync-meldung.service": "a systemd unit, whose suffix systemd fixes; it carries the header "
+                                                  "as comment lines, the collection only knows its suffixes",
+    "werkzeug/meldung/maer-sync-meldung.timer": "a systemd timer, whose suffix systemd fixes; it carries the header "
+                                                "as comment lines, the collection only knows its suffixes",
     "werkzeug/haken/crates.txt": "a list the hooks read; it carries the header as comment lines",
     "werkzeug/haken/muster.txt": "the patterns the hooks and the gate on the server read; it carries the header as comment lines",
     "tests/role-names.txt": "a list the hooks and the name fence read; it carries the header as comment lines",

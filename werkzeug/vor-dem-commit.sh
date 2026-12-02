@@ -70,6 +70,17 @@ done
 rm -f "$RPROT"
 printf "  grün: %d  rot: %d  übersprungen: %d\n" "$gp" "$gf" "$gi"
 
+echo "== Meldung (werkzeug/meldung) =="
+MPROT=$(mktemp)
+if ! sh werkzeug/meldung/test-meldung.sh > "$MPROT" 2>&1; then
+  cat "$MPROT"
+  rm -f "$MPROT"
+  echo "HALT: die Weiterleitung der Meldungen ist rot. Nicht committen." >&2
+  exit 1
+fi
+tail -1 "$MPROT"
+rm -f "$MPROT"
+
 echo "== Baum =="
 git diff --cached --stat Cargo.toml Cargo.lock | tail -1
 echo "frei zum Committen."

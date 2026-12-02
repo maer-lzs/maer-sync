@@ -1,0 +1,15 @@
+# Mär — an audio player for self-hosted open ecosystems
+# Copyright (C) 2026 Laurenz Schröder
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+#
+# Forwards the messages of maer-sync-abruf (werkzeug/meldung/abruf-meldung.sh).
+# Set MAER_SYNC_MELDER in a drop-in to the command of this host that sends.
+[Unit]
+Description=Maer-Sync: Meldungen des Abrufprogramms weiterreichen
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/maer-sync-abruf/abruf-meldung.sh
+StateDirectory=maer-sync-meldung
+Environment=MAER_SYNC_MELDUNG_STAND=/var/lib/maer-sync-meldung/cursor
