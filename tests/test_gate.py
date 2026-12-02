@@ -52,6 +52,9 @@ def run_gate(service, fetch):
         (d / "werkzeug" / "meldung").mkdir()
         for f in ("abruf-meldung.sh", "test-meldung.sh"):
             shutil.copy(ROOT / "werkzeug" / "meldung" / f, d / "werkzeug" / "meldung" / f)
+        # The witnesses read the prefix of a message line where the program fixes it.
+        (d / "abruf" / "src").mkdir(parents=True)
+        shutil.copy(ROOT / "abruf" / "src" / "programm.rs", d / "abruf" / "src" / "programm.rs")
         (d / "tests").mkdir()
         (d / "tests" / "__init__.py").write_text("", encoding="utf-8")
         (d / "tests" / "test_one.py").write_text(ONE_FENCE, encoding="utf-8")

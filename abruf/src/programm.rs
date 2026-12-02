@@ -69,9 +69,13 @@ impl Meldung {
     /// One line, `meldung quelle=<source> ...`; the reason carries no access
     /// in an address.
     pub fn text(&self) -> String {
-        format!("meldung quelle={} wiederholt abgewiesen grund={}", self.quelle, self.grund)
+        format!("{MELDUNG_PRAEFIX}{} wiederholt abgewiesen grund={}", self.quelle, self.grund)
     }
 }
+
+/// The start of a message line; the forwarding on the host picks the lines
+/// out by it (werkzeug/meldung/abruf-meldung.sh, whose witness reads it here).
+pub const MELDUNG_PRAEFIX: &str = "meldung quelle=";
 
 /// Refusals in a row before a message.
 pub const MELDEN_NACH: u32 = 3;

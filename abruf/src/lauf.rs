@@ -129,7 +129,10 @@ impl Laufbericht {
                 format!("{grund:?}").replace(['\n', '\r'], " "), self.quelle),
             Err(LaufFehler::Belegt) =>
                 "abgewiesen grund=Belegt (another run holds the catalog; nothing fetched or written, later again)".into(),
-            Err(e) => format!("abgewiesen grund={}", format!("{e:?}").replace(['\n', '\r'], " ")),
+            // A Location the server hands over may carry an address with
+            // access (UnsichereWeiterleitung): the line names it without.
+            Err(e) => format!("abgewiesen grund={}",
+                              crate::programm::ohne_zugang(&format!("{e:?}").replace(['\n', '\r'], " "))),
         };
         let mut zeile = format!(
             "lauf quelle={} art={} gelesen={} version={}->{} dauer_ms={} ausgang={ausgang}",
