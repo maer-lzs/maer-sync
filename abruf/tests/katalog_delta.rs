@@ -283,6 +283,22 @@ fn m4_the_message_names_source_and_reason_and_no_address_with_access() {
 }
 
 #[test]
+fn m6_a_redirect_with_access_reaches_the_message_without_it() {
+    // A `Location` to plain http with user and password: the holer refuses
+    // it as UnsichereWeiterleitung(<the address>), which goes into the reason.
+    let mut a = aufbau("ort", Box::new(|_, _| Ok(Antwort {
+        status: 302, location: Some("http://nutzer:geheim@archive.org/x".into()), ..Default::default()
+    })));
+    for s in [0, BACKOFF_S[0], BACKOFF_S[1]] { warte(&a, s); runde(&mut a); }
+    let m = a.programm.meldungen();
+    let l = m.iter().find(|m| m.quelle == "librivox").expect("a message for librivox");
+    let t = l.text();
+    assert!(t.contains("UnsichereWeiterleitung"), "{t}");
+    assert!(t.contains("archive.org/x"), "{t}");
+    assert!(!t.contains("geheim") && !t.contains("nutzer"), "an address with access in the message: {t}");
+}
+
+#[test]
 fn m5_a_busy_catalog_counts_no_refusal() {
     let mut a = aufbau("belegt", archive(wie_archive));
     runde(&mut a);
