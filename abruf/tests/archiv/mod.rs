@@ -24,3 +24,32 @@ pub fn wie_archive(q: &str) -> String {
     let tag = &q[von..von + 10];
     format!("{}{tag}T00\\:00\\:00Z TO *{}", &q[..von], &q[ende..])
 }
+
+/// The echo a fake states back: the one of archive.org, or that one with
+/// named replacements, for a witness that needs a foreign echo. No free
+/// function: a fake cannot be handed one that states the query back as it
+/// was asked. Not every witness file asks a named case.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub enum Echo {
+    WieArchive,
+    /// `wie_archive`, then each `(from, to)` replaced; never empty.
+    Ersetzt(&'static [(&'static str, &'static str)]),
+}
+
+#[allow(dead_code)]
+impl Echo {
+    pub fn antwort(&self, q: &str) -> String {
+        match self {
+            Echo::WieArchive => wie_archive(q),
+            Echo::Ersetzt(liste) => {
+                assert!(!liste.is_empty(), "Echo::Ersetzt without a replacement: that is Echo::WieArchive");
+                let mut a = wie_archive(q);
+                for (von, nach) in liste.iter() {
+                    a = a.replace(von, nach);
+                }
+                a
+            }
+        }
+    }
+}
