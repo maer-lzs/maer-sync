@@ -14,9 +14,16 @@
 #   MAER_SYNC_ABRUF_UNIT     the unit, maer-sync-abruf.service unless set
 #
 # The cursor moves only when every line was sent: a line the melder refused
-# comes again on the next run. A first run without a cursor reads what the
-# journal still holds. The program itself sends nothing: it holds no access
-# to a sender, and how a host sends is the host's business.
+# comes again on the next run, and so do the lines of that run it had sent
+# already. A line comes at least once, never not at all.
+#
+# A first run without a cursor keeps the place and sends nothing old: after
+# a new install the journal may hold messages that were long dealt with. A
+# journal without any entry gives no cursor (measured 02.12.2026, systemd
+# 257); the first run keeps the time then, and the next one reads from it.
+#
+# The program itself sends nothing: it holds no access to a sender, and how
+# a host sends is the host's business.
 set -u
 MELDER=${MAER_SYNC_MELDER:-}
 STUFE=${MAER_SYNC_MELDUNG_STUFE:-KATALOG/WARN}
@@ -32,11 +39,19 @@ AUS=$(mktemp) || exit 2
 [ -f "$AUS" ] || exit 2
 trap 'rm -f "$AUS"' EXIT
 
-if [ -s "$STAND" ]; then
-  journalctl -u "$UNIT" -o cat --no-pager --show-cursor --after-cursor="$(cat "$STAND")" > "$AUS" || exit 1
-else
-  journalctl -u "$UNIT" -o cat --no-pager --show-cursor > "$AUS" || exit 1
+if [ ! -s "$STAND" ]; then
+  journalctl -u "$UNIT" -o cat --no-pager --show-cursor -n 0 > "$AUS" || exit 1
+  stelle=$(sed -n 's/^-- cursor: //p' "$AUS" | tail -1)
+  [ -n "$stelle" ] || stelle="@$(date +%s)"
+  printf '%s\n' "$stelle" > "$STAND.neu" && mv "$STAND.neu" "$STAND"
+  exit 0
 fi
+
+stand=$(cat "$STAND")
+case "$stand" in
+  @*) journalctl -u "$UNIT" -o cat --no-pager --show-cursor --since="$stand" > "$AUS" || exit 1 ;;
+  *)  journalctl -u "$UNIT" -o cat --no-pager --show-cursor --after-cursor="$stand" > "$AUS" || exit 1 ;;
+esac
 
 cursor=$(sed -n 's/^-- cursor: //p' "$AUS" | tail -1)
 fehler=0
