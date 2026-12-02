@@ -52,12 +52,16 @@ fn the_fence_on_the_fakes_catches_every_form_of_the_query_as_asked() {
         r#"json!({"responseHeader": {"params": {"query": q.as_str()}}})"#,
         r#"json!({"responseHeader": {"params": {"query": q.to_string()}}})"#,
         r#"json!({"responseHeader": {"params": {"query": anfrage}}})"#,
+        // A free function handed in as a parameter: any function passes,
+        // also one that states the query back as asked (d5b did).
+        r#"fn archive(echo: fn(&str) -> String) -> Handler {"#,
+        r#"json!({"responseHeader": {"params": {"query": echo(&q), "qin": q}}})"#,
     ] {
         assert!(wie_gestellt(l), "the fence lets through: {l}");
     }
     for l in [
         r#"json!({"responseHeader": {"params": {"query": wie_archive(&q), "qin": q}}})"#,
-        r#"json!({"responseHeader": {"params": {"query": echo(&q), "qin": q}}})"#,
+        r#"json!({"responseHeader": {"params": {"query": echo.antwort(&q), "qin": q}}})"#,
         r#"let x = q.clone();"#,
         r#"ok(json!({"responseHeader": {"status": 0, "params": {}}, "response": {"numFound": 1}}))"#,
     ] {

@@ -38,7 +38,8 @@ impl Uhr for Clock {
 /// archive.org for librivox: `numfound` answers advancedsearch, `totals`
 /// the first scrape page of each pass (the last one repeats), `ids` the
 /// records the pages hand out.
-struct Archiv { clock: Clock, numfound: usize, totals: Vec<usize>, ids: Vec<String>, erste_seiten: usize }
+struct Archiv { clock: Clock, numfound: usize, totals: Vec<usize>, ids: Vec<String>, erste_seiten: usize,
+                gefragt: Rc<RefCell<Vec<usize>>> }
 
 impl Holer for Archiv {
     fn hole(&mut self, a: &Anfrage) -> Result<Antwort, HolFehler> {
@@ -51,6 +52,7 @@ impl Holer for Archiv {
                    "response": {"numFound": self.numfound, "start": 0, "docs": []}})
         } else if a.url.starts_with("https://archive.org/services/search/v1/scrape") {
             let count: usize = p["count"].parse().unwrap();
+            self.gefragt.borrow_mut().push(count);
             // Measured 02.12.2026 11:35 on librivox, twice: with count=100
             // scrape answers one foreign record, total=1 and no cursor; from
             // 101 on the answer holds (101, 200, 500, 999, 1000, 10000).
@@ -83,13 +85,22 @@ impl Holer for Archiv {
 fn ids(n: usize) -> Vec<String> { (0..n).map(|i| format!("lv-{i}")).collect() }
 
 fn voll(name: &str, numfound: usize, totals: Vec<usize>, ids: Vec<String>, seite: usize) -> (Laufbericht, Katalog) {
+    let (b, k, _) = voll_gefragt(name, numfound, totals, ids, seite);
+    (b, k)
+}
+
+/// The same, with the counts the scrape pages were asked with.
+fn voll_gefragt(name: &str, numfound: usize, totals: Vec<usize>, ids: Vec<String>, seite: usize)
+    -> (Laufbericht, Katalog, Vec<usize>) {
     let clock = Clock(Rc::new(RefCell::new(1_764_000_000_000)));
-    let mut n = Netz::new(Archiv { clock: clock.clone(), numfound, totals, ids, erste_seiten: 0 }, clock);
+    let gefragt = Rc::new(RefCell::new(vec![]));
+    let mut n = Netz::new(Archiv { clock: clock.clone(), numfound, totals, ids, erste_seiten: 0, gefragt: gefragt.clone() }, clock);
     let p = std::env::temp_dir().join(format!("maer-sync-zaehlung-{name}-{}", std::process::id()));
     for s in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{s}", p.display())); }
     let mut k = Katalog::open(p.to_str().unwrap()).unwrap();
     let b = lauf(&mut n, &mut k, "librivox", Art::Voll, &Einstellungen { scrape_count: seite, adv_rows: 10, kalenderjahr: 2026 });
-    (b, k)
+    let g = gefragt.borrow().clone();
+    (b, k, g)
 }
 
 #[test]
@@ -176,4 +187,14 @@ fn c10_a_thousandth_of_a_large_source() {
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     let (b, _) = voll("c10b", 19_979, vec![20_000], ids(20_000), 1000);
     assert!(b.ausgang.is_err() && b.zeile().contains("Gegenprobe"), "{}", b.zeile());
+}
+
+#[test]
+fn c11_the_second_count_never_asks_below_101() {
+    // scrape answers count=100 with a foreign record (measured 02.12.2026);
+    // the second count of a moving list asks a page above it.
+    let (b, _, gefragt) = voll_gefragt("c11", 3, vec![3, 4], ids(4), 1000);
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert_eq!(gefragt.len(), 2, "one page and one second count: {gefragt:?}");
+    assert!(gefragt.iter().all(|&c| c >= 101), "a scrape page asked below 101: {gefragt:?}");
 }
