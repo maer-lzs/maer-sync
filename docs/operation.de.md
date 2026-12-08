@@ -156,7 +156,7 @@ Pfad oder das Dokument. Die genaue Form steht in `CONTRACT.md`.
 Ein Gerät, das nicht aktualisiert wurde, spricht im Klartext, und es muss weiter abgleichen,
 bis es aktualisiert ist. Wenn jedes Gerät innen spricht, setz `MAER_SYNC_PLAIN_WAYS=off`:
 eine reine Anfrage bekommt dann ein `426` mit einem Satz, und `/v1/health`,
-`/v2/key` und `/v1/session` antworten weiter. Die Suite fährt beide Einstellungen;
+`/v2/key`, `/v1/session` und `/v2/session` antworten weiter. Die Suite fährt beide Einstellungen;
 **welche deine Geräte brauchen, wird an ihnen gemessen, nicht hier.**
 
 **Ein Neustart beendet jede Sitzung, mit Absicht.** Die Schlüssel leben im Arbeitsspeicher und

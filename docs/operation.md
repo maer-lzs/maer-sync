@@ -156,7 +156,7 @@ path or the document. The exact shape stands in `CONTRACT.md`.
 A device that was not updated speaks in the clear, and it must keep syncing
 until it is. When every device speaks inside, set `MAER_SYNC_PLAIN_WAYS=off`:
 a plain request then gets a `426` with a sentence, and `/v1/health`,
-`/v2/key` and `/v1/session` keep answering. The suite drives both settings;
+`/v2/key`, `/v1/session` and `/v2/session` keep answering. The suite drives both settings;
 **which one your devices need is measured on them, not here.**
 
 **A restart ends every session, on purpose.** The keys live in memory and
