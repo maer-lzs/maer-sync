@@ -369,7 +369,7 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String)
 /// der Weg entscheidet, welcher es ist.
 fn satz_unvollstaendig(pfad: &str) -> (&'static str, &'static str) {
     match pfad {
-        "/v1/session" => ("reason", "the handshake broke off mid request"),
+        "/v1/session" | "/v2/session" => ("reason", "the handshake broke off mid request"),
         "/v1/token" | "/v1/password" => ("reason", "the request ended before it was whole"),
         _ => ("reason", "the write ended before the body did"),
     }
@@ -377,7 +377,7 @@ fn satz_unvollstaendig(pfad: &str) -> (&'static str, &'static str) {
 
 fn satz_zu_gross(pfad: &str) -> (&'static str, &'static str) {
     match pfad {
-        "/v1/session" => ("reason", "a handshake is not this large"),
+        "/v1/session" | "/v2/session" => ("reason", "a handshake is not this large"),
         "/v1/token" | "/v1/password" => ("reason", "the request is larger than this host takes"),
         _ => ("reason", "the document is larger than this host takes"),
     }

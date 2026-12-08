@@ -135,3 +135,14 @@ csv # approved for the fetch program on 2026-11-27, the reader of the Gutenberg 
 csv-core # approved for the fetch program on 2026-11-27, the reader of the Gutenberg dump
 ryu # approved for the fetch program on 2026-11-27, the reader of the Gutenberg dump
 roxmltree # approved for the fetch program on 2026-11-27, the reader of the Gutenberg records
+ml-kem # approved on 2026-12-08, ML-KEM-768 for the hybrid handshake of /v2/session
+kem # the tree of ml-kem, approved on 2026-12-08
+module-lattice # the tree of ml-kem, approved on 2026-12-08
+sha3 # the tree of ml-kem, approved on 2026-12-08
+keccak # the tree of ml-kem, approved on 2026-12-08
+num-traits # the tree of ml-kem, approved on 2026-12-08
+autocfg # the tree of ml-kem (build script of num-traits), approved on 2026-12-08
+pkcs8 # in Cargo.lock through ml-kem, optional and not built (feature pkcs8 off)
+der # in Cargo.lock through ml-kem, optional and not built (feature pkcs8 off)
+spki # in Cargo.lock through ml-kem, optional and not built (feature pkcs8 off)
+base64ct # in Cargo.lock through ml-kem, optional and not built (feature pkcs8 off)
