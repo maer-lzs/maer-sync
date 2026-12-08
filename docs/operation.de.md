@@ -90,9 +90,9 @@ davor; dieser Proxy muss das WebSocket-Upgrade auf
 
 ### Die Identität dieses Dienstes
 
-**`/v2/key` und `/v1/session` tragen kein Token, und das ist das Muster,
+**`/v2/key`, `/v1/session` und `/v2/session` tragen kein Token, und das ist das Muster,
 kein Versäumnis.** `/v2/key` gibt die öffentliche Hälfte heraus, damit ein Gerät sie
-festhalten kann, und `/v1/session` tauscht einen Noise-Handshake gegen eine verschlüsselte Sitzung. Wer anfragt, beweist INNERHALB der Sitzung, wer er ist,
+festhalten kann, und `/v1/session` und `/v2/session` tauschen einen Noise-Handshake (der zweite hybrid) gegen eine verschlüsselte Sitzung. Wer anfragt, beweist INNERHALB der Sitzung, wer er ist,
 und genau das lässt eine Anmeldung schützen: eine Anmeldung trägt das Geheimnis des
 Kontos und geschieht, bevor es irgendein Token gibt, mit dem sich etwas beweisen ließe.
 

@@ -4,7 +4,7 @@ Konten anlegen, und wie sich ein Gerät seit Vertragsversion 6 anmeldet. Zurück
 
 ## Konten
 
-Jeder Pfad außer `/v1/health`, `/v2/key`, `/v1/session` und den drei Anmelde-Pfaden
+Jeder Pfad außer `/v1/health`, `/v2/key`, `/v1/session`, `/v2/session` und den drei Anmelde-Pfaden
 braucht den Kopf `Authorization: Bearer`, gefolgt vom Token, und das Konto, auf das die Anfrage wirkt, kommt
 aus der Antwort des Speichers auf dieses Token, nie aus irgendetwas, das der Aufrufer geschrieben hat.
 
