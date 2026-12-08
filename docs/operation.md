@@ -90,9 +90,9 @@ in front of it; that proxy has to carry the WebSocket upgrade on
 
 ### The identity of this service
 
-**`/v2/key` and `/v1/session` carry no token, and that is the pattern rather
+**`/v2/key`, `/v1/session` and `/v2/session` carry no token, and that is the pattern rather
 than an omission.** `/v2/key` hands out the public half so a device can pin
-it, and `/v1/session` trades a Noise handshake for an encrypted session. The caller proves who it is INSIDE the session,
+it, and `/v1/session` and `/v2/session` trade a Noise handshake (the second one hybrid) for an encrypted session. The caller proves who it is INSIDE the session,
 which is what lets a sign in be protected: a sign in carries the account
 secret and happens before there is any token to prove anything with.
 
