@@ -21,6 +21,9 @@ access authorization:[ 	]*(token|bearer|basic)[ 	]+[^ 	]{8,}
 except src/contract.rs pub const DIGEST: &str = "[0-9a-f]{64}";
 # The checksum of a crate in a lock file is a hash, not an access value.
 except Cargo.lock,abruf/Cargo.lock checksum = "[0-9a-f]{64}"
+# The hybrid vectors are public test keys and messages, computed from labels
+# anybody can hash: only their named fields, only in this file, in their whole form.
+except vektoren/noise-nkhfs.json  *"(ciphertext|handshake_hash|init_ephemeral|init_kem_public|init_kem_seed|kem_ciphertext|kem_shared_secret|payload|resp_ephemeral|resp_kem_randomness|resp_static|resp_static_public)": "[0-9a-f]+",?
 exempt tests/role-names.txt it is the list of names
 exempt tests/role-names-allowed.txt it holds the phrases in which a name is allowed
 exempt werkzeug/haken/test-haken.sh the witnesses carry each forbidden form on purpose

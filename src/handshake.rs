@@ -24,6 +24,9 @@ use sha2::{Digest, Sha256};
 use x25519_dalek::{PublicKey, StaticSecret};
 
 pub const PROTOCOL_NAME: &[u8] = b"Noise_NK_25519_ChaChaPoly_SHA256";
+/// NK with the KEM tokens of the Noise HFS draft: `-> e, es, e1` and
+/// `<- e, ee, ekem1`. The name is longer than HASHLEN, so it is hashed.
+pub const PROTOCOL_NAME_HYBRID: &[u8] = b"Noise_NKhfs_25519+MLKEM768_ChaChaPoly_SHA256";
 pub const HASHLEN: usize = 32;
 pub const KEYLEN: usize = 32;
 pub const TAGLEN: usize = 16;
@@ -191,6 +194,20 @@ impl HandshakeState {
             symmetric.mix_hash(pubk.as_bytes());
         }
         Ok(Self { initiator, symmetric, static_private, remote_static, ephemeral_private, remote_ephemeral: None })
+    }
+
+    /// The hybrid pattern of `/v2/session`. Not built yet: every call
+    /// refuses, so the witnesses fail at the behaviour, not at compiling.
+    pub fn new_hybrid(
+        _initiator: bool,
+        _prologue: &[u8],
+        _static_private: Option<[u8; 32]>,
+        _remote_static: Option<[u8; 32]>,
+        _ephemeral_private: Option<[u8; 32]>,
+        _kem_seed: Option<[u8; 64]>,
+        _kem_randomness: Option<[u8; 32]>,
+    ) -> Result<Self, HandshakeError> {
+        Err(HandshakeError("the hybrid handshake is not built yet".into()))
     }
 
     pub fn handshake_hash(&self) -> [u8; HASHLEN] {
