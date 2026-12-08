@@ -25,6 +25,8 @@ selbst gegen den Dienst.
 
 **Fuer Fassung 6 liegen zwei Dateien daneben, und beide stammen nicht von hier.** `sign-in-v6.json` traegt die Ableitung (Passwort, Salz, Beweis, Feed-Schluessel) fuer drei Passwoerter, zweimal unabhaengig gerechnet und mit dem Vertrag geliefert. `faelle-v6.json` traegt die erwarteten Antworten der neuen Wege, aus dem Vertragstext geschrieben, nicht aus diesem Code; `tests/faelle_v6.rs` spielt sie ab und haelt ihren Stand am Digest fest. Weicht der Dienst davon ab, ist das ein Befund und keine Datei zum Nachziehen.
 
+**Fuer die Ergaenzung session-pq-1 liegt `noise-nkhfs.json` daneben** (der hybride Handschlag von `/v2/session`, Noise NK mit ML-KEM-768): zwei Handschlaege mit Transportnachrichten und zwei Abweisungen. Auch sie stammt nicht von hier: die ML-KEM-Werte hat OpenSSL 3.5.10 erzeugt und RustCrypto ml-kem gegengeprueft, die Noise-Haelfte des Erzeugers hat zuerst beide veroeffentlichten NK-Vektoren aus `noise-nk.json` getroffen, und die X25519-Schluessel sind die von dort. Die Datei zaehlt Vektoren ab 1 (`refusals[].vector`), die Tests ab 0. `tests/handschlag_hybrid.rs` spielt sie gegen beide Seiten.
+
 **Eine Vektordatei ohne Erzeuger ist eine Behauptung** (Entscheid 18.09.2026), und so hat es gegolten, solange es die Python-Fassung gab.
 Die sieben Dateien der Scheiben 1 bis 3 haben ihren seit dem **19.09.2026**, und
 sie sind dabei **byte-gleich geblieben**: jeder Erzeuger zieht genau die Datei,

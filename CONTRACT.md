@@ -1,6 +1,6 @@
 # The contract between Mär and the Mär sync service
 
-**Version: 6**, with the addition `katalog-1`
+**Version: 6**, with the additions `katalog-1` and `session-pq-1`
 
 The app and the service live in two repositories now. This file is what keeps
 them meaning the same thing, and it exists in BOTH of them, byte for byte.
@@ -34,8 +34,8 @@ paths: /v1/health /v1/token /v1/doc /v1/docs /v1/changes /v2/key /v1/session /v1
 headers: Authorization X-Maer-Format If-Match X-Maer-Declared-Shrink ETag X-Maer-Session X-Maer-Contract X-Maer-Refusal Retry-After
 kinds: stands claim stats playlists choices feedauth
 status: 200 400 401 404 405 409 410 412 413 426 428 429 503
-additions: katalog-1
-additions-paths: /v1/katalog
+additions: katalog-1 session-pq-1
+additions-paths: /v1/katalog /v2/session
 additions-headers: If-None-Match
 additions-status: 304
 -->
@@ -89,6 +89,7 @@ four it touches, with its witness.
 | `/v1/session` | without `X-Maer-Session`: trades a Noise handshake for an encrypted session. With it: carries one sealed request in that session |
 | `/v1/salt?owner=<owner>` | the salt and the stretching an owner's password is derived with |
 | `/v1/password` | sets a new password: the current credential proves who asks, the new one arrives only as a proof |
+| `/v2/session` | addition `session-pq-1`: the same as `/v1/session`, with the hybrid handshake (X25519 plus ML-KEM-768, below). A session name from either handshake is carried on either path |
 | `/v1/katalog/<source>` | addition `katalog-1`: the catalog index of one source, read only: the full state in pages, or with `seit` the rows since a version (below) |
 
 **`/v2/key` and `/v1/session` carry no token, and that is the pattern rather
@@ -306,7 +307,7 @@ then a small JSON head, then the raw body:
 So the token rides in `Authorization` exactly as above, only sealed, and a
 second client built from this file learns nothing twice. The body is bytes on
 purpose: documents are the bulk, and base64 would make each a third larger.
-`/v1/session` and `/v2/key` are not answered inside (a session does not nest,
+`/v1/session`, `/v2/session` and `/v2/key` are not answered inside (a session does not nest,
 and the key is what the session was made from); `/v1/health` is a question
 about reach and stays outside.
 
@@ -341,6 +342,107 @@ it off is a decision about the devices in use, not about the code.**
 A `kind` is a name, and the service checks its FORM, never a list of known
 names. That is why a new kind needs no deployment: the feed credentials became
 the sixth kind without the service learning a word about feeds.
+
+## The hybrid session (addition session-pq-1 to version 6)
+
+**What it protects against.** Somebody who records today's traffic and can run
+a quantum computer later could recover the X25519 secrets of a `/v1/session`
+handshake and open everything sealed in it. `/v2/session` adds ML-KEM-768
+(FIPS 203) to the same handshake, so a recording stays closed as long as
+EITHER X25519 OR ML-KEM holds. It is a protection against later decryption of
+recorded traffic. It does not add post-quantum authentication: the service is
+still recognised by its X25519 static key from `/v2/key`, exactly as before.
+
+**The pattern is Noise NK with the KEM extension of the Noise HFS draft,
+nothing invented:** `Noise_NKhfs_25519+MLKEM768_ChaChaPoly_SHA256`.
+
+    <- s
+    ...
+    -> e, es, e1
+    <- e, ee, ekem1
+
+Prologue empty, as on `/v1`. Hash, cipher and the key derivation are those of
+`/v1` unchanged; only two tokens are new:
+
+- `e1` (device): generate a fresh ML-KEM-768 key pair, append
+  `EncryptAndHash(e1.public)`. It comes after `es`, so the 1184 byte public key
+  already travels encrypted.
+- `ekem1` (service): `(ct, ss) = ML-KEM.Encaps(re1)`, append
+  `EncryptAndHash(ct)`, then `MixKey(ss)`. The device does
+  `ct = DecryptAndHash(...)`, `ss = ML-KEM.Decaps(e1.private, ct)`,
+  `MixKey(ss)`. Because `ct` is authenticated before it is decapsulated, a
+  changed ciphertext fails on its tag and never reaches ML-KEM.
+
+**The bytes on the wire.**
+
+| message | layout | length |
+| --- | --- | --- |
+| device to service, body of `POST /v2/session` | `e.public` (32) · `e1.public` sealed (1184 + 16) · payload sealed (n + 16) | 1248 + n |
+| service to device, body of the `200` | `e.public` (32) · `ct` sealed (1088 + 16) · payload sealed (n + 16) | 1152 + n |
+
+The payloads are what they are on `/v1`. Both messages stay far below the
+65535 bytes of a Noise message. After `Split` the session is the session of
+`/v1` in every respect: the same transport phase, the same frame, the same
+lifetimes, `410` when it ended, `400` for a message that does not open.
+
+**The paths.** `POST /v2/session` without `X-Maer-Session` answers the hybrid
+handshake: `200`, the reply as `application/octet-stream`, the new name in
+`X-Maer-Session`. A body that is not such a handshake is `400` with the same
+sentence as on `/v1`, and nothing is kept. With `X-Maer-Session`, `/v2/session`
+and `/v1/session` are the SAME door: a name from either handshake is carried on
+either path, because names live in one table. `/v2/session` is not answered
+inside a session, like `/v1/session`. `/v2/key` is unchanged; the hybrid
+handshake needs no second static key, because the KEM key is ephemeral on the
+device's side.
+
+**The fallback.** A device uses `/v2/session` when it can do ML-KEM-768 and
+the service carries the addition. It falls back to `/v1/session`, without a
+sentence to a person:
+
+1. when `/v2/session` answers `404` (the service does not carry the addition),
+2. when the device has no ML-KEM: Apple devices before iOS 26 and macOS 26,
+   and any build without the library.
+
+A fallback is logged once per service and start (rule 3), so a device that
+should be hybrid and is not can be found. An active attacker can force the
+fallback by answering `404`; a passive recording, which is what this protects
+against, cannot. **How devices reach the service** (measured 2026-12-08): only
+over HTTPS on port 443, in the home network and through the mesh alike; port
+80 answers nothing but a redirect to HTTPS, and the host admits only the home
+network, the mesh and the VPN. The TLS in front of it negotiates `X25519MLKEM768` when
+the device offers it. A forced `404` therefore needs an attacker who breaks
+the authentication of that TLS, a certificate for the service's name; there
+is no path to the service without it. Whether a device that once spoke `/v2` with a pinned key
+should refuse to fall back is a decision for the operator, not written here.
+
+**Backwards compatible, the four points.**
+
+1. A newer side reads what an older one wrote: nothing stored changes. A
+   session is not stored, and documents are sealed by the apps, not by the
+   session.
+2. Nothing new is rejected by the old: an old app never asks `/v2/session` and
+   keeps using `/v1`; a new app meets an old service, gets `404`, and uses
+   `/v1`.
+3. No field is reinterpreted: `/v1/session` keeps its pattern and its bytes;
+   the new pattern has its own path and its own protocol name.
+4. `/v1/session` is removed only after an announced version, and not while an
+   app supports a system without ML-KEM. With iOS 18 as the oldest target that
+   is not in sight.
+
+**The library.** The service takes ML-KEM from RustCrypto `ml-kem` 0.3.2. Its own documentation says it has never been
+independently audited. It builds with the pinned toolchain only with two
+dependencies held one step back (`ctutils` 0.4.2, `module-lattice` 0.2.3,
+chosen by cargo's rust-version fallback); `Cargo.lock` holds them, and the
+build image stays the same. The service encapsulates with the 32 byte `m` of
+FIPS 203 drawn fresh for every reply; a fixed `m` enters only through the
+vector tests.
+
+**The vectors** are `vektoren/noise-nkhfs.json`: two handshakes with
+transport messages, and two refusals. A device checks the bytes it writes and
+the reply it reads; it never encapsulates and so needs no fixed randomness.
+The ML-KEM seed is the 64 bytes `d || z` of FIPS 203. Every side holds both
+lengths of the table with a witness at both vectors: vector 0 carries a
+payload of 16 bytes (1264 bytes on the wire), vector 1 none (1248).
 
 ## The headers
 
@@ -380,7 +482,7 @@ caller says the shrink is the point (a claim released, a credential removed).
 | 404 | no such path, or no such document |
 | 405 | the path exists and not for this method |
 | 409 | the write shrank the document and did not say so, or it came at an older `X-Maer-Format` than the document was written at |
-| 410 | on `/v1/session` with a name: that session has ended; handshake again and retry once. On a catalog delta: `seit` is older than the service still answers; read the full state |
+| 410 | on `/v1/session` or `/v2/session` with a name: that session has ended; handshake again and retry once. On a catalog delta: `seit` is older than the service still answers; read the full state |
 | 412 | `If-Match` named a version that has moved |
 | 413 | the body is larger than the host accepts |
 | 426 | the plain ways are off on this service; speak inside a session. On the three sign-in paths always |

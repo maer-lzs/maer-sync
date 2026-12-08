@@ -77,7 +77,23 @@ impl SessionStore {
     pub fn open(&mut self, first_message: &[u8], static_private: &[u8; 32], prologue: &[u8])
         -> Result<(String, Vec<u8>, Vec<u8>), HandshakeError>
     {
-        let mut state = HandshakeState::new(false, prologue, Some(*static_private), None, None)?;
+        let state = HandshakeState::new(false, prologue, Some(*static_private), None, None)?;
+        self.answer(state, first_message)
+    }
+
+    /// The same door for the hybrid handshake of `/v2/session`. After Split
+    /// the session is a row like any other: one table, one name space, so a
+    /// name from either handshake is carried on either path.
+    pub fn open_hybrid(&mut self, first_message: &[u8], static_private: &[u8; 32], prologue: &[u8])
+        -> Result<(String, Vec<u8>, Vec<u8>), HandshakeError>
+    {
+        let state = HandshakeState::new_hybrid(false, prologue, Some(*static_private), None, None, None, None)?;
+        self.answer(state, first_message)
+    }
+
+    fn answer(&mut self, mut state: HandshakeState, first_message: &[u8])
+        -> Result<(String, Vec<u8>, Vec<u8>), HandshakeError>
+    {
         let payload = state.read_message(first_message)?;
         let reply = state.write_message(b"")?;
         let (send, receive) = state.split();

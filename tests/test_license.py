@@ -122,6 +122,8 @@ EXEMPT = {
     "vektoren/noise-nk.json": "somebody else's published numbers, copied verbatim; a "
                               "header would alter the bytes whose whole value is that "
                               "nobody touched them, and JSON has no comments to put one in",
+    "vektoren/noise-nkhfs.json": "the vectors of the hybrid handshake, computed by two ML-KEM implementations "
+        "that are not this service; JSON has no comment to put a header in, the LICENSE file covers it",
 }
 
 #: Exempt by folder, each with the reason at the entry: a folder of recorded

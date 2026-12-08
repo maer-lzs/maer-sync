@@ -421,7 +421,13 @@ impl App {
         }
         if a.path == "/v1/session" {
             if a.method != "POST" { return falsche_methode(&a.method); }
-            return self.sitzung(a);
+            return self.sitzung(a, false);
+        }
+        // The hybrid handshake (addition session-pq-1). With a session header
+        // it is the same door as /v1/session: names live in one table.
+        if a.path == "/v2/session" {
+            if a.method != "POST" { return falsche_methode(&a.method); }
+            return self.sitzung(a, true);
         }
         // Die drei Anmeldewege sprechen NUR in einer Sitzung, was auch immer
         // der Schalter der alten Wege sagt: sie tragen die einzigen Werte, die
@@ -513,7 +519,7 @@ impl App {
     /// Nichts hier ist JSON: das sind zwei Nachrichten fester Gestalt eines
     /// Protokolls, und sie in ein Dokument zu wickeln lüde nur jemanden ein,
     /// ein Feld hinzuzufügen.
-    fn sitzung(&mut self, a: &Anfrage) -> Antwort {
+    fn sitzung(&mut self, a: &Anfrage, hybrid: bool) -> Antwort {
         let Some((private, _)) = self.identity else {
             return grund(503, "this service has no static key");
         };
@@ -523,7 +529,12 @@ impl App {
         if let Some(name) = a.headers.get("x-maer-session").cloned() {
             return self.versiegelt(a, &name);
         }
-        match self.sessions.open(&a.body, &private, b"") {
+        let opened = if hybrid {
+            self.sessions.open_hybrid(&a.body, &private, b"")
+        } else {
+            self.sessions.open(&a.body, &private, b"")
+        };
+        match opened {
             // Jede Art, kein Handschlag zu sein, ist EINE Antwort. Zu sagen,
             // welche, verriete jemandem beim Abtasten, wie weit er kam.
             Err(_) => {
@@ -567,7 +578,7 @@ impl App {
         // gebaut wurde; nach beiden von innen zu fragen sagt nichts. Die
         // Weigerung geht UNVERSIEGELT zurück, wie jede Weigerung der äußeren
         // Schicht: sie ist keine Antwort auf die innere Anfrage.
-        if pfad == "/v1/session" || pfad == "/v2/key" {
+        if pfad == "/v1/session" || pfad == "/v2/session" || pfad == "/v2/key" {
             return grund(400, "this path is not answered inside a session");
         }
 
@@ -893,7 +904,7 @@ announced={angekuendigt}", woher(a.client.as_deref()))));
 /// innere Anfrage, und die schreibt ihre eigene Zeile. Ohne den Kopf ist
 /// es der Handschlag selbst, und der ist ein Vorgang mit eigener Zeile.
 fn ist_getragener_umschlag(a: &Anfrage) -> bool {
-    !a.innen && a.path == "/v1/session" && a.headers.contains_key("x-maer-session")
+    !a.innen && (a.path == "/v1/session" || a.path == "/v2/session") && a.headers.contains_key("x-maer-session")
 }
 
 // ------------------------------------------- Das bisschen HTTP, das ein

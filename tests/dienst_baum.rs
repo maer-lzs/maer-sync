@@ -13,8 +13,10 @@ use std::collections::BTreeSet;
 use std::process::Command;
 
 /// The crates of the service before the fetch program existed (measured
-/// 25.11.2026 on `dev` b5825a2: `cargo tree -e normal`, musl target).
-const SERVICE_CRATES: usize = 76;
+/// 25.11.2026 on `dev` b5825a2: `cargo tree -e normal`, musl target: 76),
+/// plus the six of ML-KEM for /v2/session (ml-kem, kem, module-lattice, sha3,
+/// keccak, num-traits; measured 2026-12-08 the same way: 82).
+const SERVICE_CRATES: usize = 82;
 const FETCH_CRATES: [&str; 6] = ["ureq", "roxmltree", "csv", "rustls", "ring", "webpki-roots"];
 
 #[test]

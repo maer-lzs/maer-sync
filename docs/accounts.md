@@ -4,7 +4,7 @@ Laying down accounts, and how a device signs in since contract version 6. Back t
 
 ## Accounts
 
-Every path but `/v1/health`, `/v2/key`, `/v1/session` and the three sign-in
+Every path but `/v1/health`, `/v2/key`, `/v1/session`, `/v2/session` and the three sign-in
 paths needs the header `Authorization: Bearer` followed by the token, and the account the request acts on comes
 from the store's answer to that token, never from anything the caller wrote.
 

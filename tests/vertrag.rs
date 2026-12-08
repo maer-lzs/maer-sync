@@ -373,7 +373,7 @@ fn the_service_speaks_version_6_with_its_additions() {
     let block = declared(&text).expect("Block");
     assert_eq!(block.get("version").map(|v| v.as_slice()), Some(&["6".to_string()][..]));
     assert_eq!(block.get("additions").cloned().unwrap_or_default(), contract::ADDITIONS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-    assert_eq!(contract::ADDITIONS, ["katalog-1"]);
+    assert_eq!(contract::ADDITIONS, ["katalog-1", "session-pq-1"]);
 }
 
 /// An addition names only what version 6 does not: a path, header or status
@@ -393,6 +393,7 @@ fn additions_do_not_touch_version_6() {
     let paths = block.get("paths").cloned().unwrap_or_default();
     let added = block.get("additions-paths").cloned().unwrap_or_default();
     assert!(added.contains(&"/v1/katalog".to_string()) && !paths.contains(&"/v1/katalog".to_string()));
+    assert!(added.contains(&"/v2/session".to_string()) && !paths.contains(&"/v2/session".to_string()));
 }
 
 /// No text of this service calls the catalog "version 7" while the spoken

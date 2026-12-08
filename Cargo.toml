@@ -67,3 +67,15 @@ tokio = { version = "=1.53.1", features = ["rt-multi-thread", "net"] }
 # spart genau `select!`; stattdessen laufen zwei Aufgaben ueber denselben
 # Kanal, eine schreibt und eine liest.
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink"] }
+
+# ML-KEM-768 (FIPS 203) for the hybrid handshake of /v2/session. RustCrypto,
+# pure Rust, no unsafe C. Its own documentation says it has not been audited
+# independently. With the pinned toolchain (rustc 1.85.1) it builds only with
+# two dependencies held one step back, `ctutils` 0.4.2 and `module-lattice`
+# 0.2.3, which cargo's rust-version fallback chose; Cargo.lock holds them.
+# The service calls `encapsulate_deterministic` for every reply, with an `m`
+# of 32 bytes drawn fresh each time, which makes it the randomised
+# encapsulation of FIPS 203; only the vector tests hand in a fixed `m`.
+# `zeroize` clears ML-KEM's secret values when they are dropped; measured: no
+# further crate, `zeroize` is in the tree already.
+ml-kem = { version = "=0.3.2", features = ["zeroize"] }
