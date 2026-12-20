@@ -8,7 +8,13 @@
 A `uses:` line in a workflow runs code from somewhere else, usually at a
 tag that can move. That is a dependency like a crate. The fence reads every
 workflow and refuses each `uses:` that has no entry below, with its reason
-at the entry, in the block form and in the one-line flow forms of YAML.
+at the entry, in the block form and in the one-line flow forms of YAML,
+compact ones included. What it cannot read (an explicit key, a tag, an
+escape in a quoted key, a value as block scalar or over several flow lines)
+it refuses with file, line and form instead of guessing.
+
+Measured against PyYAML (YAML 1.1) outside the repository; the Go parser of
+the runner (YAML 1.2) was not measured.
 """
 
 import pathlib
@@ -28,8 +34,10 @@ ALLOWED = {}
 # indentation and list dashes), or after the opening brace, bracket or a
 # comma of a flow collection. The key may be quoted and may have spaces
 # before the colon. Inside plain text, such as a one-line run command, the
-# word follows other words and is not a key.
-KEY = re.compile(r"""(?:^\s*(?:-\s+)*|[{\[,]\s*)(["']?)uses\1\s*:(?:\s+|$)['"]?([^'"\s#,}\]]*)""")
+# word follows other words and is not a key. After a quoted key the value
+# may follow the colon directly ({"uses":"a/b"}); after a plain key YAML
+# needs a space, since uses:a/b is one plain scalar.
+KEY = re.compile(r"""(?:^\s*(?:-\s+)*|[{\[,]\s*)(?:(["'])uses\1\s*:\s*|uses\s*:(?:\s+|$))['"]?([^'"\s#,}\]]*)""")
 # A line that opens a block scalar (`run: |`, `script: >-`): the lines below
 # it with deeper indentation are text, not keys.
 BLOCK = re.compile(r""":\s*[|>][-+0-9]*\s*(?:#.*)?$""")
@@ -92,14 +100,47 @@ def workflows_under(root):
     return files
 
 
+# Where YAML can start a node: the start of a line after indentation and
+# list dashes, after the colon of a key, or after the brace, bracket or
+# comma of a flow collection.
+NODE = r"""(?:^\s*(?:-\s+)*|:\s+|[{\[,]\s*)"""
+EXPLICIT = re.compile(r"""(?:^\s*(?:-\s+)*|[{\[,]\s*)\?(?:\s|$)""")
+TAG = re.compile(NODE + "!")
+QUOTED_KEY = re.compile(r""""((?:[^"\\]|\\.)*)"\s*:|'((?:[^']|'')*)'\s*:""")
+UNQUOTED_KEY = re.compile(r"""(?:^\s*(?:-\s+)*|[{\[,]\s*)(["']?)uses\1\s*:\s*(.?)""")
+
+
 def unreadable_in(text):
     """The places this fence cannot read, as (line, form)."""
-    return []
+    found, depth = [], 0
+    for _, i, line in _yaml_lines(text):
+        for m in QUOTED_KEY.finditer(line):
+            if (m.group(1) is not None and "\\" in m.group(1)) or (m.group(2) is not None and "''" in m.group(2)):
+                found.append((i + 1, "escape in a quoted key"))
+        plain = QUOTED.sub("''", line).split(" #", 1)[0]
+        if EXPLICIT.search(plain):
+            found.append((i + 1, "explicit key"))
+        if TAG.search(plain):
+            found.append((i + 1, "tag"))
+        for m in UNQUOTED_KEY.finditer(line.split(" #", 1)[0]):
+            if m.group(2) in ("|", ">"):
+                found.append((i + 1, "block scalar as the value of uses"))
+            elif not m.group(2) and (depth > 0 or plain[:m.start(2)].count("{") + plain[:m.start(2)].count("[")
+                                     > plain[:m.start(2)].count("}") + plain[:m.start(2)].count("]")):
+                found.append((i + 1, "flow value over several lines"))
+        depth += plain.count("{") + plain.count("[") - plain.count("}") - plain.count("]")
+    return found
 
 
 def findings_under(root):
     """Everything the fence refuses under root, as "path:line: what"."""
-    return []
+    found = []
+    for p in workflows_under(root):
+        name, text = p.relative_to(root).as_posix(), p.read_text(encoding="utf-8")
+        found += [f"{name}:{line}: {form}" for line, form in unreadable_in(text)]
+        found += [f"{name}: {ref}" for ref in references_in(text)]
+        found += [f"{name}: {block} without an entry in ALLOWED" for block in uses_in(text) if block not in ALLOWED]
+    return found
 
 
 def _workflows():
