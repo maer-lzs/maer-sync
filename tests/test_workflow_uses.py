@@ -45,6 +45,9 @@ class NoForeignBuildingBlock(unittest.TestCase):
         probe = "steps:\n  - uses: actions/checkout@v4\n    with:\n  - name: x\n    uses: 'other/step@main'\n"
         self.assertEqual(["actions/checkout@v4", "other/step@main"], uses_in(probe))
         self.assertEqual([], uses_in("steps:\n  - name: x\n    run: echo uses: nothing\n"))
+        # The one-line flow forms of YAML carry the same building block.
+        self.assertEqual(["a/b@v1"], uses_in("steps:\n  - { uses: a/b@v1, with: { x: 1 } }\n"))
+        self.assertEqual(["c/d@v2", "e/f@v3"], uses_in("steps: [{ name: y, uses: c/d@v2 }, {uses: 'e/f@v3'}]\n"))
 
     def test_every_uses_line_has_an_entry(self):
         ohne = []
