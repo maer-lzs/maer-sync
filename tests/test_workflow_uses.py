@@ -43,8 +43,10 @@ def _value_below(lines, i):
     return ""
 
 
-def uses_in(text):
-    found, lines, block = [], text.splitlines(), None
+def _yaml_lines(text):
+    """The lines that carry YAML structure, with their index: block scalar
+    text and comment lines are left out."""
+    lines, block = text.splitlines(), None
     for i, line in enumerate(lines):
         indent = len(line) - len(line.lstrip(" "))
         if block is not None:
@@ -53,10 +55,33 @@ def uses_in(text):
             block = None
         if line.lstrip().startswith("#"):
             continue
-        for m in KEY.finditer(line):
-            found.append(m.group(2) or _value_below(lines, i))
+        yield lines, i, line
         if BLOCK.search(line):
             block = indent
+
+
+def uses_in(text):
+    found = []
+    for lines, i, line in _yaml_lines(text):
+        for m in KEY.finditer(line):
+            found.append(m.group(2) or _value_below(lines, i))
+    return found
+
+
+# An anchor (&name), an alias (*name) or a merge key (<<:) where YAML can
+# place one: after the start of a line, a space, a list dash, a colon, or
+# the brace, bracket or comma of a flow collection. Quoted text and
+# comments are removed first, so a shell glob or an ampersand in a quoted
+# or block run command is not one.
+REFERENCE = re.compile(r"""(?:^|(?<=[\s\[{,:-]))(?:[&*][A-Za-z0-9_.-]+|<<\s*:)""")
+QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'""")
+
+
+def references_in(text):
+    found = []
+    for _, _, line in _yaml_lines(text):
+        plain = QUOTED.sub("''", line).split(" #", 1)[0]
+        found += [m.group(0).replace(" ", "") for m in REFERENCE.finditer(plain)]
     return found
 
 
