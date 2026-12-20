@@ -15,7 +15,17 @@ jobs:
   tor:
     runs-on: maer-sync
     steps:
-      - uses: actions/checkout@v4
+      # No foreign action (rule 4: no dependency without a decision): the
+      # step fetches the commit with git itself and checks that it is the
+      # one the run was started for.
+      - name: fetch the commit
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
+            fetch -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "+$GITHUB_REF:refs/ci/kopf"
+          [ "$(git rev-parse refs/ci/kopf)" = "$GITHUB_SHA" ] \
+            || { echo "fetched $(git rev-parse refs/ci/kopf), expected $GITHUB_SHA" >&2; exit 1; }
+          git checkout -q --detach "$GITHUB_SHA"
       - name: werkzeug/tor.sh
         run: |
           W="/arbeit/lauf-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
