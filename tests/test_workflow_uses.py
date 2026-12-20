@@ -6,9 +6,9 @@
 """That the CI run pulls in no foreign building block unnoticed.
 
 A `uses:` line in a workflow runs code from somewhere else, usually at a
-tag that can move. That is a dependency like a crate, and rule 4 of the
-hooks wants a decision for every one. The fence reads every workflow and
-refuses each `uses:` that has no entry below, with its reason at the entry.
+tag that can move. That is a dependency like a crate. The fence reads every
+workflow and refuses each `uses:` that has no entry below, with its reason
+at the entry, in the block form and in the one-line flow forms of YAML.
 """
 
 import pathlib
@@ -18,15 +18,18 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".forgejo" / "workflows"
 
-#: Allowed building blocks, each with the decision that allows it. Empty on
-#: purpose: the run fetches its commit with git itself.
+#: Allowed building blocks, each with its reason. Empty on purpose: the run
+#: fetches its commit with git itself.
 ALLOWED = {}
 
-USES = re.compile(r"""^\s*(?:-\s*)?uses:\s*['"]?([^'"\s#]+)""")
+# A key `uses:` at the start of a line, after a list dash, or after the
+# opening brace or a comma of a flow mapping. Text inside a run command
+# never matches: there the word follows other words.
+USES = re.compile(r"""(?:^|[{,]|^\s*-)\s*uses:\s*['"]?([^'"\s#,}\]]+)""")
 
 
 def uses_in(text):
-    return [m.group(1) for m in map(USES.match, text.splitlines()) if m]
+    return [m.group(1) for line in text.splitlines() for m in USES.finditer(line)]
 
 
 def _workflows():
@@ -55,7 +58,7 @@ class NoForeignBuildingBlock(unittest.TestCase):
             for block in uses_in(p.read_text(encoding="utf-8")):
                 if block not in ALLOWED:
                     ohne.append(f"{p.relative_to(ROOT).as_posix()}: {block}")
-        self.assertEqual([], ohne, "uses: without a decision in ALLOWED: " + "; ".join(ohne))
+        self.assertEqual([], ohne, "uses: without an entry in ALLOWED: " + "; ".join(ohne))
 
 
 if __name__ == "__main__":

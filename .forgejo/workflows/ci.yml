@@ -15,14 +15,18 @@ jobs:
   tor:
     runs-on: maer-sync
     steps:
-      # No foreign action (rule 4: no dependency without a decision): the
-      # step fetches the commit with git itself and checks that it is the
-      # one the run was started for.
+      # The step fetches the commit with git itself instead of a foreign
+      # action, and checks that it is the one the run was started for. The
+      # job token reaches git through the environment, never on a command
+      # line, where the process list would show it.
       - name: fetch the commit
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: http.extraHeader
+          GIT_CONFIG_VALUE_0: "Authorization: token ${{ github.token }}"
         run: |
           git init -q .
-          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
-            fetch -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "+$GITHUB_REF:refs/ci/kopf"
+          git fetch -q "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "+$GITHUB_REF:refs/ci/kopf"
           [ "$(git rev-parse refs/ci/kopf)" = "$GITHUB_SHA" ] \
             || { echo "fetched $(git rev-parse refs/ci/kopf), expected $GITHUB_SHA" >&2; exit 1; }
           git checkout -q --detach "$GITHUB_SHA"
