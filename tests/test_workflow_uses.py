@@ -17,24 +17,58 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-WORKFLOWS = ROOT / ".forgejo" / "workflows"
+#: Forgejo runs .forgejo/workflows, the public mirror runs .github/workflows.
+WORKFLOW_DIRS = (".forgejo/workflows", ".github/workflows")
 
 #: Allowed building blocks, each with its reason. Empty on purpose: the run
 #: fetches its commit with git itself.
 ALLOWED = {}
 
-# A key `uses:` at the start of a line, after a list dash, or after the
-# opening brace or a comma of a flow mapping. Text inside a run command
-# never matches: there the word follows other words.
-USES = re.compile(r"""(?:^|[{,]|^\s*-)\s*uses:\s*['"]?([^'"\s#,}\]]+)""")
+# A key `uses` where YAML can start a key: at the start of a line (after
+# indentation and list dashes), or after the opening brace, bracket or a
+# comma of a flow collection. The key may be quoted and may have spaces
+# before the colon. Inside plain text, such as a one-line run command, the
+# word follows other words and is not a key.
+KEY = re.compile(r"""(?:^\s*(?:-\s+)*|[{\[,]\s*)(["']?)uses\1\s*:(?:\s+|$)['"]?([^'"\s#,}\]]*)""")
+# A line that opens a block scalar (`run: |`, `script: >-`): the lines below
+# it with deeper indentation are text, not keys.
+BLOCK = re.compile(r""":\s*[|>][-+0-9]*\s*(?:#.*)?$""")
+
+
+def _value_below(lines, i):
+    for line in lines[i + 1:]:
+        text = line.split(" #", 1)[0].strip()
+        if text and not text.startswith("#"):
+            return text.strip("'\"")
+    return ""
 
 
 def uses_in(text):
-    return [m.group(1) for line in text.splitlines() for m in USES.finditer(line)]
+    found, lines, block = [], text.splitlines(), None
+    for i, line in enumerate(lines):
+        indent = len(line) - len(line.lstrip(" "))
+        if block is not None:
+            if not line.strip() or indent > block:
+                continue
+            block = None
+        if line.lstrip().startswith("#"):
+            continue
+        for m in KEY.finditer(line):
+            found.append(m.group(2) or _value_below(lines, i))
+        if BLOCK.search(line):
+            block = indent
+    return found
+
+
+def workflows_under(root):
+    files = []
+    for d in WORKFLOW_DIRS:
+        files += sorted((root / d).glob("*.yml")) + sorted((root / d).glob("*.yaml"))
+    return files
 
 
 def _workflows():
-    return sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
+    return workflows_under(ROOT)
 
 
 class NoForeignBuildingBlock(unittest.TestCase):
@@ -42,7 +76,7 @@ class NoForeignBuildingBlock(unittest.TestCase):
     def test_something_was_read_at_all(self):
         # A fence over no file passes while measuring nothing.
         self.assertGreater(len(_workflows()), 0,
-                           "no workflow found under .forgejo/workflows, so this measured nothing")
+                           "no workflow found under " + " or ".join(WORKFLOW_DIRS) + ", so this measured nothing")
 
     def test_the_fence_tears_on_a_uses_line(self):
         # The tear probe: the matcher has to see the forms a workflow writes.
