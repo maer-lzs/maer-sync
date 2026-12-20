@@ -51,7 +51,9 @@ LICENCE_FILES = ("LICENSE", "LICENSE-ADDITIONAL-TERMS")
 SOURCE_DIRS = ("tests", "src", "werkzeug", "vektoren", "abruf")
 
 #: Files at the root that are source too, each named on purpose.
-ROOT_FILES = ("Dockerfile", "compose.yaml", "Cargo.toml", "abruf/Cargo.toml")
+#: `.forgejo/workflows/ci.yml` since 20.12.2026: the CI run, which calls
+#: werkzeug/tor.sh and so belongs to the measurement.
+ROOT_FILES = ("Dockerfile", "compose.yaml", "Cargo.toml", "abruf/Cargo.toml", ".forgejo/workflows/ci.yml")
 
 #: Exempt, each with the reason at the entry — not in a list elsewhere.
 EXEMPT = {

@@ -50,18 +50,14 @@ if [ -n "${PUSH_RUN:-}" ]; then
 else
     run="$root"
     rc=0
-    ( cd "$run" && werkzeug/bau.sh test --locked ) > "$log" 2>&1 || rc=1
-    # The fetch program is a package of its own with its own lock file.
-    ( cd "$run" && werkzeug/bau.sh test --locked --manifest-path abruf/Cargo.toml ) >> "$log" 2>&1 || rc=1
+    # The steps of the run live in werkzeug/tor.sh, which the CI run calls too.
+    ( cd "$run" && werkzeug/tor.sh "$log" ) || rc=1
     rust="$(grep -E '^test result: ok\.' "$log" | sed -E 's/.* ok\. ([0-9]+) passed.*/\1/' | awk '{s+=$1} END {if (NR) print s}')"
     grep -qE '^test result: FAILED' "$log" && rc=1
-    ( cd "$run" && python3 -m unittest discover -s tests -t . ) >> "$log" 2>&1 || rc=1
     fences="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' "$log" | tail -1)"
-    ( cd "$run" && bash werkzeug/haken/test-haken.sh ) >> "$log" 2>&1 || rc=1
     hook_cases="$(sed -n 's/^cases: \([0-9][0-9]*\), failures: 0$/\1/p' "$log" | tail -1)"
     # The witnesses of the gate on the server end with a line of the same
     # form, so they are counted from their own log.
-    ( cd "$run" && bash werkzeug/haken/test-server.sh ) > "$log.gate" 2>&1 || rc=1
     cat "$log.gate" >> "$log"
     gate_cases="$(sed -n 's/^cases: \([0-9][0-9]*\), failures: 0$/\1/p' "$log.gate" | tail -1)"
     if [ -n "${rust:-}" ] && [ -n "${fences:-}" ] && [ -n "${hook_cases:-}" ] && [ -n "${gate_cases:-}" ]; then

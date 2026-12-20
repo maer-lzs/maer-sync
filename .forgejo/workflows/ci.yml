@@ -1,0 +1,27 @@
+# Mär — an audio player for self-hosted open ecosystems
+# Copyright (C) 2026 Laurenz Schröder
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+#
+# The CI run: the same measurement as werkzeug/push.sh, through werkzeug/tor.sh.
+# Runs on the runner of this repository on the Tiny (label maer-sync). The job
+# sees the Docker of that runner, not of the host; /arbeit is a folder that
+# the job and werkzeug/bau.sh see under the same path.
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  tor:
+    runs-on: maer-sync
+    steps:
+      - uses: actions/checkout@v4
+      - name: werkzeug/tor.sh
+        run: |
+          W="/arbeit/lauf-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          rm -rf "$W"; cp -a . "$W"
+          rc=0
+          "$W/werkzeug/tor.sh" "$W/tor.log" || rc=1
+          cat "$W/tor.log" "$W/tor.log.gate"
+          rm -rf "$W"
+          exit $rc
