@@ -108,6 +108,26 @@ class NoForeignBuildingBlock(unittest.TestCase):
             self.assertEqual([".github/workflows/a.yml"], [p.relative_to(root).as_posix() for p in found])
             self.assertEqual(["m/n@v1"], uses_in(found[0].read_text(encoding="utf-8")))
 
+    def test_anchors_aliases_and_merge_keys_are_seen(self):
+        # The fence reads keys, not YAML: a building block reached through
+        # an anchor, an alias or a merge key would pass it unseen.
+        self.assertEqual(["&step"], references_in("steps:\n  - &step\n    uses: a/b@v1\n"))
+        self.assertEqual(["*step"], references_in("steps:\n  - *step\n"))
+        self.assertEqual(["<<:"], references_in("steps:\n  - <<: *base\n".replace(" *base", "")))
+        self.assertEqual(["&b", "*b"], references_in("x: { a: &b 1, c: *b }\n"))
+
+    def test_shell_text_is_no_anchor(self):
+        probe = ("steps:\n  - run: |\n      a && b &\n      ls *.txt\n"
+                 "  - run: rm -rf \"$W\"/* && echo done\n")
+        self.assertEqual([], references_in(probe))
+
+    def test_no_workflow_uses_anchors_aliases_or_merge_keys(self):
+        seen = []
+        for p in _workflows():
+            for ref in references_in(p.read_text(encoding="utf-8")):
+                seen.append(f"{p.relative_to(ROOT).as_posix()}: {ref}")
+        self.assertEqual([], seen, "anchors, aliases or merge keys, which this fence cannot follow: " + "; ".join(seen))
+
     def test_every_uses_line_has_an_entry(self):
         ohne = []
         for p in _workflows():
