@@ -13,6 +13,7 @@ at the entry, in the block form and in the one-line flow forms of YAML.
 
 import pathlib
 import re
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -51,6 +52,27 @@ class NoForeignBuildingBlock(unittest.TestCase):
         # The one-line flow forms of YAML carry the same building block.
         self.assertEqual(["a/b@v1"], uses_in("steps:\n  - { uses: a/b@v1, with: { x: 1 } }\n"))
         self.assertEqual(["c/d@v2", "e/f@v3"], uses_in("steps: [{ name: y, uses: c/d@v2 }, {uses: 'e/f@v3'}]\n"))
+
+    def test_the_fence_reads_the_other_key_forms(self):
+        # Value on the next line, a space before the colon, a quoted key.
+        self.assertEqual(["a/b@v1"], uses_in("steps:\n  - uses:\n      a/b@v1\n"))
+        self.assertEqual(["a/b@v1"], uses_in("steps:\n  - uses : a/b@v1\n"))
+        self.assertEqual(["a/b@v1", "c/d@v2"], uses_in("steps:\n  - \"uses\": a/b@v1\n  - 'uses': c/d@v2\n"))
+
+    def test_a_run_block_is_not_read_but_what_follows_it_is(self):
+        probe = ("steps:\n  - run: |\n      echo \"uses: x/y@v1\"\n      uses: z/z@v9\n"
+                 "  - uses: k/l@v1\n")
+        self.assertEqual(["k/l@v1"], uses_in(probe))
+
+    def test_both_workflow_directories_are_read(self):
+        # The public mirror runs .github/workflows, so a block there counts.
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / ".github" / "workflows" / "a.yml").write_text("steps:\n  - uses: m/n@v1\n", encoding="utf-8")
+            found = workflows_under(root)
+            self.assertEqual([".github/workflows/a.yml"], [p.relative_to(root).as_posix() for p in found])
+            self.assertEqual(["m/n@v1"], uses_in(found[0].read_text(encoding="utf-8")))
 
     def test_every_uses_line_has_an_entry(self):
         ohne = []
