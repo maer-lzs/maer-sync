@@ -92,6 +92,16 @@ def workflows_under(root):
     return files
 
 
+def unreadable_in(text):
+    """The places this fence cannot read, as (line, form)."""
+    return []
+
+
+def findings_under(root):
+    """Everything the fence refuses under root, as "path:line: what"."""
+    return []
+
+
 def _workflows():
     return workflows_under(ROOT)
 
@@ -160,6 +170,88 @@ class NoForeignBuildingBlock(unittest.TestCase):
                 if block not in ALLOWED:
                     ohne.append(f"{p.relative_to(ROOT).as_posix()}: {block}")
         self.assertEqual([], ohne, "uses: without an entry in ALLOWED: " + "; ".join(ohne))
+
+
+class EveryYamlForm(unittest.TestCase):
+    """The forms YAML offers for a key: the compact ones are read, the ones
+    this fence cannot read are refused with their place."""
+
+    def test_a_compact_flow_key_is_read(self):
+        self.assertEqual(["a/b@v1"], uses_in('steps:\n  - {"uses":"a/b@v1"}\n'))
+        self.assertEqual(["a/b@v1"], uses_in("steps:\n  - {'uses':'a/b@v1'}\n"))
+        self.assertEqual(["a/b@v1"], uses_in('steps:\n  - {"uses":a/b@v1}\n'))
+        self.assertEqual(["a/b@v1"], uses_in('steps:\n  - {name: x,"uses":"a/b@v1"}\n'))
+
+    def test_every_key_on_a_line_is_read(self):
+        self.assertEqual(["a/b@v1", "c/d@v2"], uses_in('steps: [{uses: a/b@v1}, {"uses":"c/d@v2"}]\n'))
+
+    def test_an_explicit_key_is_refused(self):
+        self.assertEqual([(2, "explicit key")], unreadable_in("steps:\n  - ? uses\n    : a/b@v1\n"))
+        self.assertEqual([(2, "explicit key")], unreadable_in("steps:\n  - { ? uses : a/b@v1 }\n"))
+
+    def test_a_tag_is_refused(self):
+        self.assertEqual([(2, "tag")], unreadable_in("steps:\n  - !!str uses: a/b@v1\n"))
+        self.assertEqual([(2, "tag")], unreadable_in("steps:\n  - !!map {uses: a/b@v1}\n"))
+
+    def test_an_escape_in_a_quoted_key_is_refused(self):
+        self.assertEqual([(2, "escape in a quoted key")], unreadable_in('steps:\n  - "u\\x73es": a/b@v1\n'))
+        self.assertEqual([(2, "escape in a quoted key")], unreadable_in('steps:\n  - "\\u0075ses": a/b@v1\n'))
+        self.assertEqual([(2, "escape in a quoted key")], unreadable_in("steps:\n  - 'us''es': a/b@v1\n"))
+
+    def test_a_value_of_uses_this_fence_cannot_read_is_refused(self):
+        self.assertEqual([(2, "block scalar as the value of uses")], unreadable_in("steps:\n  - uses: >-\n      a/b@v1\n"))
+        self.assertEqual([(2, "block scalar as the value of uses")], unreadable_in("steps:\n  - uses: |-\n      a/b@v1\n"))
+        self.assertEqual([(2, "flow value over several lines")], unreadable_in("steps:\n  - { uses:\n      a/b@v1 }\n"))
+
+    def test_both_directories_refuse_the_same_forms(self):
+        forms = ['{"uses":"a/b@v1"}', "? uses\n    : a/b@v1", "!!str uses: a/b@v1", '"u\\x73es": a/b@v1', "uses: >-\n      a/b@v1"]
+        for d in WORKFLOW_DIRS:
+            for form in forms:
+                with self.subTest(directory=d, form=form), tempfile.TemporaryDirectory() as t:
+                    root = pathlib.Path(t)
+                    (root / d).mkdir(parents=True)
+                    (root / d / "a.yml").write_text("steps:\n  - " + form + "\n", encoding="utf-8")
+                    self.assertTrue(findings_under(root), "not refused under " + d)
+
+    def test_a_refusal_names_file_line_and_form(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            (root / ".forgejo" / "workflows").mkdir(parents=True)
+            (root / ".forgejo" / "workflows" / "a.yml").write_text("on: push\nsteps:\n  - !!str uses: a/b@v1\n", encoding="utf-8")
+            self.assertIn(".forgejo/workflows/a.yml:3: tag", findings_under(root))
+
+    def test_the_fence_tears_on_a_copy_of_a_real_workflow(self):
+        # Each refused form, appended as a step to the repository's own
+        # workflow in a throwaway copy, has to turn the fence red.
+        real = _workflows()[0]
+        base = real.read_text(encoding="utf-8").rstrip("\n") + "\n"
+        for step in ['      - {"uses":"a/b@v1"}', "      - ? uses\n        : a/b@v1", "      - !!str uses: a/b@v1",
+                     '      - "u\\x73es": a/b@v1', "      - uses: >-\n          a/b@v1"]:
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as t:
+                root = pathlib.Path(t)
+                (root / ".forgejo" / "workflows").mkdir(parents=True)
+                (root / ".forgejo" / "workflows" / real.name).write_text(base + step + "\n", encoding="utf-8")
+                self.assertTrue(findings_under(root), "the copy with this step passed")
+
+    def test_shell_text_is_not_refused(self):
+        probe = ("steps:\n  - run: test ! -f x\n  - run: test -n \"$a\" || echo a?b\n  - run: printf '\\n'\n"
+                 "  - run: |\n      test ! -f x && echo a?b\n      printf '\\n' \"\\t\"\n")
+        self.assertEqual([], unreadable_in(probe))
+        self.assertEqual([], uses_in(probe))
+
+    def test_text_that_only_looks_like_a_key_is_not_read(self):
+        # {uses:a/b@v1} is one plain scalar to YAML, not a key.
+        self.assertEqual([], uses_in("steps:\n  - {uses:a/b@v1}\n"))
+        self.assertEqual([], uses_in('steps:\n  - {run: "x uses:y"}\n  - run: echo "uses":z\n'))
+
+    def test_the_forms_read_today_stay_readable(self):
+        probe = ("steps:\n  - uses: a/b@v1\n  - { uses: c/d@v2 }\n  - uses:\n      e/f@v3\n"
+                 "  - uses : g/h@v4\n  - \"uses\": i/j@v5\n  - uses: # c\n      k/l@v6\n")
+        self.assertEqual(["a/b@v1", "c/d@v2", "e/f@v3", "g/h@v4", "i/j@v5", "k/l@v6"], uses_in(probe))
+        self.assertEqual([], unreadable_in(probe))
+
+    def test_no_workflow_uses_a_form_this_fence_cannot_read(self):
+        self.assertEqual([], findings_under(ROOT), "workflow forms or building blocks this fence refuses")
 
 
 if __name__ == "__main__":
