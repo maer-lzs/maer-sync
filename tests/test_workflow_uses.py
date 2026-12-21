@@ -295,5 +295,47 @@ class EveryYamlForm(unittest.TestCase):
         self.assertEqual([], findings_under(ROOT), "workflow forms or building blocks this fence refuses")
 
 
+class ValuesAreText(unittest.TestCase):
+    """The value of a key or list item that is plain or quoted text is text:
+    no search treats a bracket, comma or quote in it as YAML structure."""
+
+    def test_shell_text_in_a_plain_value_is_not_refused(self):
+        for probe in ("steps:\n  - run: echo ok && [ ! -f x ]\n",
+                      'steps:\n  - run: echo "a, uses:>b"\n',
+                      "steps:\n  - run: echo a, !b\n",
+                      "steps:\n  - run: ls [ ? ]\n",
+                      "args:\n  - a && [ ! -f x ]\n",
+                      "steps:\n  - run: echo don't [ ! -f x ]\n"):
+            with self.subTest(probe=probe):
+                self.assertEqual([], unreadable_in(probe))
+
+    def test_quoted_text_is_not_structure(self):
+        self.assertEqual([], unreadable_in("steps:\n  - name: 'a {uses: |b'\n"))
+        self.assertEqual([], uses_in('steps:\n  - run: "echo {uses: a/b@v1}"\n'))
+        self.assertEqual([], uses_in("steps:\n  - name: 'x, uses: c/d'\n"))
+
+    def test_a_plain_value_over_several_lines_is_text(self):
+        self.assertEqual([], unreadable_in("steps:\n  - run: test -d y &&\n      [ ! -f x ]\n"))
+        self.assertEqual([], references_in("steps:\n  - run: echo a &&\n      ls *.txt\n"))
+
+    def test_a_comment_is_not_structure(self):
+        probe = "steps:\n  - uses: a/b@v1  # not [ ! a tag ], no ? key, no &anchor\n"
+        self.assertEqual([], unreadable_in(probe))
+        self.assertEqual([], references_in(probe))
+        self.assertEqual(["a/b@v1"], uses_in(probe))
+
+    def test_the_value_of_uses_itself_is_never_emptied(self):
+        self.assertEqual(["a/b@v1", "c/d@v2"], uses_in("steps:\n  - uses: a/b@v1\n  - name: x\n    uses: c/d@v2\n"))
+        self.assertEqual(["e/f@v3"], uses_in("steps:\n  - uses: e/f@v3\n      # a comment below\n"))
+
+    def test_structure_in_a_value_is_still_refused(self):
+        # A value that starts a flow collection or carries a tag is YAML, not text.
+        self.assertEqual([(2, "tag")], unreadable_in("steps:\n  - run: [ ! -f x ]\n"))
+        self.assertEqual([(2, "tag")], unreadable_in("steps:\n  - uses: !!str a/b@v1\n"))
+        self.assertEqual([(1, "tag")], unreadable_in("steps: [{name: x, uses: !!str a/b@v1}]\n"))
+        self.assertEqual([(2, "explicit key")], unreadable_in("steps:\n  - { ? uses : a/b@v1 }\n"))
+        self.assertEqual(["a/b@v1"], uses_in("steps:\n  - run: {uses: a/b@v1}\n"))
+
+
 if __name__ == "__main__":
     unittest.main()
