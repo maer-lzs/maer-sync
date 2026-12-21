@@ -11,7 +11,11 @@ workflow and refuses each `uses:` that has no entry below, with its reason
 at the entry, in the block form and in the one-line flow forms of YAML,
 compact ones included. What it cannot read (an explicit key, a tag, an
 escape in a quoted key, a value as block scalar or over several flow lines)
-it refuses with file, line and form instead of guessing.
+it refuses with file, line and form instead of guessing. Every search
+runs over the structure of a line only: comments, quoted text that is not
+a key, and plain text values (also over several lines) are removed first,
+so shell text in a run command is never read as YAML. The value of a
+uses key itself is never removed.
 
 Measured against PyYAML (YAML 1.1) outside the repository; the Go parser of
 the runner (YAML 1.2) was not measured.
@@ -68,10 +72,67 @@ def _yaml_lines(text):
             block = indent
 
 
+QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'""")
+# A quoted scalar is kept when it is a key or the value of a uses key.
+AFTER_USES = re.compile(r"""(?:^|[\s{\[,])["']?uses["']?\s*:\s*$""")
+# Indentation and list dashes, then an optional key, then the value.
+ENTRY = re.compile(r"""^(\s*(?:-\s+)*)((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s'"\[\]{},#!&*][^:#\[\]{},]*?)\s*:(?=\s|$)\s*)?(.*)$""")
+
+
+def _starts_plain(value):
+    """Whether YAML reads this value as plain text: it does not start with
+    an indicator, and -, ? or : start it only when no space follows."""
+    if not value or value[0] in "[]{},#&*!|>'\"%@`":
+        return False
+    return not (value[0] in "-?:" and (len(value) == 1 or value[1] == " "))
+
+
+def _structure(line):
+    """The line without its comment, with quoted text replaced by '' unless
+    it is a key or the value of uses."""
+    out, pos = [], 0
+    for m in QUOTED.finditer(line):
+        before = line[pos:m.start()]
+        c = re.search(r"(?:^|\s)#", before)
+        if c:
+            out.append(before[:c.start()])
+            return "".join(out).rstrip()
+        out.append(before)
+        keep = re.match(r"\s*:", line[m.end():]) or AFTER_USES.search("".join(out))
+        out.append(m.group(0) if keep else "''")
+        pos = m.end()
+    rest = line[pos:]
+    c = re.search(r"(?:^|\s)#", rest)
+    out.append(rest[:c.start()] if c else rest)
+    return "".join(out).rstrip()
+
+
+def _structures(text):
+    """Each line that carries YAML, as (lines, index, structure): plain text
+    values of a key or list item in block context are emptied, and so are
+    the further lines of such a value. The value of uses is never emptied."""
+    depth, plain_from = 0, None
+    for lines, i, line in _yaml_lines(text):
+        s = _structure(line)
+        indent = len(line) - len(line.lstrip(" "))
+        if plain_from is not None and depth == 0 and indent > plain_from:
+            yield lines, i, ""
+            continue
+        plain_from = None
+        if depth == 0:
+            m = ENTRY.match(s)
+            key = (m.group(2) or "").strip().rstrip(":").strip().strip("'\"")
+            if m and key != "uses" and _starts_plain(m.group(3)):
+                s = m.group(1) + (m.group(2) or "")
+                plain_from = len(m.group(1))
+        depth = max(0, depth + s.count("{") + s.count("[") - s.count("}") - s.count("]"))
+        yield lines, i, s
+
+
 def uses_in(text):
     found = []
-    for lines, i, line in _yaml_lines(text):
-        for m in KEY.finditer(line):
+    for lines, i, s in _structures(text):
+        for m in KEY.finditer(s):
             found.append(m.group(2) or _value_below(lines, i))
     return found
 
@@ -82,14 +143,12 @@ def uses_in(text):
 # comments are removed first, so a shell glob or an ampersand in a quoted
 # or block run command is not one.
 REFERENCE = re.compile(r"""(?:^|(?<=[\s\[{,:-]))(?:[&*][A-Za-z0-9_.-]+|<<\s*:)""")
-QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'""")
 
 
 def references_in(text):
     found = []
-    for _, _, line in _yaml_lines(text):
-        plain = QUOTED.sub("''", line).split(" #", 1)[0]
-        found += [m.group(0).replace(" ", "") for m in REFERENCE.finditer(plain)]
+    for _, _, s in _structures(text):
+        found += [m.group(0).replace(" ", "") for m in REFERENCE.finditer(QUOTED.sub("''", s))]
     return found
 
 
@@ -113,16 +172,16 @@ UNQUOTED_KEY = re.compile(r"""(?:^\s*(?:-\s+)*|[{\[,]\s*)(["']?)uses\1\s*:\s*(.?
 def unreadable_in(text):
     """The places this fence cannot read, as (line, form)."""
     found, depth = [], 0
-    for _, i, line in _yaml_lines(text):
-        for m in QUOTED_KEY.finditer(line):
+    for _, i, s in _structures(text):
+        for m in QUOTED_KEY.finditer(s):
             if (m.group(1) is not None and "\\" in m.group(1)) or (m.group(2) is not None and "''" in m.group(2)):
                 found.append((i + 1, "escape in a quoted key"))
-        plain = QUOTED.sub("''", line).split(" #", 1)[0]
+        plain = QUOTED.sub("''", s)
         if EXPLICIT.search(plain):
             found.append((i + 1, "explicit key"))
         if TAG.search(plain):
             found.append((i + 1, "tag"))
-        for m in UNQUOTED_KEY.finditer(line.split(" #", 1)[0]):
+        for m in UNQUOTED_KEY.finditer(s):
             if m.group(2) in ("|", ">"):
                 found.append((i + 1, "block scalar as the value of uses"))
             elif not m.group(2) and (depth > 0 or plain[:m.start(2)].count("{") + plain[:m.start(2)].count("[")
