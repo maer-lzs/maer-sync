@@ -109,3 +109,18 @@ fn a_long_name_is_not_kept_by_the_limit_on_attempts() {
     let held = format!("{v:?}");
     assert!(held.len() < 2_000, "{} characters are kept for one name", held.len());
 }
+
+#[test]
+fn a_value_that_looks_like_a_masked_one_is_told_apart_from_it() {
+    let mut h = Host::new();
+    let mut said = |owner: &str| {
+        let mut s = h.session();
+        h.lines();
+        h.ask(&mut s, "POST", "/v1/token", None, sign_in(owner, "wrong").to_string().as_bytes());
+        let (_, other) = h.lines();
+        other[0].split_once(" owner=").expect(&other[0]).1.to_string()
+    };
+    let masked = said("a b");
+    assert_ne!(said(&masked), masked, "a name that spells out the mask");
+    assert_ne!(said("a\\b"), said("a\\\\b"));
+}

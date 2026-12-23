@@ -17,6 +17,12 @@ fn lese() -> Value {
     serde_json::from_str(&txt).expect("JSON")
 }
 
+/// One recorded sentence rounds a share up to the floor it is below, and so
+/// contradicts itself. The service says it differently.
+const ROUNDED_UP: (&str, &str) = (
+    "state shrank to 50%, below the 50% floor (1000 to 499 bytes)",
+    "state shrank to just under 50%, below the 50% floor (1000 to 499 bytes)");
+
 fn zahl(v: &Value) -> Option<i64> { if v.is_null() { None } else { v.as_i64() } }
 fn text(v: &Value) -> Option<&str> { if v.is_null() { None } else { v.as_str() } }
 
@@ -65,6 +71,7 @@ fn fassungen_rotieren_wie_die_python_seite() {
 #[test]
 fn das_groessen_tor_urteilt_wie_die_python_seite() {
     let v = lese();
+    let mut moved = 0;
     for fall in v["admit"].as_array().unwrap() {
         let u = admission::admit(zahl(&fall["stored_bytes"]),
                                  fall["incoming_bytes"].as_i64().unwrap(),
@@ -72,9 +79,11 @@ fn das_groessen_tor_urteilt_wie_die_python_seite() {
                                  admission::DEFAULT_SHRINK_FLOOR).expect("gueltig");
         assert_eq!(u.accepted, fall["verdict"]["accepted"].as_bool().unwrap(),
                    "Urteil bei {fall}");
-        assert_eq!(u.reason, fall["verdict"]["reason"].as_str().unwrap(),
-                   "SATZ bei {fall}");
+        let recorded = fall["verdict"]["reason"].as_str().unwrap();
+        let expected = if recorded == ROUNDED_UP.0 { moved += 1; ROUNDED_UP.1 } else { recorded };
+        assert_eq!(u.reason, expected, "{fall}");
     }
+    assert_eq!(moved, 1, "the one sentence that differs from the recording was not met exactly once");
     for fall in v["admit_fehler"].as_array().unwrap() {
         assert!(admission::admit(zahl(&fall["stored_bytes"]),
                                  fall["incoming_bytes"].as_i64().unwrap(),
@@ -275,3 +284,15 @@ fn ein_leerer_stand_ueber_einem_leeren_verliert_nichts() {
     assert_eq!(u.reason, "stored state was empty, 0 bytes accepted");
 }
 
+#[test]
+fn a_share_just_under_the_floor_does_not_read_as_the_floor() {
+    for (stored, incoming, floor, shown) in [
+        (1000, 499, 0.5, "just under 50%"), (1_000_000, 499_999, 0.5, "just under 50%"),
+        (1000, 949, 0.95, "just under 95%"), (1000, 494, 0.5, "49%"),
+    ] {
+        let v = admission::admit(Some(stored), incoming, false, floor).unwrap();
+        assert!(!v.accepted);
+        assert!(v.reason.starts_with(&format!("state shrank to {shown}, below the ")), "{}", v.reason);
+    }
+    assert!(admission::admit(Some(1000), 500, false, 0.5).unwrap().accepted, "the floor itself is enough");
+}

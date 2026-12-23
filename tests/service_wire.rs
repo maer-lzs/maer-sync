@@ -203,3 +203,44 @@ fn an_access_line_has_one_form_whoever_writes_it() {
         assert_eq!(names, ["from", "session", "inner", "method", "path", "scope", "status"], "{line}");
     }
 }
+
+#[test]
+fn an_access_line_carries_the_time_of_its_own_request() {
+    const SLOW: usize = 30;
+    const TOOK: Duration = Duration::from_millis(2500);
+    let r = start("127.0.0.1", "127.0.0.1");
+    // Requests that take long because their body does, and many that do not.
+    let mut slow: Vec<_> = (0..SLOW).map(|_| {
+        let mut s = connect(r.at);
+        s.write_all(head("PUT", "/v1/doc/slow", 2, "").as_bytes()).unwrap();
+        s
+    }).collect();
+    let begin = Instant::now();
+    let end = begin + TOOK + Duration::from_secs(1);
+    let fast: Vec<_> = (0..30).map(|_| {
+        let at = r.at;
+        std::thread::spawn(move || {
+            let mut s = connect(at);
+            let mut longest = Duration::ZERO;
+            while Instant::now() < end {
+                let asked = Instant::now();
+                assert_eq!(ask(&mut s, "GET", "/v1/fast", "", b"").unwrap().status, 401);
+                longest = longest.max(asked.elapsed());
+            }
+            longest
+        })
+    }).collect();
+    std::thread::sleep(TOOK);
+    for s in &mut slow {
+        s.write_all(b"{}").unwrap();
+        reply(s).unwrap();
+    }
+    let longest = fast.into_iter().map(|t| t.join().unwrap()).max().unwrap();
+    assert_eq!(ask(&mut connect(r.at), "GET", "/v1/last", "", b"").unwrap().status, 401);
+    let said = r.until_said(" path=/v1/last ");
+    let took = |l: &str| l.rsplit_once(" ms=").unwrap().1.parse::<u128>().unwrap();
+    assert_eq!(said.lines().filter(|l| l.contains(" path=/v1/doc/slow ")).filter(|l| took(l) + 500 >= TOOK.as_millis()).count(), SLOW);
+    for l in said.lines().filter(|l| l.contains(" path=/v1/fast ")) {
+        assert!(took(l) <= longest.as_millis(), "none was under way for longer than {longest:?}: {l}");
+    }
+}

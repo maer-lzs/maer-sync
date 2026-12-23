@@ -113,6 +113,42 @@ fn ein_zweiter_start_ersetzt_den_schluessel_nicht() {
     assert_eq!(abdruck, abdruck_wieder, "und derselbe Abdruck");
 }
 
+#[test]
+fn a_new_key_takes_the_place_of_the_old_file_and_never_writes_into_it() {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let w = Wegwerf::neu("in-place");
+    std::fs::write(w.schluessel(), "what was here\n").unwrap();
+    std::fs::set_permissions(w.schluessel(), std::fs::Permissions::from_mode(0o644)).unwrap();
+    let mut before = std::fs::File::open(w.schluessel()).unwrap();
+    let key = ein_schluessel();
+    write_key(&w.schluessel(), &key).unwrap();
+    // Whoever holds the old file open reads the old one: an end in the middle
+    // of writing would have left it whole as well.
+    let mut old = String::new();
+    before.read_to_string(&mut old).unwrap();
+    assert_eq!(old, "what was here\n");
+    assert_eq!(read_key(&w.schluessel()).unwrap(), Some(key));
+    assert_eq!(std::fs::metadata(w.schluessel()).unwrap().permissions().mode() & 0o777, KEY_MODE);
+    assert_eq!(std::fs::read_dir(&w.ordner).unwrap().count(), 1, "no working file is left");
+}
+
+#[test]
+fn a_key_that_cannot_be_written_leaves_the_old_one_where_it_is() {
+    let w = Wegwerf::neu("full");
+    let mut laden = w.laden();
+    open_identity(&mut laden, &w.schluessel()).unwrap();
+    // The name is as long as a name may be, so the old file has no room for a
+    // date and nothing can lie beside it.
+    let long = w.ordner.join("k".repeat(255));
+    std::fs::rename(w.schluessel(), &long).unwrap();
+    let before = std::fs::read(&long).unwrap();
+    let remembered = laden.remembered_key().unwrap();
+    assert!(make_new(&mut laden, &long).is_err());
+    assert_eq!(std::fs::read(&long).unwrap(), before);
+    assert_eq!(laden.remembered_key().unwrap(), remembered);
+}
+
 // ------------------------------------------- was auf der Platte nicht stimmt
 
 #[test]

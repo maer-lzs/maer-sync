@@ -353,13 +353,42 @@ fn die_ausnahmen_der_fassung_6_haben_je_einen_gegenstand() {
         let treffer: Vec<&Value> = v[liste].as_array().unwrap().iter()
             .filter(|f| f["name"].as_str() == Some(b.name)).collect();
         assert_eq!(treffer.len(), 1, "{}: steht {} mal in {liste}", b.name, treffer.len());
-        let alt = if b.tunnel { &treffer[0]["aussen"] } else { &treffer[0]["erwartet"] };
-        let alt_status = alt["status"].as_u64();
-        let alt_satz = alt.get("grund").and_then(|x| x.as_str());
-        assert!(alt_status != Some(b.status as u64) || alt_satz != Some(b.satz) || b.innen_status.is_some(),
-                "{}: die Aufzeichnung traegt schon die neue Antwort, die Ausnahme hat keinen Gegenstand", b.name);
+        assert!(moves(b, treffer[0]), "{}: the recording says the new answer already", b.name);
     }
     assert_eq!(FASSUNG_6.len(), 12, "ausgezaehlt waren zwoelf; eine neue Ausnahme braucht eine neue Zaehlung");
+}
+
+/// Whether the answer of an exception differs from the recorded one: in the
+/// status outside, the status inside, or the sentence.
+fn moves(b: &Bewegt, case: &Value) -> bool {
+    let outer = if b.tunnel { &case["aussen"] } else { &case["erwartet"] };
+    let inner = case.get("innen");
+    let recorded = (outer["status"].as_u64(), inner.and_then(|i| i["status"].as_u64()),
+                    inner.unwrap_or(outer)["grund"].as_str());
+    recorded != (Some(b.status.into()), b.innen_status.map(u64::from), Some(b.satz))
+}
+
+#[test]
+fn an_exception_that_says_what_is_recorded_is_found() {
+    let v = vektoren();
+    let mut probed = 0;
+    for tunnel in [false, true] {
+        for case in v[if tunnel { "tunnel" } else { "faelle" }].as_array().unwrap() {
+            let outer = &case[if tunnel { "aussen" } else { "erwartet" }];
+            let Some(sentence) = case.get("innen").unwrap_or(outer)["grund"].as_str() else { continue };
+            let same = || Bewegt {
+                name: "", tunnel, status: outer["status"].as_u64().unwrap() as u16,
+                innen_status: case.get("innen").and_then(|i| i["status"].as_u64()).map(|s| s as u16),
+                satz: Box::leak(sentence.to_string().into_boxed_str()), grund: "",
+            };
+            assert!(!moves(&same(), case), "{}", case["name"]);
+            assert!(moves(&Bewegt { status: 299, ..same() }, case));
+            assert!(moves(&Bewegt { innen_status: Some(299), ..same() }, case));
+            assert!(moves(&Bewegt { satz: "another", ..same() }, case));
+            probed += 1;
+        }
+    }
+    assert!(probed >= 10, "only {probed} cases carry a sentence");
 }
 
 /// Eine Weigerung der ÄUSSEREN Schicht reist unversiegelt. Ein eigener Zeuge,

@@ -352,3 +352,44 @@ fn a_store_that_never_holds_still_keeps_the_good_backup_and_says_so() {
     assert_eq!(v.outcome, maer_sync::restore::DIFFERS, "{}", v.reason);
     assert!(std::fs::read(p.copy()).unwrap() == first);
 }
+
+#[test]
+fn a_damaged_store_is_said_in_words_and_not_in_names_of_the_program() {
+    let p = Place::new();
+    std::fs::write(p.store(), "this is no store at all\n".repeat(200)).unwrap();
+    std::fs::write(p.0.join("identity.key"), "x").unwrap();
+    for words in [vec!["account", "anna"], vec!["account-remove", "anna"], vec!["reset", "anna"], vec!["devices", "anna"],
+                  vec!["key"], vec!["key", "--adopt"], vec!["key", "--new"], vec!["backup", "copy.sqlite"], vec!["serve"]] {
+        let mut c = p.command(&p.store(), &p.0.join("tmp"), &words);
+        let mut child = c.env("MAER_SYNC_BIND", "127.0.0.1:0").stdin(Stdio::piped())
+            .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let _ = child.stdin.take().unwrap().write_all(b"a long enough secret\n");
+        let o = child.wait_with_output().unwrap();
+        assert!(!o.status.success(), "{words:?}: {}", said(&o));
+        if words != ["key"] { assert!(said(&o).contains("file is not a database"), "{words:?}: {}", said(&o)); }
+        assert!(!said(&o).contains("Sql") && !said(&o).contains(" { "), "{words:?}: {}", said(&o));
+    }
+}
+
+#[test]
+fn a_store_that_breaks_under_a_command_is_said_in_words_too() {
+    // A row in the place of a table column nobody can read, met behind the opening.
+    for (words, broken) in [
+        (vec!["key", "--adopt"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
+        (vec!["key", "--new"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
+        (vec!["serve"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
+        (vec!["account", "bodo"], "CREATE TRIGGER t BEFORE INSERT ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
+        (vec!["account-remove", "anna"], "CREATE TRIGGER t BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
+    ] {
+        let p = Place::new();
+        p.account("anna");
+        assert!(p.run(&["key", "--new"]).status.success());
+        Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap().db.execute_batch(broken).unwrap();
+        let mut child = p.command(&p.store(), &p.0.join("tmp"), &words).env("MAER_SYNC_BIND", "127.0.0.1:0")
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let _ = child.stdin.take().unwrap().write_all(b"a long enough secret\n");
+        let o = child.wait_with_output().unwrap();
+        assert!(!o.status.success(), "{words:?}: {}", said(&o));
+        assert!(!said(&o).contains("Sql") && !said(&o).contains(" { "), "{words:?}: {}", said(&o));
+    }
+}
