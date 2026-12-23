@@ -682,3 +682,16 @@ fn an_older_store_that_cannot_be_raised_stays_as_it_was() {
     assert!(Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).is_err());
     assert_eq!(form(), before);
 }
+
+/// A name is a name: SQLite would read one that begins with `file:` as an
+/// address and write the copy somewhere else.
+#[test]
+fn a_backup_goes_to_the_file_it_was_told_whatever_the_name_begins_with() {
+    let p = Place::with_two();
+    for name in ["file:copy.sqlite", ":memory:"] {
+        let o = p.run(&["backup", name]);
+        assert_eq!(o.status.code(), Some(0), "{name}: {}", said(&o));
+        assert_eq!(accounts_in(&p.0.join(name)), ["anna", "bodo"], "{name}");
+        assert!(p.holding("im-entstehen").is_empty(), "{name}");
+    }
+}

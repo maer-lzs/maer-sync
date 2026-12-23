@@ -1,6 +1,6 @@
 {
   "was": "Die Betreiber-Befehle: welcher Ausgang und welcher Satz.",
-  "wie": "Die echte Python-CLI gefahren (python3 -m service ...), je Fall ein eigener Speicher; gemessen, nicht nachgebaut.",
+  "wie": "Die echte Python-CLI gefahren (python3 -m service ...), je Fall ein eigener Speicher; gemessen, nicht nachgebaut. Faelle mit `gemessen_an` sind am Rust-Programm gefahren: dort antwortet es mit Absicht anders, oder es gab sie frueher nicht.",
   "hinweis_maskierung": "<abdruck>, <pfad>, <zeit> und <geheimnis> stehen fuer Werte, die je Lauf wechseln oder nicht in eine Datei gehoeren. Ausgang und Satz sind roh.",
   "faelle": [
     {
@@ -124,9 +124,10 @@
       ],
       "erwartet": {
         "ausgang": 0,
-        "ausgabe": "no account named 'niemand' (backup at <pfad>/a.sqlite.before-remove-niemand-<zeitmarke>.sqlite kept)"
+        "ausgabe": "no account named 'niemand', nothing removed"
       },
-      "lauf": 3
+      "lauf": 3,
+      "gemessen_an": "maer-sync, Rust"
     },
     {
       "name": "backup ohne Speicher",
@@ -135,11 +136,12 @@
         "<pfad>/kopie.sqlite"
       ],
       "erwartet": {
-        "ausgang": 1,
-        "ausgabe": "not_measured: not measured, the backup held no documents"
+        "ausgang": 2,
+        "fehlerausgabe": "the store cannot be opened: there is no store at <pfad>/a.sqlite"
       },
       "lauf": 4,
-      "vorbedingung": "kein Speicher"
+      "vorbedingung": "kein Speicher",
+      "gemessen_an": "maer-sync, Rust"
     },
     {
       "name": "ein Konto anlegen, damit es etwas zu sichern gibt",
@@ -205,6 +207,38 @@
         "satz_bis": "the copy did not get written:"
       },
       "lauf": 6
+    },
+    {
+      "name": "account ohne Ort fuer den Speicher",
+      "befehl": [
+        "account",
+        "probe"
+      ],
+      "umgebung": {
+        "MAER_SYNC_DB": ""
+      },
+      "auf_der_eingabe": "<geheimnis>",
+      "erwartet": {
+        "ausgang": 6,
+        "fehlerausgabe": "MAER_SYNC_DB: '' names no file, and what is written would be gone with the command"
+      },
+      "lauf": 7,
+      "gemessen_an": "maer-sync, Rust"
+    },
+    {
+      "name": "health ohne Adresse",
+      "befehl": [
+        "health"
+      ],
+      "umgebung": {
+        "MAER_SYNC_BIND": ""
+      },
+      "erwartet": {
+        "ausgang": 6,
+        "fehlerausgabe": "MAER_SYNC_BIND: '' is no address, host and port together"
+      },
+      "lauf": 8,
+      "gemessen_an": "maer-sync, Rust"
     }
   ]
 }

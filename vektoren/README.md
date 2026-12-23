@@ -53,7 +53,7 @@ Implementierung.
 | `abdruecke.json` | aus `core/identity.py`, **und gegengerechnet** mit einer unabhaengigen Crockford-Umsetzung im Erzeuger | mittel: das Verfahren ist SHA-256 plus eine veroeffentlichte Alphabet-Tabelle, also von Dritten nachrechenbar |
 | `rahmen.json` | aus `core/frames.py` | am schwaechsten: das Format ist unser eigenes, die Zahlen halten den heutigen Stand fest |
 | `protokoll.json` | **an der laufenden Anwendung gemessen**, der Protokoll-Handler mitgeschrieben | mittel: die Saetze sind unsere eigenen, aber nichts darin ist behauptet |
-| `befehle.json` | **an der echten Python-CLI gemessen**, jeder Befehl gefahren | mittel: Ausgang und Satz sind unsere eigenen, aber nichts darin ist behauptet |
+| `befehle.json` | **an der echten Python-CLI gemessen**, neuere Faelle am Rust-Programm (`gemessen_an`), jeder Befehl gefahren | mittel: Ausgang und Satz sind unsere eigenen, aber nichts darin ist behauptet |
 | `abweisung.json` | **an der Python-Fassung unter uvicorn gemessen**, Aufstieg versucht und die Antwort gelesen | mittel: es misst, was ein fremder Server aus unserem Schliesscode macht, und genau das ist die Frage |
 | `horcher.json` | **am laufenden Socket gemessen**, jeder Fall als echter ASGI-Socket gefahren | mittel: die Schliesscodes sind unsere eigene Tafel, aber nichts darin ist behauptet |
 | `wege.json` | **an der laufenden `service/app.py` gemessen**, Fall fuer Fall gerufen | mittel: nichts darin ist behauptet, aber es misst unsere eigene Anwendung, also beweist es Gleichheit der zwei Fassungen und nicht Richtigkeit |
@@ -185,10 +185,12 @@ Vom Dienst sieht ein Betreiber zuerst diese Befehle, und was er sieht, ist ein
 aus einer geglueckten Sicherung eine gescheiterte, und sein Zeitplan alarmiert
 auf die falsche.
 
-**One case is answered differently on purpose:** `backup ohne Speicher` was
-measured with exit 1, because the Python build laid down an empty store and
-copied that. The service refuses a path without a store with exit 2 and makes
-nothing (`tests/operator_backup.rs`). The table keeps what was measured.
+**Cases with `gemessen_an` were measured on the Rust program**, because it
+answers differently on purpose or because they are newer: `backup ohne Speicher`
+makes nothing and ends with 2 (the Python build laid down an empty store and
+copied that), a removal asks for the account before it makes a backup, and a
+setting that cannot hold ends the command with 6. `umgebung` names what such a
+case sets besides. `tests/settings_wire.rs` runs every case.
 
 Die Faelle teilen sich Speicher: `account` zweimal ist nur dann ein Fall, wenn
 das erste `account` davor lief. Die Tafel nennt deshalb je Fall ihren `lauf`,

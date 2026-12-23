@@ -246,7 +246,7 @@ fn every_command_ends_as_it_is_recorded() {
     let table: Value = serde_json::from_str(include_str!("../vektoren/befehle.json")).unwrap();
     let mut folders = std::collections::BTreeMap::new();
     let cases = table["faelle"].as_array().unwrap();
-    assert!(cases.len() >= 16, "the table has shrunk: {}", cases.len());
+    assert!(cases.len() >= 18, "the table has shrunk: {}", cases.len());
     for case in cases {
         let number = case["lauf"].as_u64().unwrap();
         let new = !folders.contains_key(&number);
@@ -261,24 +261,14 @@ VALUES ('anna', 'stands', '', 1, ?1, 1, 0)", [&b"{\"a\": 1}"[..]]).unwrap();
         }
         let words: Vec<String> = case["befehl"].as_array().unwrap().iter().map(|w| at(w.as_str().unwrap())).collect();
         let mut child = program(&folder, &words.iter().map(String::as_str).collect::<Vec<_>>()).env("MAER_SYNC_DB", &store)
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+            .envs(case["umgebung"].as_object().into_iter().flatten().map(|(k, v)| (k, v.as_str().unwrap()))).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let input = case["auf_der_eingabe"].as_str().unwrap_or("").replace("<geheimnis>", SECRET);
         // A command that asks for nothing may have ended already.
         let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
         let out = child.wait_with_output().unwrap();
         let said = [&out.stdout, &out.stderr].map(|b| String::from_utf8_lossy(b).trim_end().to_string());
         let (name, wanted) = (case["name"].as_str().unwrap(), &case["erwartet"]);
-        // Since the table was recorded: a question lays down no store.
-        if name == "backup ohne Speicher" {
-            assert_eq!(out.status.code(), Some(2), "{name}: {said:?}");
-            continue;
-        }
         assert_eq!(out.status.code().map(i64::from), wanted["ausgang"].as_i64(), "{name}: {said:?}");
-        // And a removal asks for the account before it makes a backup.
-        if name == "account-remove auf eines, das es nicht gibt" {
-            assert_eq!((out.status.code(), said[0].as_str()), (Some(0), "no account named 'niemand', nothing removed"), "{name}");
-            continue;
-        }
         // Its own words where the table has those of another reader of arguments.
         if wanted.get("satz_von").is_some() {
             assert!(said[1].starts_with(&format!("usage: maer-sync {}", words[0])), "{name}: {said:?}");
@@ -313,6 +303,27 @@ fn no_text(text: &str) -> std::ffi::OsString {
 /// store in another folder instead of the one that was meant.
 #[test]
 fn a_setting_that_is_no_text_ends_every_command_that_reads_it() {
+    each_command_ends_at(&["DB", "BIND", "KEY", "KATALOG", "TRUSTED_PROXIES"], &no_text("/a/b\n"), "'/a/b\\u{a}");
+}
+
+/// SQLite takes these for a store that is gone when the command ends: an
+/// account would be laid down, and nothing would be kept.
+#[test]
+fn a_store_that_is_no_file_ends_every_command_that_reads_it() {
+    for value in ["", ":memory:", "file:s.sqlite", "file::memory:?cache=shared"] {
+        each_command_ends_at(&["DB"], value.as_ref(), &format!("'{value}' "));
+    }
+}
+
+#[test]
+fn an_empty_address_ends_every_command_that_reads_it() {
+    each_command_ends_at(&["BIND"], "".as_ref(), "'' ");
+}
+
+/// Runs every command with this value in each of these settings it reads. It
+/// ends with 6 and one line that begins with the name and `said`, before it
+/// makes anything.
+fn each_command_ends_at(settings: &[&str], value: &std::ffi::OsStr, begins: &str) {
     const SERVE: &[&str] = &["DB", "BIND", "KEY", "KATALOG", "TRUSTED_PROXIES"];
     let commands: [(&[&str], &[&str]); 11] = [
         (&["serve"], SERVE), (&[], SERVE), (&["health"], &["BIND"]),
@@ -322,11 +333,11 @@ fn a_setting_that_is_no_text_ends_every_command_that_reads_it() {
     ];
     let mut wrong = vec![];
     for (words, reads) in commands {
-        for name in reads {
+        for name in reads.iter().filter(|n| settings.contains(n)) {
             let name = format!("MAER_SYNC_{name}");
             let folder = Folder::new();
             let mut c = program(&folder.0, words);
-            c.env("MAER_SYNC_BIND", "127.0.0.1:0").env(&name, no_text("/a/b\n"));
+            c.env("MAER_SYNC_BIND", "127.0.0.1:0").env(&name, value);
             let (said, code) = if reads.len() == SERVE.len() { started(c) } else {
                 let mut child = c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
                 // One that ends at its setting does not wait for the secret.
@@ -335,7 +346,7 @@ fn a_setting_that_is_no_text_ends_every_command_that_reads_it() {
                 (String::from_utf8_lossy(&out.stderr).into_owned(), out.status.code())
             };
             let left = std::fs::read_dir(&folder.0).unwrap().count();
-            let sentence = said.lines().count() == 1 && said.starts_with(&format!("{name}: '/a/b\\u{{a}}"));
+            let sentence = said.lines().count() == 1 && said.starts_with(&format!("{name}: {begins}"));
             if (code, left, sentence) != (Some(6), 0, true) { wrong.push(format!("{words:?} {name}: {code:?}, {left} files, {said:?}")); }
         }
     }
