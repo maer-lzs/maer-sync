@@ -52,7 +52,7 @@ log # in Cargo.lock on 2026-11-16
 maer-sync # in Cargo.lock on 2026-11-16
 memchr # in Cargo.lock on 2026-11-16
 mio # in Cargo.lock on 2026-11-16
-once_cell # in Cargo.lock on 2026-11-16
+once_cell # in abruf/Cargo.lock on 2026-11-27
 pbkdf2 # in Cargo.lock on 2026-11-16
 pin-project-lite # in Cargo.lock on 2026-11-16
 pkg-config # in Cargo.lock on 2026-11-16

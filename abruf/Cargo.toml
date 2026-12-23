@@ -20,14 +20,14 @@ maer-sync = { path = ".." }
 serde_json = "=1.0.157"
 # HTTPS client of the fetch program only:
 # rustls with the compiled-in Mozilla roots (webpki-roots), gzip included.
-# Measured 25.11.2026: 18 new crates, builds with Rust 1.85, +1.76 MB.
+# Measured 25.11.2026: 18 new crates, builds with the pinned toolchain, +1.76 MB.
 ureq = "=3.5.2"
 # The catalog dump of Project Gutenberg (pg_catalog.csv): quotes and line
 # breaks inside fields. Measured 27.11.2026: csv, csv-core, ryu new, builds
-# with Rust 1.85; Unlicense or MIT, ryu Apache-2.0 or BSL-1.0.
+# with the pinned toolchain; Unlicense or MIT, ryu Apache-2.0 or BSL-1.0.
 csv = "=1.4.0"
 # The record of a Gutenberg work (pg<n>.rdf). Measured 27.11.2026: one new
-# crate, MIT OR Apache-2.0, builds with Rust 1.85.
+# crate, MIT OR Apache-2.0, builds with the pinned toolchain.
 roxmltree = "=0.21.2"
 
 [dev-dependencies]
