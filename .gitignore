@@ -11,27 +11,40 @@
 # than being inherited. It was missing for the length of one branch, and the
 # 25 compiled files that branch carried are what made it visible.
 *.sqlite
-*.sqlite-wal
-*.sqlite-shm
-*.sqlite-journal
+*.sqlite[-._~]*
+*.sqlite3
+*.sqlite3[-._~]*
+*.db
+*.db[-._~]*
+*.db3
+*.db3[-._~]*
 
 # The private key of the service lies beside its store or where the setup
 # guide copies it, and an environment file may hold a value nobody else reads.
+# What a copy of each is called is left out as well; the names no commit may
+# carry stand in werkzeug/haken/muster.txt.
 *.key
+*.key[-._~]*
 identity.key*
 *.pem
+*.pem[-._~]*
 *.p12
+*.p12[-._~]*
 *.pfx
-id_rsa
-id_dsa
-id_ecdsa
-id_ecdsa_sk
-id_ed25519
-id_ed25519_sk
-.env
-.env.local
-.env.*.local
+*.pfx[-._~]*
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+!id_*.pub
+.env*
 *.env
+*.env[-._~]*
+.netrc*
+_netrc*
+# An example holds no value, and a page may speak about any of them.
+!.env.example
+!*.md
 
 # What the desktop of a host writes into a folder. The run before a commit or
 # a push takes every file the repository does not name here for a change.

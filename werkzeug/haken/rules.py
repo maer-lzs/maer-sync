@@ -139,7 +139,7 @@ HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
 # in test-haken.sh, not here.
 ORDER_CODE = re.compile(r"\b[KD][0-9]+[a-z]?(-[0-9]+)?\b|\(\s*[A-Z][0-9]{1,2}[a-z]?\s*\)")
 # Names of standards that have the form of a code.
-TECHNICAL = re.compile(r"\b(ML-(KEM|DSA)-[0-9]+|E-AC-3|H-?26[1-6]|P-(256|384|521)|X-509|G-7[0-9]{2}|(CP|BT|EN|EC|PC|HE)-[0-9]+|K8s|H[23]|V8)\b")
+TECHNICAL = re.compile(r"\b(ML-(KEM|DSA)-[0-9]+|E-AC-3|H-?26[1-6]|P-(256|384|521)|X-509|G-7[0-9]{2}|(CP|BT|EN|EC|PC|HE)-[0-9]+|S-1(-[0-9]+)+|K8s|H[23]|L(8|16|20|24)|V[0-9]{1,2})\b")
 DECISION = re.compile(r"\bentscheid|\bdecided\b|\bdecisions?\b", re.I)
 DASH = re.compile(r"[—–]")
 GERMAN_WORDS = {
@@ -215,7 +215,8 @@ def is_german(text):
     hits = 0
     for word in WORD.findall(QUOTED.sub(" ", text)):
         lower = word.lower()
-        if lower == "mär":
+        # A word in capitals inside a line that is not is an abbreviation.
+        if lower == "mär" or len(word) > 1 and word.isupper() and not text.isupper():
             continue
         if lower in GERMAN_WORDS or UMLAUT.search(word):
             hits += 1
@@ -632,9 +633,11 @@ def check_staged(rev=None, headers=None):
 def check_checkout(tree):
     """What this checkout holds in place of the tree, compared byte for byte:
     git can be told to look away from a file, and to leave one out that only
-    this clone does not track. What .gitignore names is no difference."""
+    this clone does not track. What the .gitignore of the tree names is no
+    difference; a list that lies in the checkout alone counts for nothing."""
     rc, listed = git("ls-tree", "-r", "-z", tree)
-    others_rc, others = git("ls-files", "-z", "--cached", "--others", "--exclude-per-directory=.gitignore")
+    names = [line for line in (git("cat-file", "blob", f"{tree}:.gitignore")[1]).split("\n") if line.strip() and not line.startswith("#")]
+    others_rc, others = git("ls-files", "-z", "--cached", "--others", *(f"--exclude={name}" for name in names))
     if rc != 0 or others_rc != 0 or not listed:
         raise SystemExit("rules.py: the checkout cannot be compared with the tree")
     found, held = [], set()

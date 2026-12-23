@@ -112,6 +112,30 @@ def _step_faults(step, carried):
     return found
 
 
+#: What lets a run count without a step, or leaves one out.
+SKIPS = ("if", "continue-on-error")
+
+
+def trigger_faults(text):
+    """Why this workflow would not run the gate, whole, for every pull request."""
+    document, faults = _read(text)
+    if faults:
+        return faults
+    on = document.get("on")
+    events = on if isinstance(on, dict) else dict.fromkeys(on if isinstance(on, list) else [on], "")
+    if "pull_request" not in events:
+        return ["no run for a pull request"]
+    limits = events["pull_request"]
+    found = [f"a pull request runs it only with {', '.join(limits) if isinstance(limits, dict) else limits}"] if limits else []
+    gates = 0
+    for name, job in document["jobs"].items():
+        steps = [step for step in job.get("steps") or [] if isinstance(step, dict)]
+        found += [f"{name}: {key}" for key in SKIPS if key in job]
+        found += [f"{name}, {step.get('name', 'a step without a name')}: {key}" for step in steps for key in SKIPS if key in step]
+        gates += sum(str(step.get("run", "")).endswith("bash werkzeug/ci.sh") for step in steps)
+    return found + ([] if gates else ["no step runs werkzeug/ci.sh"])
+
+
 def access_faults(text):
     """The steps that run code of the commit within reach of the access."""
     document, faults = _read(text)

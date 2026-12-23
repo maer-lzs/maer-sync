@@ -12,22 +12,30 @@
 #   never <pattern>           a path that matches is never committed
 # Patterns are extended regular expressions that Python and BusyBox grep read
 # alike: no \s, no \w, no classes in brackets; the brackets below hold a
-# space and a tab. An access pattern matches without regard to case; an
+# space and a tab. tests/test_patterns.py holds a case for every alternative. An access pattern matches without regard to case; an
 # except line matches exactly as written, small letters stay small.
-# A value in quotes behind a name that says what it is. A reference to a
-# variable is no value, and behind a mere key only an unbroken run counts: a
-# name of parts, like that of a setting, opens nothing.
-access (token|secret|password|passwd|api[_-]?key|(private|signing|session|access|auth|master)[_-]?key)[A-Za-z0-9_]*[ 	]*(:[ 	]*&?'?[A-Za-z0-9_]*[ 	]*)?[:=][ 	]*["']([^"' 	$]|[$][^{"' 	])[^"' 	]{15,}["']
-access key[A-Za-z0-9_]*[ 	]*(:[ 	]*&?'?[A-Za-z0-9_]*[ 	]*)?[:=][ 	]*["'][^"' 	$]*[A-Za-z0-9]{16,}[^"' 	]*["']
-# The same without quotes, with an unbroken run in it: a variable of a shell or
-# an environment file, a field of YAML that holds one word. Then the header
-# some services take, and the head of a private key.
-access (^|[^A-Za-z0-9])[A-Za-z0-9_]*(token|secret|password|passwd|api_?key)[A-Za-z0-9_]*=[A-Za-z0-9_.~-]*[A-Za-z0-9]{16,}
-access (^|[ 	-])[A-Za-z0-9_-]*(token|secret|password|passwd|api[_-]?key)[A-Za-z0-9_-]*:[ 	]+[A-Za-z0-9_.~-]*[A-Za-z0-9]{16,}[A-Za-z0-9+/_.~=-]*[ 	]*$
-access x-api-key:[ 	]*[^ 	"'<$]{8,}
-access -----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----
-access ["'][0-9A-Fa-f]{32,}["']
+# A pattern without regard to case is written in small letters.
+#
+# A value in quotes behind a name that says what it is, the name in quotes or
+# not. A reference to a variable alone is no value. Behind a mere key a value
+# of parts that are words is the name of a setting, so there an unbroken run
+# counts, a part that goes on behind a digit, or the padding of base64.
+access (token|secret|password|passwd|passphrase|api[_-]?key|(private|signing|session|access|auth|master)[_-]?key)[a-z0-9_-]*([\\]?["'])?[ 	]*(:[ 	]*&?('[a-z]+[ 	]+)?[a-z0-9_]*[ 	]*)?[:=][ 	]*[\\]?["']([^"' 	$][^"' 	]{15}|[$][^"' 	{][^"' 	]{14}|[$][{][a-z0-9_]*([^"' 	a-z0-9_}]|[}][^"' 	]))[^"' 	]*["']
+access key[a-z0-9_-]*([\\]?["'])?[ 	]*(:[ 	]*&?('[a-z]+[ 	]+)?[a-z0-9_]*[ 	]*)?[:=][ 	]*[\\]?["']([^"' 	]*[a-z0-9]{16,}[^"' 	]*|[0-9][a-z][^"' 	]{14,}|[^"' 	]{4,}[0-9][a-z][^"' 	]{10,}|[^"' 	]{8,}[0-9][a-z][^"' 	]{6,}|[^"' 	]{12,}[0-9][a-z][^"' 	]{2,}|[^"' 	]{14,}[0-9][a-z]|[^"' 	]{8,}[+=][^"' 	]*)["']
+# The same without quotes, with an unbroken run in it. Where the name of a type
+# or a function may stand, the run holds a digit.
+access (token|secret|api[_-]?key|(private|signing|session|access|auth|master)[_-]?key)[a-z0-9_]*=[a-z0-9_.~-]*[a-z0-9]{16,}
+access (password|passwd|passphrase)[a-z0-9_-]*[ 	]*[:=][ 	]*[a-z0-9_.~+/-]*[a-z0-9]{16,}
+access (token|secret|api[_-]?key|(private|signing|session|access|auth|master)[_-]?key)[a-z0-9_-]*[ 	]*[:=][ 	]*[a-z0-9_.~+/-]*([0-9][a-z0-9]{15,}|[a-z0-9]{4,}[0-9][a-z0-9]{11,}|[a-z0-9]{8,}[0-9][a-z0-9]{7,}|[a-z0-9]{12,}[0-9][a-z0-9]{3,}|[a-z0-9]{15,}[0-9])
+# On a command line, in an address, in a header, and the head of a private key.
+access --[a-z-]*(token|secret|password|passwd|passphrase|api-?key)[ 	=]+["']?[^"' 	<$({-][^"' 	]{7,}
+access [a-z]://[^][/ 	"'@:<>(){}$?#]*:[^][/ 	"'@<>(){}$?#]{8,}@
+access cookie["']?:.*[^ 	=;<>]=["']?[^"' 	;<$({/]{8,}
+access x-api-key["']?:[ 	]*["']?[^"' 	<${]{8,}
 access authorization:[ 	]*(token|bearer|basic)[ 	]+[^ 	]{8,}
+access authorization["'][^a-z0-9]{1,8}(token|bearer|basic)[ 	]+[a-z0-9_.~+/-]*([0-9][a-z0-9]{15,}|[a-z0-9]{4,}[0-9][a-z0-9]{11,}|[a-z0-9]{8,}[0-9][a-z0-9]{7,}|[a-z0-9]{12,}[0-9][a-z0-9]{3,}|[a-z0-9]{15,}[0-9])
+access -----BEGIN ([a-z0-9]+ )*PRIVATE KEY( BLOCK)?-----
+access ["'][0-9a-f]{32,}["']
 # The digest src/contract.rs holds the contract file to: only this line, only
 # in this file, in its whole form.
 except src/contract.rs pub const DIGEST: &str = "[0-9a-f]{64}";
@@ -36,13 +44,20 @@ except Cargo.lock,abruf/Cargo.lock checksum = "[0-9a-f]{64}"
 # The hybrid vectors are public test keys and messages, computed from labels
 # anybody can hash: only their named fields, only in this file, in their whole form.
 except vektoren/noise-nkhfs.json  *"(ciphertext|handshake_hash|init_ephemeral|init_kem_public|init_kem_seed|kem_ciphertext|kem_shared_secret|payload|resp_ephemeral|resp_kem_randomness|resp_static|resp_static_public)": "[0-9a-f]+",?
+# A password of the sign-in vectors, written as its bytes: only this field, only
+# in this file, and only in a length no key has.
+except vektoren/sign-in-v6.json  *"password_utf8_hex": "[0-9a-f]{16,31}",?
 # What a run of the service or of its tools leaves in a clone, and what holds
-# keys: a store and its side files, the key of the service with the copies the
-# guides name, key files, environment files, compiled bytecode.
-never (^|/)[^/]*[.](sqlite(-[a-z]+)?|key|pem|p12|pfx|pyc|env)$
+# keys: a store and its side files, the key of the service, key files,
+# environment files, the file a client reads its access from, compiled
+# bytecode, and what a copy of each is called.
+never [.](sqlite3?|db3?)(-[a-z]+)?(~|[._-](bak|backup|old|orig|save|copy|tmp|swp|gz|[0-9]+))*$
+never [.](key|pem|p12|pfx|env)(~|[._-](bak|backup|old|orig|save|copy|tmp|swp|gz|[0-9]+))*$
+never [.]pyc$
 never (^|/)identity[.]key[^/]*$
-never (^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?$
-never (^|/)[.]env([.](local|dev|development|test|staging|prod|production)([.]local)?)?$
+never (^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?(~|[._-](bak|backup|old|orig|save|copy|tmp|swp|gz|[0-9]+))*$
+never (^|/)[.]env([.](local|dev|development|test|staging|prod|production))*(~|[._-](bak|backup|old|orig|save|copy|tmp|swp|gz|[0-9]+))*$
+never (^|/)[._]netrc(~|[._-](bak|backup|old|orig|save|copy|tmp|swp|gz|[0-9]+))*$
 never (^|/)__pycache__/
 exempt tests/role-names.txt it is the list of names
 exempt tests/role-names-allowed.txt it holds the phrases in which a name is allowed

@@ -64,11 +64,11 @@ for commit in $commits; do
         || { echo "push.sh: commit $(git rev-parse --short "$commit") breaks the rules of the hooks: $why" >&2; exit 1; }
 done
 # The digest of the contract in a commit. Asked before the push, which moves
-# the dev this clone knows.
+# the dev this clone knows. A clone that knows none cannot tell.
 digest() { git show "$1:src/contract.rs" 2>/dev/null | sed -n 's/^pub const DIGEST: &str = "\([0-9a-f]\{64\}\)";$/\1/p'; }
 contract="$(digest "$sha")"
 base="$(git merge-base "$sha" refs/remotes/origin/dev 2>/dev/null)"
-[ -n "$base" ] && [ "$contract" != "$(digest "$base")" ] || contract=""
+if [ -z "$base" ]; then contract=unknown; elif [ "$contract" = "$(digest "$base")" ]; then contract=""; fi
 log="$(mktemp)"
 trap 'rm -f "$log" "$log.gate"' EXIT
 
@@ -105,5 +105,9 @@ LAUF_PUSH=1 origin $((limit * 5)) push origin "$sha:refs/heads/$branch" refs/not
 remote="$(origin "$limit" ls-remote origin "refs/heads/$branch")" || asked $? "origin does not answer, so what it holds is not known"
 remote="${remote%%[!0-9a-f]*}"
 [ "$remote" = "$sha" ] || { echo "push.sh: origin holds $remote for $branch, not $sha" >&2; exit 1; }
-[ -z "$contract" ] || echo "the contract changed: every app that keeps a copy of CONTRACT.md takes over the same bytes, digest $contract"
+case "$contract" in
+    "") ;;
+    unknown) echo "whether the contract changed is not known: this clone has no origin/dev to compare with; get it: git fetch origin dev" ;;
+    *) echo "the contract changed: every app that keeps a copy of CONTRACT.md takes over the same bytes, digest $contract" ;;
+esac
 echo "pushed $(git rev-parse --short "$sha") to $branch with $cases cases"
