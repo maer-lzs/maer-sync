@@ -21,11 +21,10 @@
 //! Jeder Zeuge hier steht für genau einen Fall aus `tests/test_identity.py`.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use maer_sync::authorization::zufall;
 use maer_sync::identity::{decide, fingerprint, public_of};
-use maer_sync::kennung::{adopt, key_path, make_new, open_identity, read_key, write_key,
+use maer_sync::kennung::{adopt, make_new, open_identity, read_key, write_key,
                          KEY_MODE};
 use maer_sync::store::Store;
 
@@ -75,16 +74,6 @@ fn ein_schluessel() -> [u8; 32] {
     let mut k = [0u8; 32];
     k.copy_from_slice(&zufall(32).expect("Zufall"));
     k
-}
-
-/// Nur für den einen Fall, der die Umgebung anfasst.
-///
-/// Eine Umgebungsvariable ist prozessweit, und die Zeugen laufen nebenläufig:
-/// am 18.09. haben zwei Fälle ihren Nachbarn vergiftet, weil einer eine
-/// Variable setzte, während der andere sie las.
-fn allein() -> MutexGuard<'static, ()> {
-    static SPERRE: OnceLock<Mutex<()>> = OnceLock::new();
-    SPERRE.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner())
 }
 
 // -------------------------------------------------- der Schlüssel entsteht
@@ -280,27 +269,6 @@ fn jede_drehung_behaelt_ihren_schluessel_nicht_nur_die_letzte() {
     assert_eq!(auf_der_platte, gesehen, "jeder je bediente Schlüssel ist noch da");
 }
 
-#[test]
-fn den_stand_zeigen_aendert_nichts() {
-    // Eine Auskunft darf den Zustand nicht ändern, sonst kann niemand
-    // nachsehen, ohne einzugreifen. Gemessen wird der Weg, den `key` ohne
-    // Schalter geht: lesen, rechnen, urteilen.
-    let w = Wegwerf::neu("zeigen");
-    let mut laden = w.laden();
-    let (_, abdruck) = open_identity(&mut laden, &w.schluessel()).expect("erster Start");
-    let roh = std::fs::read(w.schluessel()).expect("lesen");
-
-    let privat = read_key(&w.schluessel()).expect("lesbar").expect("da");
-    let gefunden = fingerprint(&public_of(&privat)).expect("Abdruck");
-    let gemerkt = laden.remembered_key().expect("lesen");
-    let urteil = decide(Some(&gefunden), gemerkt.as_deref());
-
-    assert!(urteil.may_serve);
-    assert_eq!(gefunden, abdruck);
-    assert_eq!(std::fs::read(w.schluessel()).expect("lesen"), roh, "die Datei ist unberührt");
-    assert_eq!(laden.remembered_key().expect("lesen").as_deref(), Some(abdruck.as_str()));
-}
-
 // --------------------------------- der Schlüssel liegt NICHT in der Datenbank
 
 #[test]
@@ -341,28 +309,27 @@ fn enthaelt(heuhaufen: &[u8], nadel: &[u8]) -> bool {
 }
 
 #[test]
-fn die_schluesseldatei_wird_von_einem_sicherungs_muster_nicht_mitgenommen() {
-    // `store.sqlite*` ist, wie die Sicherungszeile eines Betreibers aussieht.
-    // Der Schlüssel darf ihr nicht ins Netz gehen, und deshalb heisst er
-    // nicht wie die Datenbank.
-    let _allein = allein();
+fn the_key_lies_beside_the_store_and_outside_its_backup_pattern_or_where_it_is_told() {
+    // `store.sqlite*` is what the backup line of an operator looks like. Run as
+    // the binary, so the environment is its own.
     let w = Wegwerf::neu("glob");
-    let db = w.db();
-
-    // Gemessen wird die VORGABE. Eine gesetzte Umgebung liesse den Fall eine
-    // andere Frage beantworten, also wird sie beiseitegelegt und danach
-    // zurückgestellt.
-    let genannt = std::env::var("MAER_SYNC_KEY").ok();
-    std::env::remove_var("MAER_SYNC_KEY");
-    let pfad = key_path(Some(&db));
-    if let Some(wert) = genannt {
-        std::env::set_var("MAER_SYNC_KEY", wert);
+    let elsewhere = w.ordner.join("elsewhere").join("own.key");
+    let make = |told: Option<&PathBuf>| {
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_maer-sync"));
+        c.args(["key", "--new"]).env("MAER_SYNC_DB", w.db()).env_remove("MAER_SYNC_KEY");
+        if let Some(p) = told { c.env("MAER_SYNC_KEY", p); }
+        assert!(c.output().unwrap().status.success());
+    };
+    make(Some(&elsewhere));
+    assert!(elsewhere.exists() && !w.schluessel().exists());
+    make(None);
+    let key = std::fs::read(w.schluessel()).expect("beside the store");
+    for e in std::fs::read_dir(&w.ordner).unwrap() {
+        let p = e.unwrap().path();
+        if p.file_name().unwrap().to_string_lossy().starts_with("store.sqlite") {
+            assert!(!enthaelt(&std::fs::read(&p).unwrap(), key.trim_ascii()), "{}", p.display());
+        }
     }
-
-    assert!(!pfad.to_string_lossy().starts_with(&db),
-            "{} fiele einem Muster auf {db} zum Opfer", pfad.display());
-    assert_eq!(pfad.parent(), Some(w.ordner.as_path()),
-               "er liegt neben der Datenbank, nicht woanders");
 }
 
 // ------------------------------------------------ die geschriebene Form

@@ -138,6 +138,18 @@ fn a_withdrawn_listener_is_closed_and_gives_its_place_back_without_answering() {
 }
 
 #[test]
+fn a_socket_nobody_could_judge_is_not_turned_away_as_unauthorized() {
+    let r = start("127.0.0.1", "127.0.0.1");
+    let token = r.token("anna");
+    let beside = rusqlite::Connection::open(r.dir.join("s.sqlite")).unwrap();
+    beside.execute_batch("ALTER TABLE tokens RENAME TO gone").unwrap();
+    let refused = upgrade(&mut connect(r.at), &bearer(&token));
+    assert_eq!((refused.status, refused.body.len()), (500, 0));
+    let said = r.until_said(" path=/v1/changes scope=- status=500 ");
+    assert!(said.contains("the store failed ") && !said.contains("unauthorized"), "{said}");
+}
+
+#[test]
 fn a_setting_nobody_can_read_is_said_at_the_start() {
     let plain = |r: &Running| ask(&mut connect(r.at), "GET", "/v1/doc/stands", "", b"").unwrap().status;
     let r = start_with("127.0.0.1", "127.0.0.1",

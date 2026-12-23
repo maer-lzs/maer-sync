@@ -287,6 +287,21 @@ fn showing_the_key_records_nothing_and_does_not_say_it_did() {
 }
 
 #[test]
+fn showing_the_key_names_it_and_leaves_it_as_it_is() {
+    let p = Place::new();
+    let made = said(&p.run(&["key", "--new"]));
+    let print = made.trim().rsplit(' ').next().unwrap().to_string();
+    let file = p.0.join("identity.key");
+    let before = std::fs::read(&file).unwrap();
+    let o = p.run(&["key"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert!(said(&o).contains(&format!("the key {print} is the one this store expects")), "{}", said(&o));
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    assert_eq!(s.remembered_key().unwrap(), Some(print));
+}
+
+#[test]
 fn showing_the_key_of_a_store_that_is_not_there_makes_none() {
     let p = Place::new();
     let o = p.run(&["key"]);

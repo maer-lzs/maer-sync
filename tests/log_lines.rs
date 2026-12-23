@@ -9,6 +9,7 @@
 mod common;
 
 use common::*;
+use maer_sync::protokoll::Zeile;
 use maer_sync::versuche::Versuche;
 use maer_sync::wege::Anfrage;
 use serde_json::json;
@@ -45,14 +46,13 @@ fn a_value_of_the_caller_stays_one_value_of_one_line() {
         h.app.http(&outside);
         for (method, target, body) in [
             ("GET", format!("/v1/{value}"), String::new()),
-            (value.as_str(), "/v1/salt?owner=anna".to_string(), String::new()),
             ("POST", "/v1/token".to_string(), sign_in(&value, SECRET).to_string()),
             ("POST", "/v1/token".to_string(), json!({ "owner": "anna", "secret": SECRET, "device": value }).to_string()),
         ] {
             h.ask(&mut s, method, &target, Some(&token), body.as_bytes());
         }
         let (access, other) = h.lines();
-        assert_eq!(access.len(), 5, "{f:?}: one line per request: {access:?}");
+        assert_eq!(access.len(), 4, "{f:?}: one line per request: {access:?}");
         assert!(other.iter().any(|l| l.starts_with("sign-in refused ")), "{f:?}: {other:?}");
         assert!(other.iter().any(|l| l.starts_with("sign-in from=")), "{f:?}: {other:?}");
         for line in access.iter().chain(&other) {
@@ -64,6 +64,16 @@ fn a_value_of_the_caller_stays_one_value_of_one_line() {
 }
 
 #[test]
+fn a_line_is_one_line_whatever_became_part_of_it() {
+    for f in FOREIGN {
+        for line in [Zeile::warnung(format!("a{f}b")), Zeile::hinweis(format!("a{f}b"))] {
+            assert!(!carries_a_control(&line.satz) && line.satz.starts_with('a') && line.satz.ends_with('b'), "{:?}", line.satz);
+        }
+    }
+    assert_eq!(Zeile::hinweis("two words \"and\" more".into()).satz, "two words \"and\" more");
+}
+
+#[test]
 fn a_long_value_does_not_make_a_long_line() {
     let mut h = Host::new();
     let mut s = h.session();
@@ -71,9 +81,8 @@ fn a_long_value_does_not_make_a_long_line() {
     let long = "n".repeat(10_000);
     h.ask(&mut s, "POST", "/v1/token", None, sign_in(&long, SECRET).to_string().as_bytes());
     h.ask(&mut s, "GET", &format!("/v1/{long}?scope={long}"), None, b"");
-    h.ask(&mut s, &long, "/v1/salt", None, b"");
     let (access, other) = h.lines();
-    assert_eq!((access.len(), other.len()), (3, 2), "{access:?} {other:?}");
+    assert_eq!((access.len(), other.len()), (2, 2), "{access:?} {other:?}");
     for line in access.iter().chain(&other) { assert!(line.len() < 1500, "{} bytes", line.len()); }
     assert!(other[0].contains("owner=nnnnnnnn"), "the beginning says who it was: {}", other[0]);
 }

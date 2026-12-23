@@ -167,12 +167,14 @@ fn pruefe(name: &str, will: &Value, hat: Vec<(String, String)>) {
     }
 }
 
-/// Every call that makes a line of the log, from `Zeile::` to the parenthesis
-/// that closes it. Ending at a fixed run of characters instead read on into
+/// What makes a line of the log, or hands it a part.
+const DOORS: [&str; 3] = ["Zeile::", "store_failed(", "self.failed("];
+
+/// Every call that makes a line of the log, up to the parenthesis that closes it. Ending at a fixed run of characters instead read on into
 /// the code behind it, and stopped a line that was clean.
 fn statements(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for (start, _) in text.match_indices("Zeile::") {
+    for (start, _) in DOORS.iter().flat_map(|d| text.match_indices(d)) {
         let Some(open) = text[start..].find('(').map(|p| start + p) else { continue };
         let (mut depth, mut quoted, mut escaped) = (0, false, false);
         for (i, c) in text[open..].char_indices() {
@@ -216,45 +218,28 @@ fn keine_protokoll_anweisung_nennt_ein_zeichen_ein_geheimnis_oder_einen_koerper(
     assert!(anweisungen.len() >= 8,
             "der Zaun findet nur {} Protokoll-Anweisungen, er sieht zu wenig",
             anweisungen.len());
-    // **Nach der QUELLE fragen, und an GANZEN Woertern.** Der erste Entwurf
-    // suchte " token", "{token" und "=token", und eine eingeschmuggelte Zeile,
-    // die mit `token` ANFING, ging glatt durch: das Muster griff enger als die
-    // Frage. Der zweite suchte das Wort ueberall und warf `self.max_body_bytes`
-    // um, eine ZAHL: er griff weiter als die Frage. Beide Male derselbe
-    // Fehler, nur in zwei Richtungen.
-    //
-    // Die Python-Seite loest es an Wortgrenzen, und `_` zaehlt dort als
-    // Wortzeichen: `\bbody\b` greift deshalb nicht in `max_body_bytes`.
-    // Dieselbe Regel, von Hand, weil es keine Regex-Crate im Baum gibt.
-    fn nennt_wort(text: &str, wort: &str) -> bool {
-        let ist_wortzeichen = |c: char| c.is_alphanumeric() || c == '_';
-        let mut i = 0;
-        while let Some(pos) = text[i..].find(wort) {
-            let start = i + pos;
-            let ende = start + wort.len();
-            let davor_frei = start == 0
-                || !text[..start].chars().next_back().map(ist_wortzeichen).unwrap_or(false);
-            let danach_frei = ende >= text.len()
-                || !text[ende..].chars().next().map(ist_wortzeichen).unwrap_or(false);
-            if davor_frei && danach_frei {
-                return true;
-            }
-            i = ende;
-        }
-        false
-    }
-
     for a in &anweisungen {
-        let klein = a.to_lowercase();
-        for quelle in ["headers", "secret", "token", "geheimnis", "zeichen"] {
-            assert!(!nennt_wort(&klein, quelle),
-                    "eine Protokoll-Anweisung greift auf '{quelle}' zu: {a}");
-        }
-        // Der Koerper darf gezaehlt, nie gezeigt werden. `a.body.len()` ist
-        // die eine erlaubte Gestalt, und sie wird ausdruecklich genannt statt
-        // erschlossen.
-        let rest = klein.replace("a.body.len()", "").replace("body.len()", "");
-        assert!(!nennt_wort(&rest, "body") && !nennt_wort(&rest, "koerper"),
-                "eine Protokoll-Anweisung zeigt einen Koerper statt ihn zu zaehlen: {a}");
+        assert_eq!(names_a_value(a), None, "{a}");
     }
+}
+
+#[test]
+fn the_fence_tears_at_a_value_and_lets_a_number_pass() {
+    for (line, value) in [
+        (r#"Zeile::hinweis(format!("x {token}"))"#, Some("token")), ("Zeile::hinweis(token)", Some("token")),
+        ("self.failed(&a.headers[0], &e)", Some("headers")), ("Zeile::warnung(text_of(&a.body))", Some("body")),
+        ("Zeile::warnung(self.max_body_bytes)", None), (r#"Zeile::warnung(format!("{}", a.body.len()))"#, None),
+    ] {
+        assert_eq!(names_a_value(line), value, "{line}");
+        assert_eq!(statements(&format!("f(); {line}; g(body)")), [line]);
+    }
+}
+
+/// The value a statement names, if it names one. Asked for as a whole word:
+/// `max_body_bytes` is a number, and `_` counts as part of a word. A body may
+/// be counted and never shown.
+fn names_a_value(statement: &str) -> Option<&'static str> {
+    let text = statement.to_lowercase().replace("body.len()", "");
+    let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
+    ["headers", "secret", "token", "geheimnis", "zeichen", "body", "koerper"].into_iter().find(|v| words.contains(v))
 }
