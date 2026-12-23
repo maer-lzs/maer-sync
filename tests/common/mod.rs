@@ -87,14 +87,32 @@ impl Tokens for Store {
     }
 }
 
+/// A store as the bytes of its file. Laying down an account derives a key on
+/// purpose slowly; a witness that only needs the account to be there gets a
+/// file of its own with these bytes.
+pub fn bytes_of(store: &Store) -> Vec<u8> {
+    let copy = Files(std::path::PathBuf::from(format!("{}.copy", store.db.path().unwrap())));
+    let _ = std::fs::remove_file(&copy.0);
+    store.db.execute("VACUUM INTO ?1", [copy.0.to_str().unwrap()]).unwrap();
+    std::fs::read(&copy.0).unwrap()
+}
+
 impl Host {
     pub fn new() -> Self {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("under-load-{}-{}.sqlite", std::process::id(),
             N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
         let _ = std::fs::remove_file(&path);
+        static WITH_ANNA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        let bytes = WITH_ANNA.get_or_init(|| {
+            let first = Files(path.with_extension("first"));
+            let _ = std::fs::remove_file(&first.0);
+            let mut store = Store::open(first.0.to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+            store.create_account("anna", SECRET).unwrap();
+            bytes_of(&store)
+        });
+        std::fs::write(&path, bytes).unwrap();
         let mut store = Store::open(path.to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
-        store.create_account("anna", SECRET).unwrap();
         store.decoy().unwrap();
         let mut key = [0u8; 32];
         key.copy_from_slice(&zufall(32).unwrap());

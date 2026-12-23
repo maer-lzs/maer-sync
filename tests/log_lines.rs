@@ -99,26 +99,33 @@ fn no_answer_to_a_sign_in_leaves_what_was_offered_in_the_log() {
         ("locked", "/v1/password", current(json!({ "secret": secret })), 429),
         ("", "/v1/password", current(json!({ "secret": SECRET })), 200),
     ];
+    // One host for each state: its answers follow each other, and each is asked
+    // for by its status. The one that changes the password is the last.
+    let mut hosts = std::collections::BTreeMap::new();
     for (state, path, body, status) in cases {
-        let mut h = Host::new();
-        let mut s = h.session();
-        let (mut body, mut held) = (body, vec![secret.clone(), SECRET.to_string()]);
-        match state {
-            "reset" => {
-                let once = h.app.store.zuruecksetzen("anna").unwrap().unwrap();
-                body = json!({ "owner": "anna", "secret": once }).to_string();
-                held.push(once);
+        let (h, s, once) = hosts.entry(state).or_insert_with(|| {
+            let mut h = Host::new();
+            let mut s = h.session();
+            let mut once = None;
+            match state {
+                "reset" => once = h.app.store.zuruecksetzen("anna").unwrap(),
+                "locked" => for _ in 0..maer_sync::versuche::GRENZE {
+                    h.ask(&mut s, "POST", "/v1/token", None, sign_in("anna", "wrong").to_string().as_bytes());
+                },
+                _ => {}
             }
-            "locked" => for _ in 0..maer_sync::versuche::GRENZE {
-                h.ask(&mut s, "POST", "/v1/token", None, sign_in("anna", "wrong").to_string().as_bytes());
-            },
-            _ => {}
+            (h, s, once)
+        });
+        let (mut body, mut held) = (body, vec![secret.clone(), SECRET.to_string()]);
+        if let Some(once) = once {
+            body = json!({ "owner": "anna", "secret": once }).to_string();
+            held.push(once.clone());
         }
         for bytes in [&proof[..], &new, &salt] {
             held.extend([base64(bytes), maer_sync::authorization::hex(&bytes[..8]), format!("{:?}", &bytes[..8]).trim_end_matches(']').to_string()]);
         }
         h.lines();
-        assert_eq!(h.ask(&mut s, "POST", path, None, body.as_bytes()).0, status, "{path} {state}: {}", &body[..body.len().min(200)]);
+        assert_eq!(h.ask(s, "POST", path, None, body.as_bytes()).0, status, "{path} {state}: {}", &body[..body.len().min(200)]);
         let (access, other) = h.lines();
         assert_eq!(access.len(), 1);
         for line in access.iter().chain(&other) {

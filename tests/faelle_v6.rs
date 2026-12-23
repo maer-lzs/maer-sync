@@ -20,6 +20,8 @@
 //!   differs) runs on the same state, right after the case it names: the made-up
 //!   salt hangs on a secret every store draws for itself when it is made.
 
+mod common;
+
 use std::collections::BTreeMap;
 
 use maer_sync::authorization::zufall;
@@ -72,31 +74,34 @@ fn b64(roh: &[u8]) -> String { maer_sync::wege::base64(roh) }
 struct Stand {
     app: App,
     carla_einmal: String,
+    _files: common::Files,
 }
 
-fn laden() -> Store {
+/// A store in a file of its own, empty or with these bytes.
+fn laden(bytes: &[u8]) -> (Store, common::Files) {
     static ZAEHLER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nr = ZAEHLER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let wo = std::env::temp_dir().join(format!("faelle-v6-{}-{nr}.sqlite", std::process::id()));
-    let _ = std::fs::remove_file(&wo);
-    Store::open(wo.to_str().unwrap(), maer_sync::store::DEFAULT_KEEP, None).expect("Laden")
+    std::fs::write(&wo, bytes).unwrap();
+    let store = Store::open(wo.to_str().unwrap(), maer_sync::store::DEFAULT_KEEP, None).expect("Laden");
+    (store, common::Files(wo))
 }
 
-/// A fresh state with the three accounts of the file. `anna6` moves as a device
-/// would do it: `/v1/password` with the old password as `current.secret` and the
-/// proof of the first vector as `new`.
-fn aufbauen(anwendung: &str) -> Stand {
-    let mut l = laden();
+/// The three accounts of the file, made once, and the one-time password of
+/// `carla`. `anna6` moves as a device would do it: `/v1/password` with the old
+/// password as `current.secret` and the proof of the first vector as `new`.
+fn accounts() -> &'static (Vec<u8>, String) {
+    static ONCE: std::sync::OnceLock<(Vec<u8>, String)> = std::sync::OnceLock::new();
+    ONCE.get_or_init(lay_down_accounts)
+}
+
+fn lay_down_accounts() -> (Vec<u8>, String) {
+    let (mut l, _files) = laden(b"");
     l.create_account(ANNA, ANNA_AUFBAU).expect("anna6");
     l.create_account(BERTA, BERTA_ALT).expect("berta");
     l.create_account(CARLA, "ein passwort, das niemand mehr braucht").expect("carla");
     let carla_einmal = l.zuruecksetzen(CARLA).expect("reset").expect("carla gibt es");
-
-    let mut privat = [0u8; 32];
-    privat.copy_from_slice(&zufall(32).expect("Zufall"));
-    let abdruck = fingerprint(&public_of(&privat)).expect("Abdruck");
-    let mut app = App::neu(l).mit_kennung(privat, &abdruck);
-    app.plain_ways = true;
+    let mut app = App::neu(l);
 
     let (salz, beweis) = vektor_1();
     let umzug = json!({ "owner": ANNA, "device": "aufbau",
@@ -106,13 +111,29 @@ fn aufbauen(anwendung: &str) -> Stand {
     a.client = Some(QUELLE.into());
     let gab = app.http(&a);
     assert_eq!(gab.status, 200, "Aufbau: anna6 zieht um wie ein Geraet");
+    // The secret behind the made-up salts is drawn by each state for itself.
+    let drawn: i64 = app.store.db.query_row("SELECT count(*) FROM meta WHERE key=?1", [maer_sync::store::SALZ_ROW], |r| r.get(0)).unwrap();
+    assert_eq!(drawn, 0, "the states would share the secret of their salts");
+    (common::bytes_of(&app.store), carla_einmal)
+}
+
+/// A fresh state: a file of its own with the three accounts, a key of its own,
+/// and no attempt, token or session of another case.
+fn aufbauen(anwendung: &str) -> Stand {
+    let (bytes, carla_einmal) = accounts();
+    let (l, files) = laden(bytes);
+    let mut privat = [0u8; 32];
+    privat.copy_from_slice(&zufall(32).expect("Zufall"));
+    let abdruck = fingerprint(&public_of(&privat)).expect("Abdruck");
+    let mut app = App::neu(l).mit_kennung(privat, &abdruck);
+    app.plain_ways = true;
 
     match anwendung {
         "v6" => {}
         "v6_ohne_kennung" => app.identity = None,
         andere => panic!("unbekannte Anwendung {andere}"),
     }
-    Stand { app, carla_einmal }
+    Stand { app, carla_einmal: carla_einmal.clone(), _files: files }
 }
 
 /// Puts a remembered token in the place of `<name>` in a header. A placeholder
