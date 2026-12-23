@@ -217,9 +217,16 @@ for it. The fix came with `v0.4.1`; on the host that carries this service
 refusal, on 28.11.2026. What the catalog does, and how to switch it off again:
 [the catalog index](catalog.md).
 
-**Clearing up after a probe.** `docker compose --profile katalog down -v`
-removes the containers, both volumes and the network; the images stay until
-`docker image rm maer-sync:local maer-sync-abruf:local`. Counted after the
+**Clearing up after a probe, with the name of the probe in the command.**
+Without `-p` Compose takes the project of this folder, `maer-sync`, and `-v`
+then deletes the store and the key of your real service:
+
+    docker compose -p maer-sync-probe --profile katalog down -v
+
+This removes the containers, both volumes and the network of the probe. The
+images `maer-sync:local` and `maer-sync-abruf:local` stay; every project on
+the host shares these names, so remove them with `docker image rm` only when
+no service here runs on them. Counted after the
 probe: no container, volume or network of the probe left, and no image of it.
 
 ## More on the container

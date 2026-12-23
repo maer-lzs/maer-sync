@@ -92,8 +92,19 @@ geschrieben, und der Lauf wird später erneut versucht.
 
 **Ausschalten:** `docker compose --profile katalog stop maer-sync-abruf`,
 `MAER_SYNC_KATALOG` entfernen und `docker compose up -d`; die Katalog-Pfade
-antworten wieder mit 404. Das Volume `maer-sync-katalog` kann entfernt
-werden; es wird beim nächsten Lauf neu aufgebaut.
+antworten wieder mit 404. (Steht die Variable in `.env`, nimm die Zeile dort
+heraus.)
+
+**Entfern das Volume des Katalogs** nur, wenn du den Platz zurückhaben willst;
+der nächste Lauf baut es neu auf. Der Dienst bindet es auch ein, also gehen
+zuerst beide Container. `down` ohne `-v` lässt den Speicher und den Schlüssel,
+wo sie sind:
+
+    docker compose --profile katalog down
+    docker volume rm maer-sync_maer-sync-katalog
+    docker compose up -d
+
+Die letzte Zeile legt das Volume wieder an, leer.
 
 ---
 

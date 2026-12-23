@@ -85,8 +85,17 @@ written, and the run is tried again later.
 
 **Switch it off:** `docker compose --profile katalog stop maer-sync-abruf`,
 unset `MAER_SYNC_KATALOG`, and `docker compose up -d`; the catalog paths
-answer 404 again. The volume `maer-sync-katalog` can be removed; it is
-rebuilt on the next run.
+answer 404 again. (If the variable stands in `.env`, take the line out there.)
+
+**Remove the volume of the catalog** only when you want the space back; the
+next run rebuilds it. The service mounts it too, so both containers go first.
+`down` without `-v` leaves the store and the key where they are:
+
+    docker compose --profile katalog down
+    docker volume rm maer-sync_maer-sync-katalog
+    docker compose up -d
+
+The last line lays the volume down again, empty.
 
 ---
 

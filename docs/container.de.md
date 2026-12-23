@@ -223,9 +223,16 @@ trägt (unter systemd, nicht im Container), liefen danach am 28.11.2026 alle
 vier Quellen ohne Abweisung. Was der Katalog tut und wie du ihn wieder
 abschaltest: [Der Katalog-Index (optional)](catalog.de.md).
 
-**Aufräumen nach einer Probe.** `docker compose --profile katalog down -v`
-entfernt die Container, beide Volumes und das Netz; die Abbilder bleiben bis
-`docker image rm maer-sync:local maer-sync-abruf:local`. Gezählt nach der
+**Aufräumen nach einer Probe, mit dem Namen der Probe im Befehl.** Ohne `-p`
+nimmt Compose das Projekt dieses Ordners, `maer-sync`, und `-v` löscht dann
+den Speicher und den Schlüssel deines echten Dienstes:
+
+    docker compose -p maer-sync-probe --profile katalog down -v
+
+Das entfernt die Container, beide Volumes und das Netz der Probe. Die Abbilder
+`maer-sync:local` und `maer-sync-abruf:local` bleiben; jedes Projekt auf dem
+Wirt teilt sich diese Namen, also entfern sie mit `docker image rm` nur, wenn
+kein Dienst hier auf ihnen läuft. Gezählt nach der
 Probe: kein Container, kein Volume und kein Netz der Probe übrig, und kein
 Abbild davon.
 
