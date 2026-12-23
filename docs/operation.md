@@ -86,7 +86,14 @@ in front of it; that proxy has to carry the WebSocket upgrade on
     MAER_SYNC_BIND=127.0.0.1:8081       # one address, host and port together
     MAER_SYNC_MAX_BODY_BYTES=67108864   # host protection, 413 above it
     MAER_SYNC_PLAIN_WAYS=on             # off: the five older ways answer only inside a session
+    MAER_SYNC_TRUSTED_PROXIES=127.0.0.1,::1   # whose X-Real-IP is believed
     MAER_SYNC_KATALOG=                  # empty: no catalog; a path: read this catalog file
+
+**In the container** three of them are yours to set: `MAER_SYNC_PLAIN_WAYS`,
+`MAER_SYNC_MAX_BODY_BYTES` and `MAER_SYNC_KATALOG`; `compose.yaml` fixes the
+others. Write them into a file `.env` beside `compose.yaml` and run
+`docker compose up -d`. A value that stands only in the shell is gone with the
+next `up` from another shell.
 
 ### The identity of this service
 
@@ -156,7 +163,8 @@ path or the document. The exact shape stands in `CONTRACT.md`.
 A device that was not updated speaks in the clear, and it must keep syncing
 until it is. When every device speaks inside, set `MAER_SYNC_PLAIN_WAYS=off`:
 a plain request then gets a `426` with a sentence, and `/v1/health`,
-`/v2/key`, `/v1/session` and `/v2/session` keep answering. The suite drives both settings;
+`/v2/key`, `/v1/session` and `/v2/session` keep answering. In the container the
+line goes into `.env`, see above. The suite drives both settings;
 **which one your devices need is measured on them, not here.**
 
 **A restart ends every session, on purpose.** The keys live in memory and

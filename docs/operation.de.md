@@ -86,7 +86,14 @@ davor; dieser Proxy muss das WebSocket-Upgrade auf
     MAER_SYNC_BIND=127.0.0.1:8081       # one address, host and port together
     MAER_SYNC_MAX_BODY_BYTES=67108864   # host protection, 413 above it
     MAER_SYNC_PLAIN_WAYS=on             # off: the five older ways answer only inside a session
+    MAER_SYNC_TRUSTED_PROXIES=127.0.0.1,::1   # whose X-Real-IP is believed
     MAER_SYNC_KATALOG=                  # empty: no catalog; a path: read this catalog file
+
+**Im Container** setzt du drei davon selbst: `MAER_SYNC_PLAIN_WAYS`,
+`MAER_SYNC_MAX_BODY_BYTES` und `MAER_SYNC_KATALOG`; die anderen legt `compose.yaml`
+fest. Schreib sie in eine Datei `.env` neben `compose.yaml` und führ
+`docker compose up -d` aus. Ein Wert, der nur in der Shell steht, ist mit dem
+nächsten `up` aus einer anderen Shell weg.
 
 ### Die Identität dieses Dienstes
 
@@ -156,7 +163,8 @@ Pfad oder das Dokument. Die genaue Form steht in `CONTRACT.md`.
 Ein Gerät, das nicht aktualisiert wurde, spricht im Klartext, und es muss weiter abgleichen,
 bis es aktualisiert ist. Wenn jedes Gerät innen spricht, setz `MAER_SYNC_PLAIN_WAYS=off`:
 eine reine Anfrage bekommt dann ein `426` mit einem Satz, und `/v1/health`,
-`/v2/key`, `/v1/session` und `/v2/session` antworten weiter. Die Suite fährt beide Einstellungen;
+`/v2/key`, `/v1/session` und `/v2/session` antworten weiter. Im Container gehört die Zeile in
+`.env`, siehe oben. Die Suite fährt beide Einstellungen;
 **welche deine Geräte brauchen, wird an ihnen gemessen, nicht hier.**
 
 **Ein Neustart beendet jede Sitzung, mit Absicht.** Die Schlüssel leben im Arbeitsspeicher und

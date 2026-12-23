@@ -306,7 +306,8 @@ and is held in memory before it is judged. The service holds at most 64 MiB of
 bodies from callers it does not know yet and as much again from signed-in
 devices, and answers `503` with `Retry-After` beyond that; the suite measures
 the fullest case against this line. **If you raise `MAER_SYNC_MAX_BODY_BYTES`,
-raise the limit by five times the difference.**
+raise the limit by five times the difference** (`mem_limit` in `compose.yaml`),
+and `client_max_body_size` in nginx with it.
 
 ### The suite and the image
 

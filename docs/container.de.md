@@ -319,7 +319,8 @@ gehalten wird, bevor er beurteilt wird. Der Dienst hält höchstens 64 MiB an
 Körpern von Rufern, die er noch nicht kennt, und noch einmal so viel von
 angemeldeten Geräten; darüber antwortet er `503` mit `Retry-After`. Die Suite
 misst den vollsten Fall gegen diese Zeile. **Wer `MAER_SYNC_MAX_BODY_BYTES`
-anhebt, hebt die Grenze um das Fünffache des Unterschieds an.**
+anhebt, hebt die Grenze um das Fünffache des Unterschieds an** (`mem_limit` in
+`compose.yaml`), und in nginx `client_max_body_size` mit.
 
 ### Die Suite und das Abbild
 

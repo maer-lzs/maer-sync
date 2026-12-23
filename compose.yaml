@@ -53,6 +53,10 @@ services:
       # Off by default: only when the operator sets it does the service read
       # a catalog; empty, the catalog paths answer 404 (README, "Catalog index").
       MAER_SYNC_KATALOG: ${MAER_SYNC_KATALOG:-}
+      # What the operator sets in the shell or in `.env` reaches the service only
+      # through a line here. The defaults are those of the service.
+      MAER_SYNC_PLAIN_WAYS: ${MAER_SYNC_PLAIN_WAYS:-on}
+      MAER_SYNC_MAX_BODY_BYTES: ${MAER_SYNC_MAX_BODY_BYTES:-67108864}
       # Whose `X-Real-IP` the service believes. In the container the peer is
       # NOT the loopback but the gateway of the bridge below: measured on
       # 24.09.2026, without this entry the attempt limit counted every device
@@ -82,7 +86,7 @@ services:
     # 8 MB while running, a peak of 14 MB with a backup (version 5), 17 MB with
     # version 6. The limit stays high anyway, because a single write may be as
     # large as MAER_SYNC_MAX_BODY_BYTES (64 MiB) and is held in memory before it
-    # is judged.
+    # is judged. Raise both together, see docs/container.md.
     mem_limit: 384m
     pids_limit: 128
 
