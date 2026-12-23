@@ -23,6 +23,8 @@ fehler=0; faelle=0
 mkdir "$WEG/bin"
 cat > "$WEG/bin/journalctl" <<'FAKE'
 #!/bin/sh
+[ ! -e "$WEG/stumm" ] || exit 1
+case " $* " in *" -u maer-sync-abruf.service -o cat --no-pager --show-cursor "*) ;; *) exit 64 ;; esac
 nach=""; keine=0; vorher=""
 for a in "$@"; do
   case "$a" in --after-cursor=*) nach=${a#--after-cursor=} ;; esac
@@ -92,7 +94,7 @@ pruefe "W2 a second run without new lines sends nothing" $?
 echo "c4|meldung quelle=otr wiederholt abgewiesen grund=Echo" >> "$WEG/journal"
 touch "$WEG/kaputt"
 lauf; rc=$?
-[ "$rc" -ne 0 ] && [ "$(gesendet)" = 1 ]
+[ "$rc" -ne 0 ] && [ "$(gesendet)" = 1 ] && grep -q "the melder refused: meldung quelle=otr" "$WEG/aus"
 pruefe "W3 a melder that refuses fails the run" $?
 
 rm -f "$WEG/kaputt"
@@ -117,7 +119,7 @@ pruefe "W7 after a first run on an empty journal the next line is sent" $?
 
 PATH="$WEG/bin:$PATH" JOURNAL="$WEG/journal" MAER_SYNC_MELDUNG_STAND="$WEG/stand2" \
   sh "$SKRIPT" > "$WEG/aus" 2>&1; rc=$?
-[ "$rc" -ne 0 ] && [ ! -e "$WEG/stand2" ]
+[ "$rc" -eq 2 ] && [ ! -e "$WEG/stand2" ] && grep -q "names no command" "$WEG/aus"
 pruefe "W5 without a melder the run fails and moves nothing" $?
 
 # A melder that reads its standard input, as ssh and curl do, takes nothing
@@ -135,6 +137,29 @@ PATH="$WEG/bin:$PATH" WEG="$WEG" JOURNAL="$WEG/journal-liest" \
   sh "$SKRIPT" > "$WEG/aus" 2>&1 < /dev/null; rc=$?
 [ "$rc" -eq 0 ] && [ "$(sed 's/.* //' "$WEG/gelesen" | tr '\n' ' ')" = "eins zwei drei " ] && [ "$(cat "$WEG/stand-liest")" = g4 ]
 pruefe "W11 a melder that reads its input leaves the other lines alone" $?
+
+# A journal that does not answer: the run fails and keeps its place, with a
+# cursor, with a time and without either.
+touch "$WEG/stumm"; ok=0
+for alt in g1 @5 ""; do
+  if [ -n "$alt" ]; then echo "$alt" > "$WEG/stand-stumm"; else rm -f "$WEG/stand-stumm"; fi
+  PATH="$WEG/bin:$PATH" WEG="$WEG" JOURNAL="$WEG/journal" \
+    MAER_SYNC_MELDER="$WEG/bin/melder" MAER_SYNC_MELDUNG_STAND="$WEG/stand-stumm" \
+    sh "$SKRIPT" > "$WEG/aus" 2>&1 && ok=1
+  [ "$(cat "$WEG/stand-stumm" 2>/dev/null)" = "$alt" ] || ok=1
+done
+rm -f "$WEG/stumm"
+pruefe "W12 a journal that does not answer fails the run and moves nothing" $ok
+
+# A run leaves no file of its own behind, and a line arrives as it was written.
+mkdir "$WEG/tmp"
+printf '%s\n' 'h1|lauf quelle=otr ausgang=ok' 'h2|meldung quelle=otr grund=a\tb' > "$WEG/journal-roh"
+echo h1 > "$WEG/stand-roh"
+TMPDIR="$WEG/tmp" PATH="$WEG/bin:$PATH" WEG="$WEG" JOURNAL="$WEG/journal-roh" \
+  MAER_SYNC_MELDER="$WEG/bin/melder" MAER_SYNC_MELDUNG_STAND="$WEG/stand-roh" \
+  sh "$SKRIPT" > "$WEG/aus" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ -z "$(ls -A "$WEG/tmp")" ] && tail -1 "$WEG/gesendet" | grep -qF 'grund=a\tb'
+pruefe "W13 a run leaves no file behind and changes no line" $?
 
 # The cursor cannot be written: the run fails with a line on stderr, on the
 # first run and on a later one. A directory that is not there refuses the

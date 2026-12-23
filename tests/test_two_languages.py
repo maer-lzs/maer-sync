@@ -25,16 +25,14 @@ DASHES = ("—", "–")
 
 
 def _outline(path):
-    """The heading levels and nothing else, outside fenced and indented code."""
+    """The heading levels and nothing else, outside fenced code. A heading
+    starts at the margin, so an indented line is none."""
     levels, fenced = [], False
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith("```"):
             fenced = not fenced
-            continue
-        if fenced or line.startswith("    ") or line.startswith("\t"):
-            continue
         m = re.match(r"(#{1,6}) \S", line)
-        if m:
+        if m and not fenced:
             levels.append(len(m.group(1)))
     return levels
 
@@ -83,6 +81,7 @@ class TwoLanguages(unittest.TestCase):
             return lambda root: (root / path).write_text(text, encoding="utf-8")
         cases = {
             "docs/a.md: no German page": lambda root: (root / "docs/a.de.md").unlink(),
+            "README.md: no German page": lambda root: (root / "README.de.md").unlink(),
             "docs/a.de.md: no English page": lambda root: (root / "docs/a.md").unlink(),
             "docs/a.md: its headings differ from the German page": write("docs/a.de.md", "# A\n\ntext\n"),
             "docs/a.md: the README does not lead there": write("README.md", "# R\n"),
@@ -96,7 +95,7 @@ class TwoLanguages(unittest.TestCase):
                     (root / "docs").mkdir(parents=True)
                     write("README.md", "# R\n\n[a](docs/a.md)\n")(root)
                     write("README.de.md", "# R\n")(root)
-                    write("docs/a.md", "# A\n\n    # code\n```\n# code\n```\n## B\n")(root)
+                    write("docs/a.md", "# A\n\n    # code\n\t# code\n```\n# code\n```\n## B\n")(root)
                     write("docs/a.de.md", "# A\n## B\n")(root)
                     make(root)
                     self.assertEqual(faults(root), [fault] if fault else [])

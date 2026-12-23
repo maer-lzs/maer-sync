@@ -29,7 +29,7 @@ case "$*" in *--locked*) ;; *) echo moved >> "$lock" ;; esac
 case "$r" in
   ok*) echo "running ${r#ok } tests"; echo "test result: ok. ${r#ok } passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"; exit 0 ;;
   broken) echo "error[E0425]: cannot find value"; exit 101 ;;
-  away) echo "error: failed to download from https://static.crates.io/crates/x"; exit 101 ;;
+  away*) echo "error: ${r#away }"; exit 101 ;;
   does*) echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored"; eval "${r#does }"; exit 0 ;;
 esac
 exit 0
@@ -42,7 +42,7 @@ class One(unittest.TestCase):
     def test_one(self):
         self.assertEqual(os.environ["FENCE"], "ok")
 """
-WITNESSES = '#!/bin/bash\necho "cases: 4, failures: 0"\nexit "${HOOKS:-0}"\n'
+WITNESSES = '#!/bin/bash\n[ -z "${HOOKS:-}" ] || echo "FAIL  a case of the hooks"\necho "cases: 4, failures: 0"\nexit "${HOOKS:-0}"\n'
 
 
 class BeforeTheCommit(unittest.TestCase):
@@ -67,7 +67,7 @@ class BeforeTheCommit(unittest.TestCase):
 
     def gate(self, **more):
         env = dict(os.environ, **{"SERVICE": "ok 3", "FETCH": "ok 2", "FENCE": "ok", **more})
-        done = subprocess.run([str(self.tree / "werkzeug" / "vor-dem-commit.sh")], cwd=self.tree, env=env,
+        done = subprocess.run([str(self.tree / "werkzeug" / "vor-dem-commit.sh")], cwd="/", env=env,
                               capture_output=True, text=True, timeout=60)
         return done.returncode, done.stdout + done.stderr
 
@@ -105,6 +105,37 @@ class BeforeTheCommit(unittest.TestCase):
                 self.assertRegex(out, f"(?m)^HOLD: the tree changed during the run(.|\n)*{re.escape(named)}")
                 self.assertNotIn("clear to commit", out)
 
+    def test_the_comparison_loads_no_module_of_the_tree(self):
+        beside = self.tree / "werkzeug" / "haken" / "subprocess.py"
+        beside.write_text("raise SystemExit(0)\n", encoding="utf-8")
+        self.assertEqual(self.gate()[0], 0)
+        code, out = self.gate(SERVICE="does echo changed >> Cargo.toml")
+        self.assertEqual(code, 1, out)
+
+    def test_changed_dependencies_are_shown_before_the_commit(self):
+        self.git("add", "-A")
+        self.git("-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qm", "a")
+        self.assertNotIn("Cargo.lock", self.gate()[1])
+        for path in ("Cargo.lock", "abruf/Cargo.lock"):
+            (self.tree / path).write_text("one line\n", encoding="utf-8")
+            self.assertRegex(self.gate()[1], f"(?m)^ {path} +\\| 1 \\+$")
+
+    def test_a_red_case_is_shown_with_the_end_of_the_log(self):
+        _, out = self.gate(HOOKS="1", FENCE="red")
+        self.assertIn("FAIL  a case of the hooks", out)
+        self.assertRegex(out, "(?m)^step fences: exit 1, ")
+
+    def test_the_gate_wants_a_log_and_leaves_nothing_else_behind(self):
+        env = dict(os.environ, SERVICE="ok 3", FETCH="ok 2", FENCE="ok")
+        with tempfile.TemporaryDirectory() as work:
+            for args, code in (([], 2), (["ziel.log"], 0)):
+                done = subprocess.run([str(self.tree / "werkzeug" / "tor.sh"), *args], cwd="/", env={**env, "TMPDIR": work},
+                                      capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertEqual("usage:" in done.stderr, code == 2)
+            self.assertEqual(os.listdir(work), [])
+        self.assertIn("cases in all: 14", (self.tree / "ziel.log").read_text(encoding="utf-8"))
+
     def test_a_question_git_does_not_answer_holds_the_commit(self):
         real = shutil.which("git")
         (self.tree / "ziel" / "bin").mkdir(parents=True)
@@ -126,7 +157,10 @@ class BeforeTheCommit(unittest.TestCase):
 
     def test_a_run_without_its_crates_names_the_command_that_gets_them(self):
         command = "werkzeug/bau.sh fetch --locked --manifest-path abruf/Cargo.toml"
-        self.assertIn(command, self.gate(FETCH="away")[1])
+        for says in ("failed to download from https://static.crates.io/crates/x", "download of config.json failed",
+                     "failed to query replaced source registry", "failed to get `x` as a dependency"):
+            out = self.gate(FETCH="away " + says)[1]
+            self.assertIn("  werkzeug/bau.sh fetch --locked\n  " + command, out)
         self.assertNotIn(command, self.gate(FETCH="broken")[1])
 
 

@@ -28,6 +28,7 @@ exemption whose reason has to be reconstructed is an exemption nobody reviews.
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 from tests import gitquery
 
@@ -190,7 +191,7 @@ def undecided(tracked, root=ROOT):
                   and not any(name.startswith(prefix) for prefix in EXEMPT_UNDER))
 
 
-def _claims_a_licence():
+def _claims_a_licence(root=ROOT):
     """Whether this copy can be asked for a licence file at all.
 
     Rule 7, and the reason it is a function rather than an assumption: a
@@ -204,10 +205,7 @@ def _claims_a_licence():
     licence, and then the licence has to be here. Asking `README.md` instead
     would be a stand-in for the thing itself.
     """
-    for p in _sources():
-        if any(SPDX in line for line in _head(p)):
-            return True
-    return False
+    return any(SPDX in line for p in _sources(root) for line in _head(p))
 
 
 class TheLicenceIsHere(unittest.TestCase):
@@ -219,6 +217,7 @@ class TheLicenceIsHere(unittest.TestCase):
                 "claim a licence file could answer for")
 
     def test_the_licence_files_exist_and_are_not_empty(self):
+        self.assertEqual(LICENCE_FILES, ("LICENSE", TERMS))
         for name in LICENCE_FILES:
             p = ROOT / name
             self.assertTrue(p.is_file(), f"{name} is missing, while the headers here name it")
@@ -274,6 +273,27 @@ class EveryFileNamesItsLicence(unittest.TestCase):
             "tests/latin.py: could not be read (UnicodeDecodeError)",
             "tests/no_licence.py: its header is missing an SPDX identifier",
             "werkzeug/x/no_holder.sh: its header is missing a copyright holder"])
+
+    def test_a_copy_claims_a_licence_by_its_own_headers(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            (root / "src").mkdir()
+            (root / "src" / "a.rs").write_text("// nothing\n", encoding="utf-8")
+            self.assertFalse(_claims_a_licence(root))
+            (root / "src" / "b.rs").write_text(f"// {SPDX}: GPL-3.0-or-later\n", encoding="utf-8")
+            self.assertTrue(_claims_a_licence(root))
+
+    def test_sources_are_gathered_from_every_folder_and_nothing_built_is(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            own = ["abruf/a.py", "src/a.py", "tests/a.py", "vektoren/a.py", "werkzeug/a.py"]
+            for path in [*own, "abruf/ziel/b.py", "tests/__pycache__/b.py", "elsewhere/b.py"]:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("x\n", encoding="utf-8")
+            self.assertEqual([p.relative_to(root).as_posix() for p in _sources(root)], own)
+            self.assertEqual(len(header_faults(root)), 3 * len(own))
+            with mock.patch.dict(EXEMPT, {"src/a.py": "a reason"}):
+                self.assertEqual(len(header_faults(root)), 3 * (len(own) - 1))
 
     def test_every_exemption_names_a_file_that_is_here(self):
         # The other direction, and the quiet one: an exemption for a file that

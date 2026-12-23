@@ -25,7 +25,7 @@ echo "$*" >> "$WORK/asked"
 case "$1 $2" in
   "version --format") [ -z "${DOWN:-}" ] || { echo "permission denied" >&2; exit 1; } ;;
   "image inspect") grep -qxF -e "$3" "$WORK/images" || { echo "no such image" >&2; exit 1; } ;;
-  "build -q") echo "$4" >> "$WORK/images" ;;
+  "build -q") [ -z "${NOBUILD:-}" ] || exit 1; echo "$4" >> "$WORK/images" ;;
   "run --rm") printf "%s\\n" "$@" > "$WORK/run" ;;
 esac
 exit 0
@@ -65,6 +65,48 @@ class BuildRunsAsCaller(unittest.TestCase):
     def test_the_container_is_started_with_the_callers_ids(self):
         line = self.run_line()
         self.assertEqual(line[line.index("--user") + 1], f"{os.getuid()}:{os.getgid()}")
+
+    def test_the_build_reads_and_writes_in_the_tree_alone(self):
+        tree = str(self.work / "tree")
+        line = self.run_line()
+        pairs = list(zip(line, line[1:]))
+        for pair in (("-v", f"{tree}:/bau"), ("-w", "/bau"), ("-e", "CARGO_HOME=/bau/ziel/cargo-home"),
+                     ("-e", "CARGO_TARGET_DIR=/bau/ziel/abbau")):
+            self.assertIn(pair, pairs)
+        self.assertTrue((self.work / "tree" / "ziel" / "cargo-home").is_dir(), "docker would make it as root")
+
+    def test_the_program_is_linked_whole_for_the_architecture_of_the_host(self):
+        uname = self.work / "uname"
+        for machine in ("x86_64", "aarch64", "riscv64"):
+            uname.write_text(f"#!/bin/sh\necho {machine}\n", encoding="utf-8")
+            uname.chmod(0o755)
+            with self.subTest(machine=machine):
+                if machine == "riscv64":
+                    done = self.build()
+                    self.assertEqual((done.returncode, (self.work / "run").exists()), (1, False))
+                    self.assertIn("unknown architecture riscv64", done.stderr)
+                    continue
+                line = self.run_line()
+                pairs = list(zip(line, line[1:]))
+                target = machine + "-unknown-linux-musl"
+                flags = f"CARGO_TARGET_{target.upper().replace('-', '_')}_RUSTFLAGS=-C target-feature=+crt-static"
+                self.assertIn(("-e", "CARGO_BUILD_TARGET=" + target), pairs)
+                self.assertIn(("-e", flags), pairs)
+
+    def test_a_layer_that_cannot_be_built_ends_the_run(self):
+        done = self.build(NOBUILD="1")
+        self.assertEqual((done.returncode, (self.work / "run").exists()), (1, False))
+        self.assertIn("could not be built", done.stderr)
+
+    def test_a_host_without_docker_is_told_so(self):
+        tools = self.work / "tools"
+        tools.mkdir()
+        for name in ("sh", "bash", "dirname"):
+            (tools / name).symlink_to(shutil.which(name))
+        done = subprocess.run([str(self.work / "tree" / "werkzeug" / "bau.sh"), "test"], capture_output=True, text=True,
+                              env={"PATH": str(tools)})
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no docker here", done.stderr)
 
     def test_the_container_ends_with_the_signal_that_ends_the_run(self):
         # Without an init the first process of a container does not see the
