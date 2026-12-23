@@ -1102,3 +1102,19 @@ fn a_key_that_is_put_aside_takes_no_name_that_is_taken() {
     assert_eq!((theirs.len(), ours.len()), (600, 1), "{}", said(&o));
     assert!(ours[0].0.ends_with("-2") && ours[0].1 == old, "{}", ours[0].0);
 }
+
+/// The backup lies there, whole and under its name: that the working name is
+/// gone already, or stays, is no failure of it.
+#[test]
+fn a_copy_that_has_its_name_is_there_whatever_becomes_of_the_working_name() {
+    let (p, mut s) = in_use();
+    let taken_away = |file: &str, name: &str| std::fs::hard_link(file, name).and_then(|()| std::fs::remove_file(file));
+    let mut copy = s.copy_beside(p.copy().to_str().unwrap()).unwrap();
+    copy.link = taken_away;
+    assert!(copy.put_where_nothing_lies().unwrap());
+    let mut copy = s.copy_beside(p.copy().to_str().unwrap()).unwrap();
+    copy.link = taken_away;
+    let gone = s.remove_account_held_in("anna", copy).unwrap().unwrap();
+    assert_eq!(gone.backup, p.0.join("copies/copy-2.sqlite").to_str().unwrap());
+    assert_eq!(accounts_in(Path::new(&gone.backup)), ["anna", "bodo"]);
+}
