@@ -12,3 +12,5 @@
 ctutils | 0.4.4 | RUSTSEC-2026-0385 | 2026-11-16 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0385 | mask generation and u128 comparisons not constant time
 libsqlite3-sys | 0.39.0 | RUSTSEC-2026-0459 | 2026-11-16 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0459 | bundled SQLite can return uninitialised page cache memory with a crafted database and WAL pair
 tokio | 1.53.3 | RUSTSEC-2026-0386 | 2026-11-16 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0386 | AsyncFd constructors violate I/O safety
+curve25519-dalek | 5.1.0 | RUSTSEC-2026-0620 | 2026-12-23 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0620 | wrong scalar multiplication in the AVX-512 backend
+serde_json | 1.0.157 | RUSTSEC-2026-0650 | 2026-12-23 | https://api.osv.dev/v1/vulns/RUSTSEC-2026-0650 | nested raw values pass the depth limit and overflow the stack; the same version fixes 0649 and 0659

@@ -13,7 +13,7 @@ publish = false
 # Fassungen mit `=` gepinnt:
 # ein Wechsel ist ein Commit mit Grund, wie beim Abbild-Digest und beim Paket.
 [dependencies]
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 serde = "=1.0.229"
 sha2 = "=0.11.0"
 # `static_secrets` ist in 3.0.0 nicht in der Vorgabe, traegt aber die
@@ -27,7 +27,7 @@ hkdf = "=0.13.0"
 # die vorhandene Datei dieselbe bleibt (Invariante 4). Gemessen fuer das
 # Lieferstueck: neun Crates bauen fuer musl, die wasm-Anteile der Serie
 # fallen dort weg. Neueste stabile Serie.
-rusqlite = { version = "=0.40.2", features = ["bundled"] }
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
 # Zeitkonstanter Vergleich. Gemessen: als DIREKTE Abhaengigkeit kostet er NULL
 # zusaetzliche Crates, er liegt ohnehin zweifach im Baum (ueber
 # curve25519-dalek). Von Hand vergleichen waere die Sorte Eigenbau, die an
@@ -54,7 +54,7 @@ hyper-util = { version = "=0.1.20", features = ["tokio", "server"] }
 # mehr kostet und ein lauschender Socket sonst einen einzigen Faden belegt.
 # OHNE `macros`: das spart gemessen einen Crate (das Proc-Macro), und die
 # Laufzeit wird von Hand gebaut statt von einem Attribut.
-tokio = { version = "=1.53.1", features = ["rt-multi-thread", "net"] }
+tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net"] }
 
 # Nur fuer `SinkExt` und `StreamExt` am Socket. Gemessen NULL zusaetzliche
 # Crates, weil sie ueber
