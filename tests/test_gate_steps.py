@@ -128,7 +128,9 @@ class GateSteps(unittest.TestCase):
                 self.assertEqual({n for n, (_, cases) in self.lines(log).items() if cases == 0}, {silent}, log)
 
     def test_a_result_behind_other_output_is_counted(self):
-        for before in ("a line without its end", "test result ", "a line without its end\ttest a ... ok "):
+        # cargo and the test program speak on two streams, and the word cargo
+        # begins its next line with arrives in front of the result.
+        for before in ("     Running", "a line without its end", "test result ", "a line without its end\ttest a ... ok "):
             with self.subTest(before=before):
                 text = rust(3) + "\n" + rust(9, 1, before)
                 for name in ("service", "fetch"):
