@@ -18,7 +18,7 @@ use wire::*;
 fn sealed_listener(r: &Running, token: &str) -> (Socket, maer_sync::handshake::CipherState) {
     let mut d = Device::new(r.at);
     assert_eq!(upgrade(&mut d.wire, &format!("x-maer-session: {}\r\n", d.name)).status, 101);
-    let mut socket = WebSocket::from_raw_socket(d.wire, Role::Client, None);
+    let mut socket = WebSocket::from_raw_socket(Whole(d.wire), Role::Client, None);
     let head = json!({ "method": "GET", "target": "/v1/changes", "headers": { "authorization": format!("Bearer {token}") } });
     let first = d.send.encrypt_with_ad(b"", &maer_sync::frames::pack(&head, b"").unwrap()).unwrap();
     socket.send(Message::Binary(first.into())).unwrap();

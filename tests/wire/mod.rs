@@ -34,8 +34,16 @@ pub struct Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
+        let ended = self.child.try_wait();
         let _ = self.child.kill();
         let _ = self.child.wait();
+        // A red witness says what the service said to its end, and whether it
+        // still ran.
+        if std::thread::panicking() {
+            for r in self.readers.drain(..) { let _ = r.join(); }
+            let of = |s: &Arc<Mutex<String>>| s.lock().map(|s| s.clone()).unwrap_or_default();
+            eprintln!("the service, ended {ended:?}:\n{}{}", of(&self.at_start), of(&self.said));
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -131,7 +139,9 @@ pub fn reply(s: &mut TcpStream) -> Option<Reply> {
             Ok(0) => return None,
             Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
                 panic!("neither an answer nor an end of the connection"),
-            Err(_) => return None,
+            // A reading the host interrupted is no end; it is asked again.
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => { eprintln!("the connection broke: {e}"); return None; }
             Ok(n) => all.extend_from_slice(&piece[..n]),
         }
     }
@@ -181,12 +191,31 @@ pub fn upgrade(s: &mut TcpStream, extra: &str) -> Reply {
 sec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n{extra}"), b"").expect("an answer")
 }
 
-pub type Socket = WebSocket<TcpStream>;
+pub type Socket = WebSocket<Whole>;
+
+/// A connection whose reading goes on when the host interrupts it.
+pub struct Whole(pub TcpStream);
+
+impl Read for Whole {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            match self.0.read(into) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                done => return done,
+            }
+        }
+    }
+}
+
+impl Write for Whole {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> { self.0.write(bytes) }
+    fn flush(&mut self) -> std::io::Result<()> { self.0.flush() }
+}
 
 /// A listener in the clear.
 pub fn listen(mut s: TcpStream, token: &str) -> Socket {
     assert_eq!(upgrade(&mut s, &bearer(token)).status, 101);
-    WebSocket::from_raw_socket(s, Role::Client, None)
+    WebSocket::from_raw_socket(Whole(s), Role::Client, None)
 }
 
 pub fn header(name: &str, value: &str) -> String { format!("{name}: {value}\r\n") }
