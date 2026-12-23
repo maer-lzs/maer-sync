@@ -807,6 +807,16 @@ fn dates_are_utc_days() {
                    (1_798_761_599, "2026-12-31"), (1_798_761_600, "2027-01-01"), (4_107_542_399, "2100-02-28"), (4_107_542_400, "2100-03-01")] {
         assert_eq!(datum(s), t);
     }
+    // Day after day through a leap year and the years beside it.
+    let mut tag = 19_358; // 2023-01-01
+    for jahr in 2023..=2025 {
+        for (m, n) in [31, if jahr == 2024 { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].into_iter().enumerate() {
+            for d in 1..=n {
+                assert_eq!(datum(tag * 86_400), format!("{jahr}-{:02}-{d:02}", m + 1));
+                tag += 1;
+            }
+        }
+    }
 }
 
 #[test]
@@ -899,5 +909,7 @@ fn every_answer_is_asked_for_the_fields_the_rows_need() {
     assert_eq!(gefragt.len(), 3, "a count, a scrape page and a page of the delta");
     assert_eq!(gefragt[0], ["identifier"], "a count needs no more");
     assert_eq!((&gefragt[1][..], &gefragt[2][..]), (&felder.map(String::from)[..], &felder.map(String::from)[..]));
-    assert!(log.borrow().iter().filter(|(_, a)| a.url.contains("advancedsearch")).all(|(_, a)| a.url.ends_with("identifier") || a.url.contains("&output=json&")));
+    for (_, a) in log.borrow().iter().filter(|(_, a)| a.url.contains("advancedsearch")) {
+        assert!(a.url.contains("&page=1&output=json&"), "{}", a.url);
+    }
 }

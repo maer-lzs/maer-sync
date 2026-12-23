@@ -231,7 +231,7 @@ fn a_date_is_read_over_the_whole_calendar() {
         assert_eq!(wartezeit(&format!("Thu, 01 {m} 2026 00:00:00 GMT")).1, Some(soll), "{m}");
         soll += n * 86_400;
     }
-    for t in ["Thu, 00 Jan 2026 00:00:00 GMT", "Thu, 01 Jan 2026 00:60:00 GMT", "Thu, 01 Jan 2026 00:00:61 GMT", "Thu, 1 Jan 2026 00:00:00 GMT"] {
+    for t in ["Thu, 00 Jan 2026 00:00:00 GMT", "Thu, 32 Jan 2026 00:00:00 GMT", "Thu, 01 Jan 2026 24:00:00 GMT", "Thu, 01 Jan 2026 00:60:00 GMT", "Thu, 01 Jan 2026 00:00:61 GMT", "Thu, 1 Jan 2026 00:00:00 GMT"] {
         assert_eq!(wartezeit(t), (None, None), "{t}");
     }
 }

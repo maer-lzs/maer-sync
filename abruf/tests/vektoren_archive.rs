@@ -208,7 +208,7 @@ fn downloads_that_are_no_whole_number_from_zero_are_left_out() {
 
 #[test]
 fn licence_urls_map_to_one_mark() {
-    let table: [(Option<&str>, &str); 18] = [
+    let table: [(Option<&str>, &str); 19] = [
         (Some("http://creativecommons.org/publicdomain/mark/1.0/"), "pdm"),
         (Some("https://creativecommons.org/publicdomain/mark/1.0"), "pdm"),
         (Some("HTTP://CreativeCommons.org/publicdomain/zero/1.0/"), "cc0"),
@@ -223,6 +223,7 @@ fn licence_urls_map_to_one_mark() {
         (Some("http://creativecommons.org/licenses/by-by/3.0/"), "unbekannt"),
         (Some("http://creativecommons.org/licenses/by-nc-by/3.0/"), "unbekannt"),
         (Some("http://creativecommons.org/licenses/nc-by/3.0/"), "unbekannt"),
+        (Some("http://creativecommons.org/licenses/by-xx/3.0/"), "unbekannt"),
         (Some("http://example.org/creativecommons.org/licenses/by/3.0/"), "unbekannt"),
         (Some("http://example.org/my-licence"), "unbekannt"),
         (Some(""), "unbekannt"),

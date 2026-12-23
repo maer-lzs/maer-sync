@@ -729,3 +729,15 @@ fn a_catalog_that_cannot_be_opened_ends_the_program_with_1() {
     assert!(text.contains("cannot be opened") && !text.contains("lauf quelle="), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_program_asks_for_ten_thousand_records_a_page() {
+    // Measured: a scrape page of 100 may be the answer to another question.
+    let urls = Rc::new(RefCell::new(vec![]));
+    let mut a = aufbau("page-size", archive_downloads(2, 1000, urls.clone()), T0_MS);
+    for art in [Art::Voll, Art::Delta] {
+        assert_eq!(a.programm.ein_lauf("otr", art, false).ausgang, Ok(()));
+    }
+    let u = urls.borrow();
+    assert!(u.len() == 3 && u[0].contains("&rows=0&") && u[1].ends_with("&count=10000") && u[2].contains("&rows=10000&"), "{u:?}");
+}

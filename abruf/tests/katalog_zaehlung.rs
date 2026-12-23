@@ -148,6 +148,23 @@ fn c5_a_record_added_while_reading_passes_on_the_second_scrape_count() {
 }
 
 #[test]
+fn c12_a_double_beside_the_full_count_is_refused() {
+    // As many distinct records as counted, and one of them twice.
+    let mut v = ids(3);
+    v.push(v[0].clone());
+    let (b, _) = voll("c12", 3, vec![3], v, 1000);
+    assert_eq!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 3, gelesen: 4, eindeutig: 3, toleranz: 0 }), "{}", b.zeile());
+}
+
+#[test]
+fn c13_a_page_behind_the_count_is_still_read() {
+    // Three counted and read, and the page names another: the record on it
+    // came while the pages were read.
+    let (b, _) = voll("c13", 4, vec![3, 4], ids(4), 3);
+    assert_eq!((b.ausgang.clone(), b.gelesen), (Ok(()), 4), "{}", b.zeile());
+}
+
+#[test]
 fn c6_only_the_first_page_names_the_count() {
     // Three pages of two; the later pages name only the rest.
     let (b, _) = voll("c6", 5, vec![5], ids(5), 2);

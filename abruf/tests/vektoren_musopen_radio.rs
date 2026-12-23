@@ -171,6 +171,7 @@ fn musopen_composer_as_the_app() {
     for (field, title, want) in table {
         assert_eq!(musopen::composer(field, title).as_deref(), want, "{field:?} | {title}");
     }
+    assert_eq!(musopen::composer(Some("Performer: A B; Author: Franz Liszt"), "Sonata").as_deref(), Some("Franz Liszt"));
     // A name has four words at most.
     assert_eq!(musopen::composer(Some("Carl Maria von Weber"), "Oberon").as_deref(), Some("Carl Maria von Weber"));
     assert_eq!(musopen::composer(Some("Carl Maria Friedrich von Weber"), "Oberon"), None);
@@ -488,4 +489,5 @@ fn musopen_artist_text_parts_and_names() {
     assert_eq!(a("1 < 2").as_deref(), Some("1 < 2"));
     assert_eq!(a("a <> b<i>c</i>").as_deref(), Some("a <> bc"));
     assert_eq!(a("a<brown>b<br>c<br  >d").as_deref(), Some("ab; c; d"));
+    assert_eq!((a("a<br").as_deref(), a("a<br ").as_deref()), (Some("a<br"), Some("a<br")), "a text that ends in a tag");
 }

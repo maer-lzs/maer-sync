@@ -240,6 +240,7 @@ fn r9_a_delta_of_gutenberg_asks_nothing() {
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!((a.log.borrow().len(), a.k.version("gutenberg").unwrap()), vorher, "a delta asked the mirror or wrote");
     assert!(b.zeile().contains("art=delta gelesen=0"), "{}", b.zeile());
+    assert_eq!(a.k.last_run("gutenberg", "delta").unwrap(), Some(a.clock.jetzt_ms() / 1000), "the day is kept as run");
 }
 
 #[test]
