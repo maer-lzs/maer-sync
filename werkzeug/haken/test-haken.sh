@@ -565,6 +565,34 @@ verdict pass "$(clone_push "$SECOND" "kind=final result=green cases=9 tree=other
 verdict "$((before + 3))" "$(notes_there)" "P31 origin holds the note of every push"
 "$GIT" fetch -q origin; "$GIT" reset -q --hard origin/dev
 
+# P32: a question git does not answer is no clean answer. The git here fails
+# for the command BREAK names, from the moment the file DUMB is there.
+mkdir "$WORK/dumb"; DUMB="$WORK/dumb/on"
+printf '#!/bin/bash\n[ -e "$DUMB" ] && case "$*" in $BREAK) exit 128 ;; esac\nexec %s "$@"\n' "$GIT" > "$WORK/dumb/git"
+chmod 755 "$WORK/dumb/git"
+export DUMB
+unanswered() {
+    local reason="$1" broken="$2" run="$3" name="$4"
+    "$GIT" commit -q --allow-empty -m "A commit nobody can ask about"
+    verdict "refuse:$reason" "$(PATH="$WORK/dumb:$PATH" BREAK="$broken" run_push "$run")" "P32 $name"
+    rm -f "$DUMB"; "$GIT" reset -q --hard origin/dev
+}
+unanswered "changed during the run" 'none' "$green; echo more >> docs/base.md" "the lever: the other git answers as well"
+touch "$DUMB"; unanswered "cannot be asked" 'status*' "$green" "push.sh cannot ask what changed before the run"
+unanswered "cannot be asked" 'status*' "touch $DUMB; $green" "push.sh cannot ask what changed after the run"
+touch "$DUMB"; unanswered "cannot be listed" 'rev-list*' "$green" "push.sh cannot list the commits it pushes"
+touch "$DUMB"; unanswered "origin does not answer" 'ls-remote*heads*' "$green" "push.sh cannot ask origin for the branch"
+touch "$DUMB"; unanswered "origin does not answer" 'ls-remote*notes*' "$green" "push.sh cannot ask origin for the notes"
+touch "$DUMB"; unanswered "cannot be taken in" 'notes*merge*' "$green" "push.sh cannot take in the notes of origin"
+"$GIT" commit -q --allow-empty -m "A commit nobody can ask about"
+"$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=$("$GIT" rev-parse "HEAD^{tree}")" HEAD
+touch "$DUMB"
+if printf 'refs/heads/dev %s refs/heads/dev %s\n' "$("$GIT" rev-parse HEAD)" "$("$GIT" rev-parse origin/dev)" \
+    | PATH="$WORK/dumb:$PATH" BREAK='rev-list*' LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+rm -f "$DUMB"
+verdict "refuse:cannot be listed" "$got" "P32 the push hook cannot list the commits"
+"$GIT" reset -q --hard origin/dev
+
 # P12: the notes only move forward. Without notes on the remote there is
 # nothing to move, and the case counts as not measured.
 if "$GIT" ls-remote --exit-code origin refs/notes/lauf >/dev/null 2>&1; then :; else
