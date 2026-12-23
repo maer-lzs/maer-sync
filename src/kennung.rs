@@ -20,10 +20,10 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::authorization::zufall;
+use crate::authorization::{hex, zufall};
 use crate::clock;
 use crate::identity::{decide, fingerprint, public_of};
-use crate::store::{Store, StoreError};
+use crate::store::Store;
 use crate::wege::{base64, base64_lesen};
 
 pub const KEY_NAME: &str = "identity.key";
@@ -80,26 +80,45 @@ restore the file or move it aside deliberately.", pfad.display(), roh.len())));
     Ok(Some(k))
 }
 
-/// Den Schlüssel hinlegen, nur für den Eigentümer, **ohne ein Fenster, in dem
-/// er weiter offen steht.**
+/// Lay down a key, for its owner alone, in the place of whatever is there.
+pub fn write_key(path: &Path, private: &[u8; 32]) -> Result<(), RefusedToServe> {
+    lay_beside(path, private)?.put_in_place()
+}
+
+/// A key that is whole and on the disk, but not yet at its place. Dropped
+/// before that, it is gone.
+struct Beside<'a> { file: PathBuf, place: &'a Path }
+
+/// Writing into the file itself would leave half a key when it is interrupted,
+/// and the service would not start with one.
 ///
-/// Die Rechte stehen an einem frischen Deskriptor und nicht in einem `chmod`
-/// hinterher: zwischen einem Öffnen und einem `chmod` existiert die Datei mit
-/// der Maske des Prozesses, und ein Schlüssel, den die Welt eine Millisekunde
-/// lesen konnte, war für die Welt lesbar.
-pub fn write_key(pfad: &Path, privat: &[u8; 32]) -> Result<(), RefusedToServe> {
-    if let Some(ordner) = pfad.parent() {
-        std::fs::create_dir_all(ordner).map_err(|e| RefusedToServe(
-            format!("the directory for {} cannot be made ({e})", pfad.display())))?;
+/// The rights are set as the file is made and not afterwards: in between, it
+/// would be readable for others.
+fn lay_beside<'a>(place: &'a Path, private: &[u8; 32]) -> Result<Beside<'a>, RefusedToServe> {
+    let failed = |e: std::io::Error| RefusedToServe(format!("{} cannot be written ({e})", place.display()));
+    if let Some(folder) = place.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| RefusedToServe(
+            format!("the directory for {} cannot be made ({e})", place.display())))?;
     }
-    let mut datei = std::fs::OpenOptions::new()
-        .write(true).create(true).truncate(true).mode(KEY_MODE)
-        .open(pfad)
-        .map_err(|e| RefusedToServe(format!("{} cannot be written ({e})", pfad.display())))?;
-    datei.write_all(base64(privat).as_bytes())
-        .and_then(|_| datei.write_all(b"\n"))
-        .map_err(|e| RefusedToServe(format!("{} cannot be written ({e})", pfad.display())))?;
-    Ok(())
+    let name = hex(&zufall(16).map_err(RefusedToServe)?);
+    let beside = Beside { file: place.with_file_name(format!("{KEY_NAME}.{name}")), place };
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(KEY_MODE)
+        .open(&beside.file).map_err(failed)?;
+    file.write_all((base64(private) + "\n").as_bytes()).and_then(|()| file.sync_all()).map_err(failed)?;
+    Ok(beside)
+}
+
+impl Beside<'_> {
+    fn put_in_place(self) -> Result<(), RefusedToServe> {
+        let folder = self.place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        std::fs::rename(&self.file, self.place)
+            .and_then(|()| std::fs::File::open(folder)?.sync_all())
+            .map_err(|e| RefusedToServe(format!("{} cannot be written ({e})", self.place.display())))
+    }
+}
+
+impl Drop for Beside<'_> {
+    fn drop(&mut self) { let _ = std::fs::remove_file(&self.file); }
 }
 
 /// Sagen, nicht darüber abweisen.
@@ -127,7 +146,7 @@ pub fn open_identity(laden: &mut Store, pfad: &Path)
         .transpose()
         .map_err(RefusedToServe)?;
     let gemerkt = laden.remembered_key()
-        .map_err(|e: StoreError| RefusedToServe(format!("the store cannot be read ({e:?})")))?;
+        .map_err(|e| RefusedToServe(format!("the store cannot be read ({e})")))?;
 
     let urteil = decide(gefunden.as_deref(), gemerkt.as_deref());
     if !urteil.may_serve {
@@ -148,7 +167,7 @@ pub fn open_identity(laden: &mut Store, pfad: &Path)
 
     if urteil.name == "make_one" || urteil.name == "remember" {
         laden.remember_key(&gefunden)
-            .map_err(|e| RefusedToServe(format!("the store cannot be written ({e:?})")))?;
+            .map_err(|e| RefusedToServe(format!("the store cannot be written ({e})")))?;
         eprintln!("this service now answers as {gefunden}");
     } else {
         eprintln!("serving as {gefunden}");
@@ -172,9 +191,9 @@ device will have to accept again, run `key --new`.", pfad.display())));
     };
     let gefunden = fingerprint(&public_of(&privat)).map_err(RefusedToServe)?;
     let war = laden.remembered_key()
-        .map_err(|e| RefusedToServe(format!("the store cannot be read ({e:?})")))?;
+        .map_err(|e| RefusedToServe(format!("the store cannot be read ({e})")))?;
     laden.remember_key(&gefunden)
-        .map_err(|e| RefusedToServe(format!("the store cannot be written ({e:?})")))?;
+        .map_err(|e| RefusedToServe(format!("the store cannot be written ({e})")))?;
     Ok((gefunden, war))
 }
 
@@ -192,9 +211,15 @@ pub fn make_new(laden: &mut Store, pfad: &Path)
     -> Result<(String, Option<String>, Option<String>), RefusedToServe>
 {
     let war = laden.remembered_key()
-        .map_err(|e| RefusedToServe(format!("the store cannot be read ({e:?})")))?;
+        .map_err(|e| RefusedToServe(format!("the store cannot be read ({e})")))?;
+    let mut neu = [0u8; 32];
+    neu.copy_from_slice(&zufall(32).map_err(RefusedToServe)?);
+    let gefunden = fingerprint(&public_of(&neu)).map_err(RefusedToServe)?;
+    // The new key is on the disk before the old one moves aside.
+    let fresh = lay_beside(pfad, &neu)?;
     let mut behalten = None;
-    if pfad.exists() {
+    if pfad.try_exists().map_err(|e| RefusedToServe(format!(
+        "whether there is a key file at {} cannot be told ({e})", pfad.display())))? {
         let marke = clock::mark();
         let name = pfad.file_name().and_then(|n| n.to_str()).unwrap_or("identity.key");
         let mut ziel = pfad.with_file_name(format!("{name}.was-{marke}"));
@@ -208,11 +233,8 @@ pub fn make_new(laden: &mut Store, pfad: &Path)
             pfad.display())))?;
         behalten = Some(ziel.display().to_string());
     }
-    let mut neu = [0u8; 32];
-    neu.copy_from_slice(&zufall(32).map_err(RefusedToServe)?);
-    write_key(pfad, &neu)?;
-    let gefunden = fingerprint(&public_of(&neu)).map_err(RefusedToServe)?;
+    fresh.put_in_place()?;
     laden.remember_key(&gefunden)
-        .map_err(|e| RefusedToServe(format!("the store cannot be written ({e:?})")))?;
+        .map_err(|e| RefusedToServe(format!("the store cannot be written ({e})")))?;
     Ok((gefunden, war, behalten))
 }
