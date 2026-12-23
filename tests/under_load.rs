@@ -212,6 +212,34 @@ fn a_peer_that_is_no_address_is_not_believed() {
     assert_eq!(adresse_aus(None, Some("198.51.100.1"), &trusted), "-");
 }
 
+/// What cannot be read is no attempt: it says what its own path wants, and
+/// however often it comes, the account behind it can still sign in. While a
+/// caller is held back it is told so, whatever else is wrong.
+#[test]
+fn a_request_nobody_can_read_counts_nothing_and_a_lock_comes_first() {
+    let mut h = Host::new();
+    let mut s = h.session();
+    let of = |path: &str| if path == "/v1/token" { "this path wants an owner and a proof" }
+                          else { "this path wants an owner, the current credential and the new one" };
+    let new = json!({ "proof": maer_sync::wege::base64(&[1; 32]), "salt": maer_sync::wege::base64(&[2; 16]), "kdf": "pbkdf2-hmac-sha256", "rounds": 600_000 });
+    for (path, body) in [("/v1/token", json!({ "owner": "anna" })), ("/v1/password", json!({ "owner": "anna", "current": {}, "new": new })),
+                         ("/v1/token", json!({ "secret": SECRET })), ("/v1/password", json!({ "current": { "secret": SECRET }, "new": new })),
+                         ("/v1/token", json!("")), ("/v1/password", json!(""))] {
+        for _ in 0..=GRENZE {
+            let said = h.ask(&mut s, "POST", path, None, body.to_string().as_bytes());
+            assert_eq!(said, (400, json!({ "reason": of(path) })), "{path} {body}");
+        }
+    }
+    assert!(matches!(h.step(&mut s, "POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes()), Step::Derive(_)));
+
+    let now = (h.app.uhr)();
+    let address = adresse_aus(Some(HERE), None, &[]);
+    for _ in 0..GRENZE { h.app.versuche.fehlschlag("anna", &address, now); }
+    for (path, body) in [("/v1/token", json!({ "owner": "anna" })), ("/v1/password", json!({ "owner": "anna", "new": {} }))] {
+        assert_eq!(h.ask(&mut s, "POST", path, None, body.to_string().as_bytes()).0, 429, "{path}");
+    }
+}
+
 #[test]
 fn ten_devices_of_a_household_sign_in_from_one_address() {
     let mut h = Host::new();

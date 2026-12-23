@@ -7,6 +7,8 @@
 //! allocator, because address space nobody touches does not show as memory in
 //! use, and on a small host it runs out all the same.
 
+mod common;
+
 use maer_sync::load::{read, NotRead, Pot, PACE, POT_BYTES};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -65,11 +67,36 @@ fn a_refusal_without_a_comparison_costs_what_one_with_it_costs() {
     assert!(compared.abs_diff(spent) < 1 << 20, "{compared} bytes against {spent}");
 }
 
-/// One witness for both, so nothing else in this program allocates beside it.
+/// A document inside a session stands sealed and open for a moment, and never
+/// a third time: the sealed one is given up before it is stored.
+fn a_sealed_document_is_given_up_once_it_is_open() {
+    use common::{outer, Host};
+    const SIZE: usize = 8 * 1024 * 1024;
+    let mut h = Host::new();
+    let token = h.token();
+    let mut s = h.session();
+    let mut body = vec![b'a'; SIZE];
+    (body[0], body[SIZE - 1]) = (b'"', b'"');
+    let head = serde_json::json!({ "method": "PUT", "target": "/v1/doc/stands",
+        "headers": { "x-maer-format": "1", "authorization": format!("Bearer {token}") } });
+    let frame = maer_sync::frames::pack(&head, &body).unwrap();
+    drop(body);
+    let request = outer(&s.send.encrypt_with_ad(b"", &frame).unwrap(), Some(&s.name));
+    drop(frame);
+    let before = HELD.load(Ordering::SeqCst) - SIZE;
+    MOST.store(before, Ordering::SeqCst);
+    let maer_sync::wege::Step::Done(a) = h.app.begin(request) else { panic!("parked") };
+    let most = MOST.load(Ordering::SeqCst) - before;
+    assert_eq!(common::open(&mut s, &a).0, 200);
+    assert!(most >= 2 * SIZE && most < 2 * SIZE + SIZE / 2, "{} MiB for a document of {} MiB", most >> 20, SIZE >> 20);
+}
+
+/// One witness for all of them, so nothing else in this program allocates beside it.
 #[test]
 fn what_is_counted_at_the_allocator_stays_small_and_even() {
     announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_itself();
     a_refusal_without_a_comparison_costs_what_one_with_it_costs();
+    a_sealed_document_is_given_up_once_it_is_open();
 }
 
 fn announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_itself() {

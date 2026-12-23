@@ -511,3 +511,30 @@ fn a_catalog_that_opens_and_cannot_be_read_is_503_with_a_time() {
         }
     }
 }
+
+/// What was asked and what came of it, for every answer the catalog gives.
+#[test]
+fn every_answer_of_the_catalog_leaves_its_line() {
+    let mut st = stand("lines", |k| {
+        for n in 1..=3 { k.write_run("otr", &rows("otr", n), false).unwrap(); }
+        k.prune("otr", 2).unwrap();
+    });
+    let mut said = |query: &str, tag: Option<&str>| {
+        let mut a = Anfrage::neu("GET", "/v1/katalog/otr").mit_frage(query).mit_kopf("Authorization", &format!("Bearer {}", st.token));
+        if let Some(t) = tag { a = a.mit_kopf("If-None-Match", t); }
+        let status = st.app.http(&a).status;
+        let lines: Vec<String> = st.app.protokoll.drain(..).filter(|z| z.art == maer_sync::protokoll::Art::Meldung).map(|z| z.satz).collect();
+        (status, lines)
+    };
+    for (query, tag, kind, status) in [
+        ("", None, "voll", 200), ("anzahl=1", None, "voll", 200), ("seit=2", None, "delta", 200), ("", Some("\"1-otr-3\""), "voll", 304),
+        ("seit=0", None, "delta", 410), ("seit=9", None, "delta", 400),
+    ] {
+        assert_eq!(said(query, tag), (status, vec![format!("katalog quelle=otr art={kind} status={status}")]), "{query:?}");
+    }
+    assert_eq!(said("anzahl=0", None), (400, vec![]), "what was not asked in its form is only an access");
+    std::fs::write(&st.katalog, b"no catalog").unwrap();
+    let (status, lines) = said("", None);
+    assert_eq!((status, lines.len()), (503, 1), "{lines:?}");
+    assert!(lines[0].starts_with("katalog quelle=otr unreadable: "), "{lines:?}");
+}

@@ -42,6 +42,10 @@ fn a_token_that_cannot_be_looked_up_is_not_refused() {
     }
     assert_eq!(h.ask(&mut s, "GET", "/v1/doc/stands", Some(&token), b"").0, 500);
     assert!(!h.app.sessions.is_proven(&s.name), "nothing was shown");
+    h.app.plain_ways = false;
+    h.lines();
+    assert_eq!(h.plain("GET", "/v1/doc/stands", "", &token, b"").status, 426, "a closed way asks the store nothing");
+    assert!(h.lines().1.is_empty());
 }
 
 #[test]

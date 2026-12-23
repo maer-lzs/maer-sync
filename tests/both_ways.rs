@@ -77,7 +77,8 @@ fn an_envelope_has_a_line_only_when_it_fails_and_says_the_same_on_both_ways() {
             (400, json!({ "reason": "this is not a request" })), (400, json!({ "reason": "this is not a sealed message" })),
             (410, json!({ "reason": "this session has ended" })), (413, json!({ "reason": "a handshake is not this large" }))],
             "begun on {began}, carried on {carried}");
-        let (access, _) = h.lines();
+        let (access, other) = h.lines();
+        assert_eq!(other, [format!("sealed message refused from={}", common::HERE)], "{carried}: noise under a name is said");
         assert_eq!(access.len(), said.len(), "{access:?}");
         for (line, (status, _)) in access.iter().zip(&said) {
             assert!(line.contains(&format!(" session=- inner=false method=POST path={carried} scope=- status={status} ")), "{line}");
@@ -143,5 +144,22 @@ fn what_is_no_handshake_costs_nobody_their_place_in_a_full_house() {
         }
         h.session();
         assert_eq!(held.iter().filter(|n| h.app.sessions.is_live(n)).count(), 2, "{way}: a real one gets a place, so the house was full");
+    }
+}
+
+/// The largest body a host takes is one it takes, and a sign-in of just that
+/// size is parked like any other.
+#[test]
+fn a_body_of_just_the_largest_size_is_carried() {
+    for way in ["/v1/session", "/v2/session"] {
+        let mut h = Host::new();
+        h.way = way;
+        h.app.max_body_bytes = if way == "/v1/session" { 48 } else { 1248 };
+        let mut s = h.session();
+        let body = sign_in("anna", SECRET).to_string();
+        let frame = maer_sync::frames::pack(&json!({ "method": "POST", "target": "/v1/token", "headers": {} }), body.as_bytes()).unwrap();
+        let sealed = s.send.encrypt_with_ad(b"", &frame).unwrap();
+        h.app.max_body_bytes = sealed.len();
+        assert!(matches!(h.app.begin(common::outer_on(way, &sealed, Some(&s.name))), Step::Derive(_)), "{way}");
     }
 }
