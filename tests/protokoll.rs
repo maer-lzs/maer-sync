@@ -3,13 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Was der Betreiber sieht, gegen die an der Python-Fassung gemessene Tafel.
+//! What the operator sees, against the recorded table.
 //!
-//! **Regel 3, und sie hat zwei Haelften.** Die eine: kein Fehler verschwindet
-//! spurlos, also hinterlaesst jede Abweisung ihre Zeile. Die andere, und sie
-//! ist die gefaehrlichere: eine Zeile nennt NIE ein Zeichen, ein Geheimnis
-//! oder einen Koerper. Das Protokoll ist die Stelle, an der ein Wert in
-//! Dateien wandert, die jemand anders liest.
+//! Two halves. No failure goes without a trace, so every refusal leaves its
+//! line. And a line never names a token, a secret or a body: the log is where a
+//! value ends up in files that somebody else reads.
 
 mod common;
 
@@ -51,10 +49,10 @@ fn aufbauen() -> Stand {
 
 fn mit_quelle(mut a: Anfrage) -> Anfrage { a.client = Some(QUELLE.into()); a }
 
-/// Was die Rust-Fassung fuer einen Fall schreibt, als (Stufe, Satz).
+/// What the service writes for a case, as (level, sentence).
 ///
-/// Nur die MELDUNGEN: die Tafel ist an Python gemessen, und Python schreibt
-/// keine Zugriffszeilen. Die Zugriffe hat `tests/zugriff.rs`.
+/// Only the messages: the table knows no access lines. `tests/zugriff.rs` has
+/// those.
 fn zeilen(app: &mut App) -> Vec<(String, String)> {
     app.protokoll.drain(..)
         .filter(|z| z.art == Art::Meldung)
@@ -63,7 +61,7 @@ fn zeilen(app: &mut App) -> Vec<(String, String)> {
 }
 
 #[test]
-fn jede_abweisung_hinterlaesst_die_zeile_der_python_fassung() {
+fn every_refusal_leaves_the_recorded_line() {
     let t = tafel();
     let faelle = t["faelle"].as_array().expect("faelle");
     assert!(faelle.len() >= 11, "die Tafel ist geschrumpft: {}", faelle.len());
@@ -71,7 +69,7 @@ fn jede_abweisung_hinterlaesst_die_zeile_der_python_fassung() {
     let z = st.zeichen.clone();
     let mit = format!("Bearer {z}");
 
-    // Die Faelle in der Reihenfolge der Tafel, mit denselben Anfragen.
+    // The cases in the order of the table, with the same requests.
     let mut tun: Vec<(&str, Box<dyn Fn(&mut App)>)> = Vec::new();
     tun.push(("ohne Zeichen an ein Schriftstueck", Box::new(|app: &mut App| {
         app.http(&mit_quelle(Anfrage::neu("GET", "/v1/doc/playback")));
@@ -82,9 +80,9 @@ fn jede_abweisung_hinterlaesst_die_zeile_der_python_fassung() {
         app.http(&mit_quelle(Anfrage::neu("GET", "/v1/doc/playback")
             .mit_kopf("authorization", "Bearer unsinnszeichen")));
     })));
-    // Seit Fassung 6 spricht die Anmeldung nur INNEN (von aussen 426, ohne
-    // Satz). Gefragt ist hier der Satz, den sie hinterlaesst, und der ist
-    // innen derselbe wie in der Tafel der Python-Fassung.
+    // Since version 6 signing in speaks only inside a session (426 from outside,
+    // without a sentence). What is asked here is the sentence it leaves, and
+    // inside it is the one of the table.
     tun.push(("eine Anmeldung mit falschem Geheimnis", Box::new(|app: &mut App| {
         app.http(&mit_quelle(Anfrage::neu("POST", "/v1/token")
             .mit_koerper(br#"{"owner": "anna", "secret": "falschgeheim"}"#).von_innen()));
@@ -106,7 +104,7 @@ fn jede_abweisung_hinterlaesst_die_zeile_der_python_fassung() {
         pruefe(name, will, zeilen(&mut st.app));
     }
 
-    // Die Schrieb-Faelle brauchen den Besitzer und teils einen Stand.
+    // The cases that write need the owner, and some of them a document.
     let schrieb = |pfad: &str, frage: &str, koerper: &[u8]| -> Anfrage {
         mit_quelle(Anfrage::neu("PUT", pfad).mit_frage(frage)
             .mit_kopf("authorization", &mit).mit_kopf("x-maer-format", "1")
@@ -136,7 +134,7 @@ fn jede_abweisung_hinterlaesst_die_zeile_der_python_fassung() {
            faelle.iter().find(|f| f["name"] == "ein Schrieb, den das Tor abweist").unwrap(),
            zeilen(&mut st.app));
 
-    // Und die zwei Horcher.
+    // The two listeners.
     let leer: BTreeMap<String, String> = BTreeMap::new();
     let (_h, _) = st.app.horcher_oeffnen("/v1/changes", &leer, Some(QUELLE));
     pruefe("ein Horcher ohne Zeichen",
@@ -158,7 +156,7 @@ fn pruefe(name: &str, will: &Value, hat: Vec<(String, String)>) {
         assert_eq!(stufe, w["stufe"].as_str().unwrap(), "{name}: Stufe");
         assert_eq!(satz, w["nachricht"].as_str().unwrap(), "{name}: Satz");
     }
-    // Die gefaehrlichere Haelfte: was NIE in einer Zeile steht.
+    // What never stands in a line.
     if let Some(nie) = will.get("darf_nicht_enthalten").and_then(|x| x.as_array()) {
         for wort in nie {
             let w = wort.as_str().unwrap();
@@ -205,12 +203,11 @@ fn a_statement_ends_where_its_parenthesis_closes() {
     assert_eq!(statements(code), [r#"Zeile::hinweis(format!("a :) \" b {}", f(x)))"#, "Zeile::warnung(text)"]);
 }
 
-/// Ein Zaun ueber dem QUELLTEXT, nicht ueber einem Lauf: die Woerter, die nie
-/// in eine Zeile gehoeren, stehen in keiner Protokoll-Anweisung. Ein Lauf
-/// prueft die Faelle, die er faehrt; dieser Zaun prueft die, die noch niemand
-/// gefahren hat.
+/// A fence over the source and not over a run: the words that never belong into
+/// a line stand in no statement that logs. A run checks the cases it drives; this
+/// checks the ones nobody has driven yet.
 #[test]
-fn keine_protokoll_anweisung_nennt_ein_zeichen_ein_geheimnis_oder_einen_koerper() {
+fn no_statement_that_logs_names_a_token_a_secret_or_a_body() {
     let mut anweisungen = Vec::new();
     for e in std::fs::read_dir("src").expect("src/") {
         let p = e.unwrap().path();

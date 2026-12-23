@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Das Urteil ueber eine geprobte Rueckkehr.
+//! The verdict on a rehearsed return.
 //!
-//! Der Zeuge, auf den es ankommt, ist nicht "passt erkennt Gleichheit",
-//! sondern: **eine Probe, die nicht laufen konnte, besteht nicht.** Ein Werk
-//! mit zwei Ausgaengen meldet eines Tages "passt" fuer eine Probe, die nie
-//! stattgefunden hat, und dann ist die Sicherung so gut wie keine.
+//! What counts is not that it knows two equal sides, but that a rehearsal that
+//! could not run does not pass. With only two outcomes, one that never took place
+//! would one day be told as a fit.
 
 use maer_sync::restore::{self as rk, restore_verdict};
 use serde_json::Value;
@@ -26,7 +25,7 @@ fn karte(v: &Value) -> Option<BTreeMap<String, i64>> {
 }
 
 #[test]
-fn die_drei_ausgaenge_heissen_auf_beiden_seiten_gleich() {
+fn the_three_outcomes_have_the_recorded_names() {
     let v = lese();
     assert_eq!(v["ausgaenge"]["FITS"].as_str(), Some(rk::FITS));
     assert_eq!(v["ausgaenge"]["DIFFERS"].as_str(), Some(rk::DIFFERS));
@@ -35,7 +34,7 @@ fn die_drei_ausgaenge_heissen_auf_beiden_seiten_gleich() {
 }
 
 #[test]
-fn jeder_fall_urteilt_wie_die_python_seite_und_sagt_denselben_satz() {
+fn every_case_gets_the_recorded_verdict_and_sentence() {
     let v = lese();
     for f in v["faelle"].as_array().unwrap() {
         let aus = karte(&f["backed_up"]);
@@ -49,9 +48,8 @@ fn jeder_fall_urteilt_wie_die_python_seite_und_sagt_denselben_satz() {
 }
 
 #[test]
-fn eine_probe_die_nicht_laufen_konnte_besteht_nicht() {
-    // DER Zeuge. Drei Wege, auf denen eine Probe nicht stattfindet, und keiner
-    // von ihnen darf bestehen.
+fn a_rehearsal_that_could_not_run_does_not_pass() {
+    // Three ways in which a rehearsal does not take place, and none may pass.
     let leer: BTreeMap<String, i64> = BTreeMap::new();
     let voll: BTreeMap<String, i64> = [("a".to_string(), 10)].into_iter().collect();
 
@@ -68,22 +66,22 @@ fn eine_probe_die_nicht_laufen_konnte_besteht_nicht() {
                "nichts mit nichts verglichen ist die Messung, die wie ein Erfolg aussieht");
     assert!(!leere_sicherung.passed());
 
-    // Und die Gegenrichtung, damit der Zeuge nicht einfach alles ablehnt:
+    // The other direction, so this case does not simply refuse everything.
     let passt = restore_verdict(Some(&voll), Some(&voll), None);
     assert_eq!(passt.outcome, rk::FITS);
     assert!(passt.passed());
 }
 
 #[test]
-fn ein_unterschied_wird_benannt_und_nicht_nur_gezaehlt() {
+fn a_difference_is_named_and_not_only_counted() {
     let a: BTreeMap<String, i64> = [("eins".to_string(), 10), ("zwei".to_string(), 20)]
         .into_iter().collect();
     let b: BTreeMap<String, i64> = [("eins".to_string(), 10), ("zwei".to_string(), 21)]
         .into_iter().collect();
     let u = restore_verdict(Some(&a), Some(&b), None);
     assert_eq!(u.outcome, rk::DIFFERS);
-    // Der Satz nennt das Dokument und beide Zahlen: wer nur "1 von 2" liest,
-    // weiss nicht, wo er suchen soll.
+    // The sentence names the document and both numbers: "1 of 2" alone does not
+    // say where to look.
     assert!(u.reason.contains("zwei"), "{}", u.reason);
     assert!(u.reason.contains("20 bytes out"), "{}", u.reason);
     assert!(u.reason.contains("21 bytes back"), "{}", u.reason);

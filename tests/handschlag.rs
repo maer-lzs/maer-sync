@@ -3,18 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Handschlag gegen sich selbst, nachdem er gegen fremde Zahlen bestanden hat.
+//! The handshake against itself: the cases a vector does not reach because it
+//! brings fixed keys. A freshly made pair, two handshakes side by side, and the
+//! counter that keeps a nonce from holding twice.
 //!
-//! Die Reihenfolge ist dieselbe wie auf der Python-Seite und sie ist der Punkt:
-//! `tests/vektoren.rs` spielt zuerst die zwei veröffentlichten Vektoren byte
-//! für byte nach, denn ein Rundlauf beweist nur, dass eine Konstruktion mit
-//! sich selbst übereinstimmt, und eine Konstruktion, die nicht ganz Noise ist,
-//! stimmt mit sich selbst vollkommen überein.
-//!
-//! Was hier steht, sind die drei Fälle, die ein Vektor NICHT erreicht, weil er
-//! feste Schlüssel mitbringt: ein frisch erzeugtes Paar, zwei Handschläge
-//! nebeneinander, und der Zähler, der verhindert, dass ein Nonce zweimal gilt.
-//! Die Zählung der 126 hat sie als ungedeckt ausgewiesen.
+//! `tests/vektoren.rs` replays the two published vectors byte for byte and
+//! carries the weight: a round trip only shows that a construction agrees with
+//! itself, and one that is not quite Noise does so perfectly.
 
 use maer_sync::authorization::zufall;
 use maer_sync::handshake::HandshakeState;
@@ -26,7 +21,7 @@ fn schluessel() -> [u8; 32] {
     k
 }
 
-/// Ein Paar mit frischen Schlüsseln, so wie ein Gerät und ein Dienst es machen.
+/// A pair with fresh keys, as a device and a service make it.
 fn paar() -> (HandshakeState, HandshakeState) {
     let statisch = schluessel();
     let rufer = HandshakeState::new(true, b"", None, Some(public_of(&statisch)), None)
@@ -37,7 +32,7 @@ fn paar() -> (HandshakeState, HandshakeState) {
 }
 
 #[test]
-fn ein_frisches_paar_versteht_sich_in_beide_richtungen() {
+fn a_fresh_pair_reads_each_other_in_both_directions() {
     let (mut rufer, mut dienst) = paar();
     dienst.read_message(&rufer.write_message(b"hallo").expect("erste")).expect("gelesen");
     rufer.read_message(&dienst.write_message(b"da").expect("zweite")).expect("gelesen");
@@ -55,18 +50,17 @@ fn ein_frisches_paar_versteht_sich_in_beide_richtungen() {
 }
 
 #[test]
-fn zwei_handschlaege_sehen_nie_gleich_aus() {
-    // Ohne ein frisches Kurzzeit-Paar je Handschlag faellt die ganze
-    // Konstruktion zusammen, und kein Rundlauf wuerde es bemerken: beide
-    // Seiten kaemen weiter sauber zueinander.
+fn two_handshakes_never_look_the_same() {
+    // Without a fresh ephemeral pair for every handshake the construction falls
+    // apart, and no round trip notices: both sides still reach each other.
     let (mut erster, _) = paar();
     let (mut zweiter, _) = paar();
     assert_ne!(erster.write_message(b"x").expect("erste"),
                zweiter.write_message(b"x").expect("zweite"),
                "derselbe Text, zwei Handschlaege, zwei verschiedene Nachrichten");
 
-    // Und auch dann, wenn beide DENSELBEN Dienst rufen: der Unterschied darf
-    // nicht am statischen Schluessel haengen, sondern am Kurzzeit-Schluessel.
+    // Also when both call the same service: the difference must not come from
+    // the static key but from the ephemeral one.
     let statisch = schluessel();
     let oeffentlich = public_of(&statisch);
     let mut a = HandshakeState::new(true, b"", None, Some(oeffentlich), None).expect("a");
@@ -76,9 +70,9 @@ fn zwei_handschlaege_sehen_nie_gleich_aus() {
 }
 
 #[test]
-fn der_zaehler_rueckt_vor_damit_kein_nonce_zweimal_gilt() {
-    // Ein Nonce, der sich wiederholt, gibt bei ChaCha20-Poly1305 den
-    // Schluesselstrom preis. Ein Rundlauf mit EINER Nachricht sieht das nie.
+fn the_counter_moves_so_no_nonce_holds_twice() {
+    // A nonce that repeats gives away the key stream of ChaCha20-Poly1305. A
+    // round trip with one message never sees it.
     let (mut rufer, mut dienst) = paar();
     dienst.read_message(&rufer.write_message(b"").expect("erste")).expect("gelesen");
     rufer.read_message(&dienst.write_message(b"").expect("zweite")).expect("gelesen");
@@ -90,9 +84,8 @@ fn der_zaehler_rueckt_vor_damit_kein_nonce_zweimal_gilt() {
     let dann = hin.encrypt_with_ad(b"", b"gleich").expect("siegeln");
     assert_ne!(erst, dann, "derselbe Klartext darf nicht zweimal gleich versiegelt werden");
 
-    // Und beide gehen beim Empfaenger der Reihe nach auf. Ohne diese zwei
-    // Zeilen koennte der Zaehler auf beiden Seiten auseinanderlaufen und der
-    // Fall waere trotzdem gruen.
+    // Both open at the receiver in their order. Without these lines the counters
+    // of the two sides could run apart and the case would still be green.
     assert_eq!(hin_lesen.decrypt_with_ad(b"", &erst).expect("erste"), b"gleich");
     assert_eq!(hin_lesen.decrypt_with_ad(b"", &dann).expect("zweite"), b"gleich");
 }

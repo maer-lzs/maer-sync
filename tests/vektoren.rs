@@ -3,11 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 1 gegen die drei Vektor-Dateien.
+//! Fingerprints, frames and the handshake against their vector files.
 //!
-//! Die Zeugen lesen ihre Sollwerte aus `vektoren/`, nicht aus einer zweiten
-//! Umsetzung derselben Absicht. Jede Datei hat ihre Vorbedingung: ohne sie
-//! koennte diese Datei gruen sein, ohne etwas gemessen zu haben.
+//! The expected values come from `vektoren/` and not from a second writing of the
+//! same intent. Every file has a condition that it holds what it should, or a
+//! test here could be green without having measured anything.
 
 use maer_sync::{frames, handshake, identity};
 use serde_json::Value;
@@ -29,13 +29,13 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-// ---------------------------------------------------------------- Abdruecke
+// ---------------------------------------------------------------- Fingerprints
 
 #[test]
-fn abdruecke_stimmen_byte_gleich() {
+fn fingerprints_are_the_recorded_ones() {
     let v = lese("vektoren/abdruecke.json");
     let faelle = v["faelle"].as_array().expect("faelle");
-    // Vorbedingung: ohne sie ist eine leere Liste ein gruener Lauf.
+    // An empty list would be a green run.
     assert_eq!(faelle.len(), 4, "vier Faelle, sonst ist die Datei nicht die erwartete");
     for fall in faelle {
         let key = roh(fall["key_hex"].as_str().unwrap());
@@ -46,25 +46,24 @@ fn abdruecke_stimmen_byte_gleich() {
 }
 
 #[test]
-fn ein_schluessel_falscher_laenge_wird_abgewiesen() {
-    // Die Gegenrichtung: ein abgeschnittener Schluessel darf nicht einfach
-    // einen anderen Abdruck ergeben, er darf ueberhaupt keinen ergeben.
+fn a_key_of_the_wrong_length_has_no_fingerprint() {
+    // A key that was cut off must not give another fingerprint, it must give none.
     assert!(identity::fingerprint(&[0u8; 31]).is_err());
     assert!(identity::fingerprint(&[0u8; 33]).is_err());
     assert!(identity::fingerprint(&[]).is_err());
 }
 
 #[test]
-fn zwei_verschiedene_schluessel_geben_zwei_abdruecke() {
+fn two_keys_have_two_fingerprints() {
     let a = identity::fingerprint(&[0u8; 32]).unwrap();
     let b = identity::fingerprint(&[1u8; 32]).unwrap();
     assert_ne!(a, b);
 }
 
-// ------------------------------------------------------------------- Rahmen
+// ------------------------------------------------------------------- Frames
 
 #[test]
-fn rahmen_entstehen_byte_gleich() {
+fn frames_are_made_byte_for_byte_and_read_back() {
     let v = lese("vektoren/rahmen.json");
     let gueltig = v["gueltig"].as_array().expect("gueltig");
     assert_eq!(gueltig.len(), 4, "vier gueltige Rahmen erwartet");
@@ -73,18 +72,18 @@ fn rahmen_entstehen_byte_gleich() {
         let frame = frames::pack(&fall["head"], &body).expect("packbar");
         assert_eq!(hex(&frame), fall["frame_hex"].as_str().unwrap(),
                    "Rahmen {}", fall["name"]);
-        // und zurueck
+        // And back.
         let (kopf, koerper) = frames::unpack(&frame).expect("lesbar");
         assert_eq!(&kopf, &fall["head"], "Kopf von {}", fall["name"]);
         assert_eq!(koerper, body, "Koerper von {}", fall["name"]);
-        // die Kopflaenge im Rahmen ist die gemessene
+        // The length of the head in the frame is the recorded one.
         assert_eq!(u16::from_be_bytes([frame[0], frame[1]]) as u64,
                    fall["head_len"].as_u64().unwrap());
     }
 }
 
 #[test]
-fn was_kein_rahmen_ist_ergibt_einen_fehler() {
+fn what_is_no_frame_is_an_error() {
     let v = lese("vektoren/rahmen.json");
     let ungueltig = v["ungueltig"].as_array().expect("ungueltig");
     assert_eq!(ungueltig.len(), 4, "vier Fehlerformen erwartet");
@@ -95,9 +94,8 @@ fn was_kein_rahmen_ist_ergibt_einen_fehler() {
 }
 
 #[test]
-fn ein_kopf_der_kein_objekt_ist_ist_kein_kopf() {
-    // Gueltiges JSON, aber kein Kopf. Ohne diesen Zeugen wuerde eine Zahl
-    // oder eine Liste als Kopf durchgehen.
+fn a_head_that_is_no_object_is_no_head() {
+    // Valid JSON but no head: a number or a list must not pass as one.
     let frame = {
         let inhalt = b"[1,2]";
         let mut f = (inhalt.len() as u16).to_be_bytes().to_vec();
@@ -107,7 +105,7 @@ fn ein_kopf_der_kein_objekt_ist_ist_kein_kopf() {
     assert!(frames::unpack(&frame).is_err());
 }
 
-// --------------------------------------------------------------- Handschlag
+// --------------------------------------------------------------- Handshake
 
 fn schluessel(hex_text: &str) -> [u8; 32] {
     let mut k = [0u8; 32];
@@ -116,11 +114,10 @@ fn schluessel(hex_text: &str) -> [u8; 32] {
 }
 
 #[test]
-fn beide_veroeffentlichten_vektoren_werden_byte_fuer_byte_nachgefahren() {
+fn both_published_handshakes_are_replayed_byte_for_byte() {
     let v = lese("vektoren/noise-nk.json");
     let vektoren = v["vectors"].as_array().expect("vectors");
-    // Die Vorbedingung, und ohne sie koennte diese Datei gruen sein, ohne zu
-    // messen: es sind zwei, und nicht zweimal derselbe.
+    // Two, and not the same one twice.
     assert_eq!(vektoren.len(), 2);
     assert_ne!(vektoren[0]["init_ephemeral"], vektoren[1]["init_ephemeral"],
                "zwei Vektoren mit denselben Schluesseln waeren einer");
@@ -182,9 +179,8 @@ fn abspielen(vektor: &Value) {
 }
 
 #[test]
-fn ein_veraendertes_siegel_oeffnet_nicht() {
-    // Die Gegenrichtung zum Handschlag: wenn ein gekipptes Byte trotzdem
-    // aufgeht, ist die Pruefsumme nicht geprueft worden.
+fn a_changed_seal_does_not_open() {
+    // If a byte that was turned over still opens, the checksum was not checked.
     let v = lese("vektoren/noise-nk.json");
     let vektor = &v["vectors"][0];
     let mut init = handshake::HandshakeState::new(
@@ -204,11 +200,10 @@ fn ein_veraendertes_siegel_oeffnet_nicht() {
 }
 
 #[test]
-fn ein_falscher_dienst_schluessel_haelt_den_handschlag_an() {
-    // Der ganze Gewinn von NK: wer den privaten Teil nicht hat, kann die
-    // zweite Nachricht nicht erzeugen. Hier von der anderen Seite geprueft:
-    // glaubt der Anrufer einen falschen statischen Schluessel, passt nichts
-    // mehr zusammen.
+fn a_wrong_service_key_stops_the_handshake() {
+    // Who does not have the private half cannot make the second message. Checked
+    // here from the other side: a caller that believes in the wrong static key
+    // finds that nothing fits any more.
     let v = lese("vektoren/noise-nk.json");
     let vektor = &v["vectors"][0];
     let mut falsch = [0u8; 32];
@@ -228,16 +223,11 @@ fn ein_falscher_dienst_schluessel_haelt_den_handschlag_an() {
 }
 
 #[test]
-fn zwei_schreibweisen_eines_kopfs_haben_eine_bedeutung() {
-    // VERDIKT des Gegenlesers (18.09.2026), gemessen an Vertrag, Hashes und der
-    // Swift-Seite: gleiche BEDEUTUNG genuegt, es gibt keine Byte-Kanonik. Der
-    // Kopf ist ein JSON-Objekt in UTF-8 mit sortierten Schluesseln; Nicht-ASCII
-    // darf roh oder entwertet stehen.
-    //
-    // Deshalb steht hier keine Byte-Gleichheit mehr, sondern die Pflicht, die
-    // wirklich gilt: BEIDE Schreibweisen muessen dieselbe Bedeutung ergeben, und
-    // die eigene muss eine der beiden sein. Ein Leser, der nur eine annimmt,
-    // ist der Befund.
+fn two_ways_of_writing_a_head_mean_the_same() {
+    // The head is a JSON object in UTF-8 with its keys in order. A character
+    // outside ASCII may stand as it is or escaped: the same meaning is enough, and
+    // there is no one form of the bytes. So a reader has to take both, and what is
+    // written here has to be one of them.
     let v = lese("vektoren/rahmen.json");
     let fall = &v["gleiche_bedeutung"];
     let bedeutung = &fall["bedeutung"];

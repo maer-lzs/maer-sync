@@ -94,7 +94,7 @@ fn dump(path: &str) -> Vec<String> {
     out
 }
 
-// ---------------------------------------------------------------- 1 to 4: the path
+// ---------------------------------------------------------------- the path
 
 #[test]
 fn the_catalog_sits_behind_the_same_gate() {
@@ -139,7 +139,7 @@ fn only_get() {
     }
 }
 
-// ---------------------------------------------------------------- 5, 6: answer and ETag
+// ---------------------------------------------------------------- answer and ETag
 
 #[test]
 fn full_answer_has_the_contract_shape() {
@@ -202,7 +202,7 @@ fn etag_per_version_and_304_on_every_page() {
     assert_eq!(c.kopf("etag"), Some("\"1-otr-2\""));
 }
 
-// ---------------------------------------------------------------- 7: pages
+// ---------------------------------------------------------------- pages
 
 #[test]
 fn pages_cover_everything_once() {
@@ -233,7 +233,7 @@ fn an_unknown_after_id_continues_after_it() {
     assert_eq!(ids(&v), vec!["lva:item-0002", "lva:item-0003"]);
 }
 
-// ---------------------------------------------------------------- 8: delta
+// ---------------------------------------------------------------- delta
 
 #[test]
 fn since_returns_rows_and_bare_marks() {
@@ -271,7 +271,7 @@ fn since_below_the_floor_is_410_with_the_way_back() {
     assert_eq!(get(&mut st, "/v1/katalog/otr", "seit=2").status, 200);
 }
 
-// ---------------------------------------------------------------- 9, 10: unavailable, read only
+// ---------------------------------------------------------------- unavailable, read only
 
 #[test]
 fn an_unavailable_catalog_answers_503() {
@@ -306,7 +306,7 @@ fn the_service_reads_from_a_folder_it_cannot_write() {
     assert_eq!(dump(moved.to_str().unwrap()), before);
 }
 
-// ---------------------------------------------------------------- 13, 14
+// ---------------------------------------------------------------- between two pages
 
 #[test]
 fn a_run_between_two_pages_shows_in_the_version() {

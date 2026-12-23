@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 4, reine Haelfte: die Buchfuehrung der Sitzungen.
+//! The bookkeeping of the sessions.
 //!
-//! Die Ordnung ist hier die Entscheidung, nicht die einzelne Zahl. Deshalb
-//! traegt jeder Fall die ganze Liste und ihre Antwort, und deshalb hat der
-//! Fall, in dem zwei tote Sitzungen einer lebenden ihren Platz kosten
-//! koennten, einen eigenen Zeugen.
+//! What is held here is the order and not a single number. So every case carries
+//! the whole list and its answer, and the case in which two dead sessions could
+//! cost a living one its place has a test of its own.
 
 use maer_sync::sessions::{self as se, Limits, Sitzung};
 use serde_json::Value;
@@ -52,7 +51,7 @@ fn liste(v: &Value) -> Vec<String> {
 }
 
 #[test]
-fn die_zahlen_sind_auf_beiden_seiten_dieselben() {
+fn the_limits_are_the_recorded_ones() {
     let v = lese();
     let k = &v["konstanten"];
     assert_eq!(k["IDLE_SECONDS"].as_f64(), Some(se::IDLE_SECONDS));
@@ -67,7 +66,7 @@ fn die_zahlen_sind_auf_beiden_seiten_dieselben() {
 }
 
 #[test]
-fn der_stand_einer_sitzung_ist_der_gemessene() {
+fn the_standing_of_a_session_is_the_recorded_one() {
     let v = lese();
     let g = Limits::default();
     for f in v["standing"].as_array().unwrap() {
@@ -80,7 +79,7 @@ fn der_stand_einer_sitzung_ist_der_gemessene() {
 }
 
 #[test]
-fn unbewiesene_weichen_zuerst() {
+fn sessions_without_a_proof_give_way_first() {
     let v = lese();
     let g = kleine(&v);
     for f in v["give_way"].as_array().unwrap() {
@@ -90,7 +89,7 @@ fn unbewiesene_weichen_zuerst() {
 }
 
 #[test]
-fn gefegt_wird_was_nicht_lebt() {
+fn what_is_not_alive_is_swept() {
     let v = lese();
     let g = kleine(&v);
     for f in v["sweep"].as_array().unwrap() {
@@ -101,7 +100,7 @@ fn gefegt_wird_was_nicht_lebt() {
 }
 
 #[test]
-fn eine_tote_sitzung_kostet_keine_lebende_ihren_platz() {
+fn a_dead_session_costs_no_living_one_its_place() {
     let v = lese();
     let g = kleine(&v);
     for f in v["room_for_one"].as_array().unwrap() {
@@ -112,10 +111,9 @@ fn eine_tote_sitzung_kostet_keine_lebende_ihren_platz() {
 }
 
 #[test]
-fn die_ordnung_von_fegen_und_weichen_ist_die_entscheidung() {
-    // Derselbe Bestand, zweimal gerechnet: einmal durch die eine Tuer, einmal
-    // in der falschen Reihenfolge von Hand. Die Antworten muessen sich
-    // unterscheiden, sonst misst der Zeuge oben nichts.
+fn sweeping_comes_before_giving_way() {
+    // The same sessions reckoned twice: through the one door, and by hand in the
+    // wrong order. The answers have to differ, or the case above measures nothing.
     let v = lese();
     let g = kleine(&v);
     let s = vierer(&v["room_for_one"][0]["sessions"]);
@@ -124,7 +122,7 @@ fn die_ordnung_von_fegen_und_weichen_ist_die_entscheidung() {
     let richtig = se::room_for_one(&s, now, &g);
     assert_eq!(richtig, vec!["alt1", "alt2"], "die zwei toten gehen, das Geraet bleibt");
 
-    // Falsch herum: erst weichen lassen, dann fegen.
+    // The wrong way round: first give way, then sweep.
     let als_paare: Vec<(String, f64, bool)> = s.iter()
         .map(|x| (x.id.clone(), x.last_used_at, x.proven)).collect();
     let zuerst_weichen = se::give_way(&als_paare, &g);

@@ -3,14 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Wem der Dienst `X-Real-IP` glaubt, und dass die Grenze einen Gesperrten
-//! nicht beim Raeumen freigibt.
+//! Whom the service believes `X-Real-IP`, and that making room does not set a
+//! blocked pair free.
 //!
-//! Anlass, gemessen am 24.09.2026: im Container ist die Gegenstelle nicht die
-//! Schleife, sondern das Tor der Bruecke. Die Kopfzeile wurde dort nie
-//! geglaubt, und zehn Fehlversuche eines Fremden auf einen Namen sperrten
-//! jeden, der sich darunter anmeldet. Die Heilung ist eine ausdrueckliche
-//! Liste, `MAER_SYNC_TRUSTED_PROXIES`, mit der Schleife als Vorgabe.
+//! In a container the peer is not the loopback but the gateway of the bridge.
+//! When its header is not believed, ten failed attempts of a stranger on a name
+//! block everybody who signs in under it. `MAER_SYNC_TRUSTED_PROXIES` names the
+//! proxies; without it only the loopback is believed.
 
 use std::io::{BufRead, BufReader};
 use std::net::IpAddr;
@@ -22,7 +21,7 @@ use maer_sync::versuche::{adresse_aus, vertraute_aus, Versuche, DECKEL, FENSTER_
 fn ip(s: &str) -> IpAddr { s.parse().unwrap() }
 
 #[test]
-fn ohne_angabe_ist_es_die_schleife_und_sonst_genau_die_liste() {
+fn without_a_list_it_is_the_loopback_and_otherwise_exactly_the_list() {
     assert_eq!(vertraute_aus(None).unwrap(), vec![ip("127.0.0.1"), ip("::1")]);
     assert_eq!(vertraute_aus(Some("10.89.12.1")).unwrap(), vec![ip("10.89.12.1")]);
     assert_eq!(vertraute_aus(Some(" 127.0.0.1 , ::1,10.89.12.1 ")).unwrap(),
@@ -30,43 +29,44 @@ fn ohne_angabe_ist_es_die_schleife_und_sonst_genau_die_liste() {
 }
 
 #[test]
-fn ein_unlesbarer_eintrag_ist_ein_fehler_und_kein_weglassen() {
+fn an_unreadable_entry_is_an_error_and_not_left_out() {
     for schlecht in ["", "kein-proxy", "127.0.0.1,", "127.0.0.1,,::1", "10.0.0.0/8", "10.89.12.1:80"] {
         let e = vertraute_aus(Some(schlecht)).expect_err(schlecht);
         assert!(e.starts_with(VERTRAUT_VAR), "nennt die Variable: {e}");
     }
-    // Und der Satz nennt den Eintrag, damit der Betreiber weiss, welcher.
+    // The sentence names the entry, so the operator knows which one.
     assert!(vertraute_aus(Some("127.0.0.1,kein-proxy")).unwrap_err().contains("'kein-proxy'"));
 }
 
 #[test]
-fn das_tor_des_containers_wird_nur_geglaubt_wenn_es_in_der_liste_steht() {
+fn a_gateway_is_believed_only_when_it_is_in_the_list() {
     let tor = "10.89.12.1:60870";
     let mit = vertraute_aus(Some("127.0.0.1,::1,10.89.12.1")).unwrap();
     let ohne = vertraute_aus(None).unwrap();
     assert_eq!(adresse_aus(Some(tor), Some("198.51.100.1"), &mit), "198.51.100.1");
     assert_eq!(adresse_aus(Some(tor), Some("198.51.100.1"), &ohne), "10.89.12.1",
                "ohne Eintrag bleibt es das Tor, fuer alle gleich");
-    // Ein Fremder, der nicht in der Liste steht, waehlt seine Adresse nicht selbst.
+    // A stranger who is not in the list does not choose an address.
     assert_eq!(adresse_aus(Some("198.51.100.9:4000"), Some("203.0.113.5"), &mit), "198.51.100.9");
 }
 
 #[test]
-fn beim_raeumen_bleibt_ein_gesperrtes_paar_gesperrt() {
+fn making_room_leaves_a_blocked_pair_blocked() {
     let mut v = Versuche::neu();
-    // Das aelteste Paar, gesperrt.
+    // The oldest pair, blocked.
     for _ in 0..GRENZE {
         v.fehlschlag("opfer", "198.51.100.1", 0.0);
     }
     assert!(v.gesperrt("opfer", "198.51.100.1", 1.0).is_some(), "Hebel: das Paar ist gesperrt");
-    // Den Deckel mit jungen, ungesperrten Paaren fuellen, bis geraeumt wird.
+    // Fill up to the cap with younger pairs that are not blocked, until room is
+    // made.
     for i in 0..DECKEL {
         v.fehlschlag(&format!("name-{i}"), "198.51.100.2", 1.0 + i as f64 * 1e-6);
     }
     assert!(v.anzahl() < DECKEL, "Hebel: es wurde geraeumt ({})", v.anzahl());
     assert!(v.gesperrt("opfer", "198.51.100.1", 2.0).is_some(),
             "das gesperrte Paar ist beim Raeumen verschwunden");
-    // Und es bleibt nur bis zum Ende seines Fensters.
+    // It stays blocked until its window ends, and not longer.
     assert!(v.gesperrt("opfer", "198.51.100.1", FENSTER_S + 0.5).is_none());
 }
 
@@ -80,7 +80,7 @@ fn wegwerf() -> std::path::PathBuf {
 }
 
 #[test]
-fn der_start_haelt_bei_einer_unlesbaren_liste_laut_an() {
+fn the_start_stops_loudly_at_an_unreadable_list() {
     let d = wegwerf();
     let aus = Command::new(env!("CARGO_BIN_EXE_maer-sync"))
         .arg("serve")
@@ -96,7 +96,7 @@ fn der_start_haelt_bei_einer_unlesbaren_liste_laut_an() {
 }
 
 #[test]
-fn der_start_nennt_die_geglaubten_proxys_in_einer_zeile() {
+fn the_start_names_the_believed_proxies_in_one_line() {
     let d = wegwerf();
     let mut kind = Command::new(env!("CARGO_BIN_EXE_maer-sync"))
         .arg("serve")

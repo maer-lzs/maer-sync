@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 5: die Schliesscodes und die Zustellung, gegen die gemessene Tafel.
+//! The closing codes and the delivery, against the recorded table.
 //!
-//! `vektoren/horcher.json` ist an der laufenden Python-Anwendung gezogen. Der
-//! Socket antwortet im Fehlerfall mit einer ZAHL und sonst nichts, und ein
-//! falscher Code ist auf dem Geraet von keinem anderen zu unterscheiden; die
-//! Tafel ist die einzige Stelle, an der das auffaellt.
+//! `vektoren/horcher.json` is a recording of the program that served this
+//! contract before. The socket answers a failure with a number and nothing else,
+//! and on the device a wrong code cannot be told from another one; this table is
+//! the place where it shows.
 
 mod common;
 
@@ -71,7 +71,7 @@ fn kopfzeilen(v: &Value, zeichen: &str, fremdes: &str, sitzung: &str) -> BTreeMa
     }).collect()).unwrap_or_default()
 }
 
-/// Eine Sitzung aufmachen, von der Client-Seite.
+/// Opens a session from the side of the client.
 fn sitzung_auf(st: &mut Stand) -> (String, maer_sync::handshake::CipherState,
                                    maer_sync::handshake::CipherState) {
     let mut rufer = HandshakeState::new(true, b"", None, Some(public_of(&st.privat)), None).unwrap();
@@ -85,15 +85,14 @@ fn sitzung_auf(st: &mut Stand) -> (String, maer_sync::handshake::CipherState,
 }
 
 #[test]
-fn jeder_gemessene_fall_des_horchers_antwortet_genauso() {
+fn every_recorded_case_of_a_listener_is_answered_the_same() {
     let t = tafel();
     let faelle = t["faelle"].as_array().expect("faelle");
     assert!(faelle.len() >= 12, "die Tafel ist geschrumpft: {}", faelle.len());
 
-    // EINMAL bauen. Ein Konto je Fall waeren vier scrypt-Laeufe mal zwoelf, und
-    // eine Suite, die anderthalb Minuten braucht, wird nicht mehr gefahren.
-    // Dafuer wird jeder Horcher am Ende seines Falls ausgetragen, sonst hoert
-    // der offene aus Fall sechs noch in Fall sieben mit.
+    // Built once: an account per case would derive its password again every time.
+    // In return every listener is taken off at the end of its case, or the open one
+    // of an earlier case would hear a later one's announcement.
     let mut st = aufbauen();
 
     for fall in faelle {
@@ -104,7 +103,7 @@ fn jeder_gemessene_fall_des_horchers_antwortet_genauso() {
         let pfad = an["path"].as_str().unwrap();
         let gestalt = an.get("erste_gestalt").and_then(|x| x.as_str());
 
-        // Eine echte Sitzung nur dort, wo der Fall eine braucht.
+        // A real session only where the case needs one.
         let sitzung = if gestalt.is_some() { Some(sitzung_auf(&mut st)) } else { None };
         let vorher = st.app.listeners.count(BESITZER);
         let sname = sitzung.as_ref().map(|(n, _, _)| n.clone()).unwrap_or_default();
@@ -115,7 +114,7 @@ fn jeder_gemessene_fall_des_horchers_antwortet_genauso() {
             taten.extend(st.app.horcher_wort(&mut h, Wort::Verbunden));
         }
 
-        // Das erste Wort des versiegelten Horchers.
+        // The first word of the sealed listener.
         if let (Some(g), Some((_, mut hin, mut her))) = (gestalt, sitzung) {
             let erstes = match g {
                 "rahmen" => {
@@ -133,7 +132,7 @@ fn jeder_gemessene_fall_des_horchers_antwortet_genauso() {
             };
             taten.extend(st.app.horcher_wort(&mut h, erstes));
 
-            // Die Ansage, wenn der Fall eine erwartet.
+            // The announcement, where the case expects one.
             if let Some(ansagen) = fall["erwartet"].get("ansagen").and_then(|x| x.as_array()) {
                 assert!(h.ist_offen(), "{name}: der Horcher ist nicht auf der Liste");
                 for will in ansagen {
@@ -153,8 +152,8 @@ fn jeder_gemessene_fall_des_horchers_antwortet_genauso() {
                 }
             }
         } else if let Some(ansagen) = fall["erwartet"].get("ansagen").and_then(|x| x.as_array()) {
-            // Der offene Horcher. Angesagt wird immer fuer BESITZER; ob DIESER
-            // Horcher es hoert, ist genau die Frage.
+            // The open listener. The announcement always goes to BESITZER; whether
+            // this listener hears it is the question.
             assert!(h.ist_offen(), "{name}: der Horcher ist nicht auf der Liste");
             let text = serde_json::json!({
                 "kind": "playback", "scope": "geraet-1", "version": "1" }).to_string();
@@ -189,10 +188,10 @@ fn jeder_gemessene_fall_des_horchers_antwortet_genauso() {
     }
 }
 
-/// Ein Horcher, der weg ist, hoert nichts mehr. Ohne diesen Zeugen bliebe eine
-/// tote Verbindung auf der Liste, und jede Ansage liefe in sie hinein.
+/// A listener that is gone hears nothing. A dead connection that stays on the
+/// list would have every announcement run into it.
 #[test]
-fn ein_getrennter_horcher_steht_nicht_mehr_auf_der_liste() {
+fn a_listener_that_is_gone_is_off_the_list() {
     let mut st = aufbauen();
     let zeilen = BTreeMap::from([
         ("authorization".to_string(), format!("Bearer {}", st.zeichen))]);
@@ -209,11 +208,10 @@ fn ein_getrennter_horcher_steht_nicht_mehr_auf_der_liste() {
     assert_eq!(st.app.zustellen(&ansage).len(), 0, "nachher nicht mehr");
 }
 
-/// Zwei Horcher desselben Besitzers hoeren beide, und der eine traegt den
-/// anderen nicht aus. Ohne eigene Kennung je Verbindung waere genau das der
-/// Fehler: das zweite Geraet nimmt dem ersten die Ansagen weg.
+/// Two listeners of one owner both hear, and one does not take the other off:
+/// every connection has an id of its own.
 #[test]
-fn zwei_horcher_desselben_besitzers_hoeren_beide() {
+fn two_listeners_of_one_owner_both_hear() {
     let mut st = aufbauen();
     let zeilen = BTreeMap::from([
         ("authorization".to_string(), format!("Bearer {}", st.zeichen))]);
@@ -230,11 +228,9 @@ fn zwei_horcher_desselben_besitzers_hoeren_beide() {
     assert_eq!(st.app.zustellen(&ansage).len(), 1, "der andere hoert weiter");
 }
 
-/// Der Klient hat auf diesem Weg nichts zu sagen. Was er schickt, bewegt
-/// nichts: ein Kanal, der nur ansagt, laesst sich nicht zu etwas anderem
-/// ueberreden.
+/// The client has nothing to say on this path. What it sends moves nothing.
 #[test]
-fn was_der_klient_auf_dem_horchweg_sagt_bewegt_nichts() {
+fn what_the_client_says_while_listening_moves_nothing() {
     let mut st = aufbauen();
     let zeilen = BTreeMap::from([
         ("authorization".to_string(), format!("Bearer {}", st.zeichen))]);

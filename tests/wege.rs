@@ -3,16 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 4: die Reihenfolge der Tore, und der Tunnel.
+//! The order of the gates, and the tunnel, against `vektoren/wege.json`.
 //!
-//! Die Datei `vektoren/wege.json` ist nicht von Hand geschrieben. Sie ist an
-//! der laufenden Python-Anwendung GEMESSEN: jeder Fall wurde gerufen und die
-//! Antwort aufgeschrieben. Deshalb steht hier nichts, was ich über `app.py`
-//! glaube, sondern nur, was sie tut.
+//! The file is a recording of the program that served this contract before: every
+//! case was called and its answer written down.
 //!
-//! Die Fälle laufen der REIHE NACH gegen EINEN Laden, weil einige schreiben
-//! und die späteren den Stand der früheren sehen. Wer sie umsortiert, misst
-//! etwas anderes.
+//! The cases run in their order against one store, because some of them write and
+//! the later ones see what the earlier ones left.
 
 mod common;
 
@@ -41,16 +38,14 @@ struct Stand {
     privat: [u8; 32],
 }
 
-/// Derselbe Ausgangszustand wie im Erzeuger: ein Konto, ein Zeichen, ein
-/// Schriftstück.
+/// The state the recording began with: an account, a token, a document.
 ///
-/// Der Erzeuger hielt DREI Anwendungen über einem Laden. Hier ist es eine, und
-/// die zwei Schalter werden je Fall gestellt: die drei unterschieden sich
-/// genau in diesen zwei Feldern, und ein geteilter Laden ginge in Rust nur
-/// über eine Hülle, die nichts beweist.
+/// The recording had three applications over one store. Here it is one, and its
+/// two switches are set for every case: the three differed in exactly these two
+/// fields.
 fn aufbauen() -> Stand {
-    // Je Zeuge eine eigene Datei: die Zeugen laufen nebeneinander, und zwei
-    // auf derselben SQLite-Datei messen einander statt die Sache.
+    // A file of its own for every test: they run side by side, and two on one
+    // database would measure each other.
     static ZAEHLER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nr = ZAEHLER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let wo = std::env::temp_dir()
@@ -67,10 +62,8 @@ fn aufbauen() -> Stand {
     let mut app = App::neu(laden).mit_kennung(privat, &abdruck);
     app.plain_ways = true;
 
-    // Derselbe erste Schrieb, BYTE-gleich mit dem des Erzeugers: Pythons
-    // `json.dumps` setzt ein Leerzeichen hinter den Doppelpunkt, serde_json
-    // nicht. Für die Fassungszählung ist das gleichgültig, für die Grösse
-    // nicht, und die Grösse geht ins Schrumpf-Tor.
+    // The first write byte for byte as in the recording, with a space behind the
+    // colon: the number of bytes goes into the gate of the size.
     let erst = Anfrage::neu("PUT", "/v1/doc/playback")
         .mit_frage("scope=geraet-1")
         .mit_kopf("authorization", &format!("Bearer {zeichen}"))
@@ -82,9 +75,8 @@ fn aufbauen() -> Stand {
     Stand { app, zeichen, privat }
 }
 
-/// Die drei Anwendungen des Erzeugers als zwei Schalter. `kennung` wird
-/// mitgegeben statt vergessen: `ohne_kennung` nimmt sie weg, und der naechste
-/// Fall braucht sie zurueck.
+/// The three applications of the recording as two switches. `kennung` is handed
+/// in: `ohne_kennung` takes it away, and the next case needs it back.
 fn stellen(app: &mut App, welche: &str, kennung: &([u8; 32], String)) {
     match welche {
         "ohne_kennung" => { app.identity = None; app.plain_ways = true; }
@@ -94,8 +86,8 @@ fn stellen(app: &mut App, welche: &str, kennung: &([u8; 32], String)) {
     }
 }
 
-/// Prüft eine Antwort gegen einen `erwartet`-Block. Gibt zurück, was geprüft
-/// wurde, damit ein Fall, der NICHTS prüft, auffällt statt still zu bestehen.
+/// Checks an answer against an `erwartet` block. Gives back what was checked, so
+/// a case that checks nothing is noticed.
 fn pruefen(name: &str, e: &Value, status: u16, kopf: &dyn Fn(&str) -> Option<String>,
            koerper: &[u8]) -> usize
 {
@@ -135,19 +127,16 @@ fn pruefen(name: &str, e: &Value, status: u16, kopf: &dyn Fn(&str) -> Option<Str
     geprueft
 }
 
-/// Die Faelle der eingefrorenen Tafel, die Fassung 6 BEWUSST bewegt.
+/// The cases of the frozen table that version 6 moves on purpose.
 ///
-/// `vektoren/wege.json` ist die Aufzeichnung der Fassung 5 und bleibt, wie sie
-/// gemessen wurde. Wo Fassung 6 anders antwortet, steht der Fall hier: mit der
-/// NEUEN Antwort, die statt der aufgezeichneten zugesichert wird, und mit der
-/// Stelle im Vertrag, die das verlangt. Ausgezaehlt am 24.09.2026, indem jeder
-/// rote Fall einzeln herausgenommen wurde, bis der Zeuge gruen war: genau diese
-/// zwoelf, und jeder andere Fall der Tafel haelt unter Fassung 6 unveraendert.
+/// `vektoren/wege.json` records version 5 and stays as it is. Where version 6
+/// answers differently, the case stands here with the new answer, which is
+/// promised instead of the recorded one, and with the place in the contract that
+/// asks for it. Every other case holds unchanged.
 ///
-/// Die Liste sperrt in beide Richtungen (`die_ausnahmen_der_fassung_6_...`):
-/// ein Name, den es in der Tafel nicht gibt, ist rot, und ein Fall, dessen
-/// Aufzeichnung schon die neue Antwort traegt, auch; dann waere die Ausnahme
-/// ohne Gegenstand.
+/// The list closes both ways (`every_exception_has_a_case_that_records_something_else`):
+/// a name the table does not have is red, and so is a case whose recording
+/// already carries the new answer.
 struct Bewegt {
     name: &'static str,
     tunnel: bool,
@@ -181,7 +170,7 @@ fn bewegt(name: &str) -> Option<&'static Bewegt> {
 }
 
 #[test]
-fn jeder_gemessene_weg_antwortet_genauso() {
+fn every_recorded_path_answers_the_same() {
     let v = vektoren();
     let faelle = v["faelle"].as_array().expect("faelle");
     assert!(faelle.len() >= 38, "die Vektordatei ist geschrumpft: {}", faelle.len());
@@ -202,11 +191,10 @@ fn jeder_gemessene_weg_antwortet_genauso() {
         if let Some(h) = an.get("headers").and_then(|x| x.as_object()) {
             for (k, val) in h {
                 let val = val.as_str().unwrap();
-                // Das echte Zeichen steht in der Datei NIE. Nur DER Wert ist
-                // maskiert, nicht jede `authorization`-Zeile: "Bearer
-                // nichtvergeben" und "Basic irgendwas" tragen kein Geheimnis,
-                // und sie alle gleich zu maskieren machte aus drei
-                // verschiedenen Faellen einen.
+                // The real token never stands in the file. Only this value is masked and
+                // not every `authorization` line: "Bearer nichtvergeben" and "Basic
+                // irgendwas" carry no secret, and masking them alike would make one case
+                // out of three.
                 let echt = if val == "<zeichen>" {
                     format!("Bearer {}", st.zeichen)
                 } else {
@@ -235,8 +223,8 @@ fn jeder_gemessene_weg_antwortet_genauso() {
         let kopf = |k: &str| gab.kopf(k).map(|s| s.to_string());
         geprueft += pruefen(name, &fall["erwartet"], gab.status, &kopf, &gab.body);
 
-        // Die Ansage: steht sie in der Datei, muss sie genauso herauskommen;
-        // steht sie NICHT da, darf keine entstehen.
+        // The announcement: if it stands in the file it has to come out the same, and
+        // if it does not, none may be made.
         let gewollt = fall.get("ansage").and_then(|x| x.as_array());
         match gewollt {
             Some(liste) => {
@@ -258,14 +246,14 @@ fn jeder_gemessene_weg_antwortet_genauso() {
 }
 
 #[test]
-fn der_tunnel_traegt_dieselben_antworten() {
+fn the_tunnel_carries_the_same_answers() {
     let v = vektoren();
     let tunnel = v["tunnel"].as_array().expect("tunnel");
     assert!(tunnel.len() >= 11, "die Tunnelliste ist geschrumpft: {}", tunnel.len());
     let mut st = aufbauen();
     st.app.plain_ways = false;
 
-    // Ein echter Handschlag, von der Client-Seite gefahren, wie im Erzeuger.
+    // A real handshake from the side of the client, as in the recording.
     let mut rufer = HandshakeState::new(true, b"", None, Some(public_of(&st.privat)), None)
         .expect("Rufer");
     let erst = rufer.write_message(b"").expect("erste Nachricht");
@@ -280,7 +268,7 @@ fn der_tunnel_traegt_dieselben_antworten() {
         let name = fall["name"].as_str().unwrap();
         let aussen = &fall["aussen"];
 
-        // Vier Gestalten, und WELCHE steht in der Datei, nicht im Namen.
+        // Four forms, and the file says which one, not the name of the case.
         let gesendet = match fall["gestalt"].as_str().expect("gestalt") {
             "rahmen" => {
                 let (kopf, koerper) = rahmen_aus(fall, &st.zeichen);
@@ -344,11 +332,11 @@ fn der_tunnel_traegt_dieselben_antworten() {
                "jede Ausnahme der Tunnelfaelle muss genau einmal gegriffen haben");
 }
 
-/// Die Gegenrichtung der Ausnahmen: jede nennt einen Fall, den es in der
-/// eingefrorenen Tafel GIBT, genau einmal, an der richtigen Stelle, mit einem
-/// Grund, und die Aufzeichnung sagt dort etwas ANDERES als die neue Antwort.
+/// The other direction of the exceptions: each names a case the frozen table
+/// has, exactly once, in the right place, with a reason, and the recording says
+/// something else there than the new answer.
 #[test]
-fn die_ausnahmen_der_fassung_6_haben_je_einen_gegenstand() {
+fn every_exception_has_a_case_that_records_something_else() {
     let v = vektoren();
     for b in FASSUNG_6 {
         assert!(!b.grund.trim().is_empty(), "{}: ohne Grund", b.name);
@@ -394,12 +382,11 @@ fn an_exception_that_says_what_is_recorded_is_found() {
     assert!(probed >= 10, "only {probed} cases carry a sentence");
 }
 
-/// Eine Weigerung der ÄUSSEREN Schicht reist unversiegelt. Ein eigener Zeuge,
-/// weil das die Stelle ist, an der eine zweite Umsetzung aus Gewohnheit
-/// versiegelt: die Anfrage kam versiegelt an, also läge es nahe. Sie ist aber
-/// keine Antwort auf die innere Anfrage, sondern darauf, dass es keine gibt.
+/// A refusal of the outer layer travels unsealed. The request came sealed, so
+/// sealing the answer would seem natural; but it is no answer to the inner
+/// request, it says that there is none.
 #[test]
-fn eine_weigerung_der_aeusseren_schicht_reist_unversiegelt() {
+fn a_refusal_of_the_outer_layer_travels_unsealed() {
     let mut st = aufbauen();
     st.app.plain_ways = false;
     let mut rufer = HandshakeState::new(true, b"", None, Some(public_of(&st.privat)), None).unwrap();
@@ -420,12 +407,11 @@ fn eine_weigerung_der_aeusseren_schicht_reist_unversiegelt() {
                "unversiegelt heisst: als JSON lesbar, ohne den Sitzungsschluessel");
 }
 
-/// Die Sitzung überlebt Rauschen unter ihrem Namen, und der Zähler rückt
-/// nicht vor. Ohne diesen Zeugen könnte ein Fremder, der einen Namen kennt,
-/// die Sitzung ihres Besitzers unbrauchbar machen, indem er einmal Unsinn
-/// schickt.
+/// The session outlives noise under its name, and the counter does not move.
+/// Otherwise a stranger who knows a name could make the session of its owner
+/// useless by sending nonsense once.
 #[test]
-fn rauschen_unter_einem_namen_kostet_die_sitzung_nichts() {
+fn noise_under_a_name_costs_the_session_nothing() {
     let mut st = aufbauen();
     st.app.plain_ways = false;
     let mut rufer = HandshakeState::new(true, b"", None, Some(public_of(&st.privat)), None).unwrap();
@@ -441,8 +427,7 @@ fn rauschen_unter_einem_namen_kostet_die_sitzung_nichts() {
     assert_eq!(unsinn.status, 400);
     assert_eq!(unsinn.grund().as_deref(), Some("this is not a sealed message"));
 
-    // Und danach trägt dieselbe Sitzung eine echte Anfrage, mit dem Zähler,
-    // den sie vorher hatte.
+    // The same session then carries a real request, with the counter it had before.
     let roh = pack(&serde_json::json!({ "method": "GET", "target": "/v1/health" }), b"").unwrap();
     let gab = st.app.http(&Anfrage::neu("POST", "/v1/session")
         .mit_kopf("x-maer-session", &sname)

@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Das Register der Hoerer, herausgeloest aus dem Behandler.
+//! The register of the listeners.
 
 use maer_sync::listeners::Listeners;
 
 #[test]
-fn eine_ansage_erreicht_nur_die_verbindungen_ihres_besitzers() {
+fn an_announcement_reaches_only_the_connections_of_its_owner() {
     let mut l = Listeners::new();
     l.add("lzs", "a");
     l.add("lzs", "b");
@@ -20,9 +20,9 @@ fn eine_ansage_erreicht_nur_die_verbindungen_ihres_besitzers() {
 }
 
 #[test]
-fn aufraeumen_raeumt_wirklich_auf() {
-    // Ein Register, das leere Listen behaelt, waechst mit jedem Geraet, das je
-    // da war. Das ist keine Theorie: es ist ein Speicher, der nur waechst.
+fn an_owner_without_connections_leaves_the_register() {
+    // A register that keeps empty lists grows with every device that was ever
+    // there.
     let mut l = Listeners::new();
     l.add("lzs", "a");
     l.add("lzs", "b");
@@ -36,7 +36,7 @@ fn aufraeumen_raeumt_wirklich_auf() {
 }
 
 #[test]
-fn ein_entfernen_das_ins_leere_geht_aendert_nichts() {
+fn removing_what_is_not_there_changes_nothing() {
     let mut l = Listeners::new();
     l.add("lzs", "a");
     l.remove("lzs", "gibtsnicht");
@@ -46,9 +46,8 @@ fn ein_entfernen_das_ins_leere_geht_aendert_nichts() {
 }
 
 #[test]
-fn dieselbe_verbindung_zweimal_ist_zweimal() {
-    // Die Python-Fassung haengt sie an, ohne zu pruefen, und entfernt genau
-    // eine. Das ist hier dasselbe, damit die Zaehlung beider Seiten stimmt.
+fn a_connection_added_twice_counts_twice() {
+    // A connection that is added twice counts twice, and one removal takes one.
     let mut l = Listeners::new();
     l.add("lzs", "a");
     l.add("lzs", "a");

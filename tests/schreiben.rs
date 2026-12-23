@@ -3,11 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 2, reine Haelfte: die Tore eines Schriebs gegen `vektoren/schreiben.json`.
+//! The gates of a write, against `vektoren/schreiben.json`.
 //!
-//! Jeder Fall prueft Urteil UND SATZ. Ein Urteil ohne seinen Satz waere die
-//! stille Abweisung, gegen die diese Tore gebaut sind, und ein Zeuge, der nur
-//! den Status vergleicht, liesse eine falsche Begruendung durch.
+//! Every case checks the verdict and its sentence. A test that only compares the
+//! status would let a wrong reason pass.
 
 use maer_sync::{admission, formats, paths, versions, writes};
 use serde_json::Value;
@@ -27,8 +26,8 @@ fn zahl(v: &Value) -> Option<i64> { if v.is_null() { None } else { v.as_i64() } 
 fn text(v: &Value) -> Option<&str> { if v.is_null() { None } else { v.as_str() } }
 
 #[test]
-fn die_vektordatei_traegt_alle_gruppen() {
-    // Vorbedingung: ohne sie koennte eine halbe Datei alle Faelle gruen machen.
+fn the_vector_file_has_all_of_its_groups() {
+    // Without this, half a file could turn every case green.
     let v = lese();
     for (name, soll) in [("rotate", 7), ("admit", 14), ("write_verdict", 6),
                          ("serve_verdict", 5), ("decide", 11), ("paths", 14), ("scopes", 8)] {
@@ -44,7 +43,7 @@ fn die_vektordatei_traegt_alle_gruppen() {
 }
 
 #[test]
-fn fassungen_rotieren_wie_die_python_seite() {
+fn versions_rotate_as_recorded() {
     let v = lese();
     for fall in v["rotate"].as_array().unwrap() {
         let ids: Vec<String> = fall["ids"].as_array().unwrap().iter()
@@ -57,8 +56,7 @@ fn fassungen_rotieren_wie_die_python_seite() {
             .map(|x| x.as_str().unwrap().to_string()).collect();
         assert_eq!(kept, soll_k, "kept bei keep={keep}");
         assert_eq!(dropped, soll_d, "dropped bei keep={keep}");
-        // Und die Zusicherung, die kein Fall einzeln ausspricht: nichts geht
-        // verloren und nichts entsteht.
+        // What no single case says: nothing is lost and nothing appears.
         let mut zusammen = dropped.clone(); zusammen.extend(kept.clone());
         assert_eq!(zusammen, ids, "rotate darf nichts erfinden und nichts verlieren");
     }
@@ -69,7 +67,7 @@ fn fassungen_rotieren_wie_die_python_seite() {
 }
 
 #[test]
-fn das_groessen_tor_urteilt_wie_die_python_seite() {
+fn the_gate_of_the_size_judges_as_recorded() {
     let v = lese();
     let mut moved = 0;
     for fall in v["admit"].as_array().unwrap() {
@@ -90,15 +88,14 @@ fn das_groessen_tor_urteilt_wie_die_python_seite() {
                                  false, admission::DEFAULT_SHRINK_FLOOR).is_err(),
                 "muss scheitern: {fall}");
     }
-    // Der Boden selbst ist ein Wert, und ein Wert ausserhalb (0,1] ist ein
-    // Rufer-Fehler, keine Vorliebe.
+    // A floor outside (0, 1] is a mistake of the caller and no preference.
     for boden in [0.0, -0.5, 1.5] {
         assert!(admission::admit(Some(100), 10, false, boden).is_err(), "Boden {boden}");
     }
 }
 
 #[test]
-fn die_beiden_fassungs_tore_urteilen_wie_die_python_seite() {
+fn the_gates_of_the_two_versions_judge_as_recorded() {
     let v = lese();
     for fall in v["write_verdict"].as_array().unwrap() {
         let u = formats::write_verdict(zahl(&fall["stored_format"]),
@@ -112,8 +109,7 @@ fn die_beiden_fassungs_tore_urteilen_wie_die_python_seite() {
         assert_eq!(u.accepted, fall["verdict"]["accepted"].as_bool().unwrap(), "{fall}");
         assert_eq!(u.reason, fall["verdict"]["reason"].as_str().unwrap(), "SATZ bei {fall}");
     }
-    // Die Gegenrichtung: eine fehlende oder unmoegliche Nummer ist ein Fehler,
-    // kein stilles Ja.
+    // A number that is missing or impossible is an error and no silent yes.
     assert!(formats::write_verdict(None, None).is_err());
     assert!(formats::write_verdict(None, Some(0)).is_err());
     assert!(formats::write_verdict(Some(0), Some(1)).is_err());
@@ -122,7 +118,7 @@ fn die_beiden_fassungs_tore_urteilen_wie_die_python_seite() {
 }
 
 #[test]
-fn ein_schrieb_wird_beurteilt_wie_von_der_python_seite() {
+fn a_write_is_judged_as_recorded() {
     let v = lese();
     for fall in v["decide"].as_array().unwrap() {
         let e = &fall["eingaben"];
@@ -144,10 +140,9 @@ fn ein_schrieb_wird_beurteilt_wie_von_der_python_seite() {
 }
 
 #[test]
-fn die_ordnung_der_tore_ist_die_gemessene() {
-    // Der Fall, der die Ordnung wirklich prueft: veraltete Fassung UND zu
-    // alter Schreiber UND Einbruch, alles zugleich. Wer hier die Groesse
-    // zuerst nennt, schickt den Klienten das Falsche reparieren.
+fn the_version_speaks_before_the_format_and_the_format_before_the_size() {
+    // A stale version, a writer that is too old and a shrink, all at once. Naming
+    // the size first would send the client to repair the wrong thing.
     let w = writes::Write {
         stored_bytes: Some(100), stored_format: Some(2), stored_etag: Some("3"),
         incoming_bytes: 1, writer_format: Some(1), if_match: Some("2"),
@@ -157,7 +152,7 @@ fn die_ordnung_der_tore_ist_die_gemessene() {
     assert_eq!(u.status, writes::STALE, "die Vorbedingung spricht zuerst");
     assert!(u.reason.contains("read it, merge"), "und sie sagt, was zu tun ist: {}", u.reason);
 
-    // Nur Format und Groesse falsch: dann spricht das Format, nicht die Groesse.
+    // Only the format and the size are wrong: then the format speaks.
     let w2 = writes::Write { if_match: Some("3"), ..w.clone() };
     let u2 = writes::decide(&w2).unwrap();
     assert_eq!(u2.status, writes::REFUSED);
@@ -165,7 +160,7 @@ fn die_ordnung_der_tore_ist_die_gemessene() {
 }
 
 #[test]
-fn pfade_werden_gelesen_wie_von_der_python_seite() {
+fn paths_and_scopes_are_read_as_recorded() {
     let v = lese();
     for fall in v["paths"].as_array().unwrap() {
         let p = fall["pfad"].as_str().unwrap();
@@ -181,21 +176,14 @@ fn pfade_werden_gelesen_wie_von_der_python_seite() {
 }
 
 // ---------------------------------------------------------------------------
-// Die Luecken, die die Zaehlung der 126 auf Fall-Ebene gefunden hat.
-//
-// Alle vier gehoeren derselben Klasse an: die Tafel faehrt jeden Fall mit der
-// VORGABE. Ein Parameter, den ein Betreiber wirklich verstellt, war damit
-// nirgends gefahren, und die zwei Fassungsnummern waren nie gegeneinander
-// gehalten. Die Sollwerte stehen nicht hier, sie sind an der Python-Fassung
-// gemessen.
+// What the table does not drive: it runs every case with the default floor,
+// and it never holds the two version numbers against each other.
 // ---------------------------------------------------------------------------
 
 #[test]
-fn der_boden_ist_ein_wert_und_kein_naturgesetz() {
-    // Eine Aufstellung, deren Klienten hart aufraeumen, setzt ihn tiefer; eine,
-    // die nie aufraeumt, hoeher. Die Zahl ist nicht die Regel. Die Tafel oben
-    // faehrt ausschliesslich die Vorgabe, also war ein verstellter Boden bis
-    // hierher unbezeugt.
+fn the_floor_can_be_set_and_its_sentence_names_the_one_that_was_set() {
+    // A setup whose clients clean up hard sets the floor lower, and one that never
+    // cleans up sets it higher.
     let tief = admission::admit(Some(1000), 400, false, 0.1).expect("gueltig");
     assert!(tief.accepted, "unter einem tiefen Boden geht derselbe Schrieb durch");
     assert_eq!(tief.reason, "400 bytes, 40% of the stored state");
@@ -206,17 +194,16 @@ fn der_boden_ist_ein_wert_und_kein_naturgesetz() {
                "state shrank to 90%, below the 95% floor (1000 to 900 bytes)",
                "und der Satz nennt den GESETZTEN Boden, nicht die Vorgabe");
 
-    // Die Gegenprobe, ohne die der Fall nur zwei Zahlen vergleicht: mit der
-    // Vorgabe urteilt derselbe Schrieb andersherum.
+    // With the default the same write is judged the other way round, or this
+    // case would only compare two numbers.
     let vorgabe = admission::admit(Some(1000), 400, false,
                                    admission::DEFAULT_SHRINK_FLOOR).expect("gueltig");
     assert!(!vorgabe.accepted, "sonst misst der Fall den Boden gar nicht");
 }
 
 #[test]
-fn der_boden_reicht_durch_die_tuer_des_schriebs() {
-    // Dass `admit` einen Boden kennt, heisst nicht, dass `decide` ihn
-    // weiterreicht. Genau so verliert eine Zusammensetzung still ein Tor.
+fn the_floor_that_was_set_reaches_the_gate_of_a_write() {
+    // That `admit` knows a floor does not mean that `decide` hands it on.
     let durch = writes::Write {
         stored_bytes: Some(1000), stored_format: Some(2), stored_etag: Some("v7"),
         incoming_bytes: 400, writer_format: Some(2), if_match: Some("v7"),
@@ -226,9 +213,8 @@ fn der_boden_reicht_durch_die_tuer_des_schriebs() {
     assert_eq!(u.status, writes::WRITTEN, "der gesetzte Boden erreicht das Tor");
     assert_eq!(u.reason, "400 bytes, 40% of the stored state");
 
-    // GUTFALL DANEBEN: derselbe Schrieb mit der Vorgabe wird abgewiesen. Ohne
-    // ihn koennte `decide` den Boden verschlucken und dieser Fall waere
-    // trotzdem gruen.
+    // The same write with the default is refused. Without this line `decide` could
+    // swallow the floor and the case would still be green.
     let vorgabe = writes::Write { shrink_floor: admission::DEFAULT_SHRINK_FLOOR, ..durch.clone() };
     let v = writes::decide(&vorgabe).expect("gueltig");
     assert_eq!(v.status, writes::REFUSED);
@@ -236,11 +222,11 @@ fn der_boden_reicht_durch_die_tuer_des_schriebs() {
 }
 
 #[test]
-fn die_zwei_zahlen_sind_nicht_dieselbe_zahl() {
-    // Wuerden Dokumentfassung und Speichergestalt verwechselt, saehe ein
-    // Fassungssprung des Klienten aus wie eine Wanderung des Speichers, und
-    // ein App-Update sperrte jedes Geraet aus. Die Tafel prueft jede Zahl
-    // einzeln; dieser Fall haelt sie GEGENEINANDER.
+fn the_version_of_a_document_and_the_form_of_the_store_are_two_numbers() {
+    // If the version of a document and the form of the store were taken for each
+    // other, a new version of the client would look like a migration of the store,
+    // and an update of the app would lock out every device. The table checks each
+    // number alone; this case holds them against each other.
     assert!(formats::serve_verdict(Some(1), Some(1)).expect("gueltig").accepted,
             "eine weit vorausliegende Dokumentfassung sagt nichts ueber das Bedienen");
     assert!(!formats::write_verdict(Some(9), Some(1)).expect("gueltig").accepted);
@@ -249,21 +235,19 @@ fn die_zwei_zahlen_sind_nicht_dieselbe_zahl() {
             "eine weit vorausliegende Speichergestalt sagt nichts ueber das Schreiben");
     assert!(formats::write_verdict(Some(1), Some(1)).expect("gueltig").accepted);
 
-    // Und die Stelle, an der die Python-Fassung ausdruecklich abweist: eine
-    // fehlende Schreiberfassung neben einer VORHANDENEN gespeicherten. Sie
-    // stillschweigend als 1 zu lesen liesse jeden Klienten, der das Feld
-    // vergessen hat, alles ueberschreiben.
+    // A missing version of the writer beside a stored one that is there. Reading it
+    // as 1 in silence would let every client that forgets the field write over
+    // everything.
     assert!(formats::write_verdict(Some(3), None).is_err());
     assert!(formats::write_verdict(Some(3), Some(0)).is_err());
     assert!(formats::serve_verdict(Some(4), None).is_err());
 }
 
 #[test]
-fn ein_leerer_stand_ueber_einem_leeren_verliert_nichts() {
-    // Der Rand, den die Tafel nicht faehrt: sie kennt "leer gespeichert, etwas
-    // kommt" (0 -> 50), aber nicht "leer ueber leer". Der Unterschied ist
-    // nicht akademisch: wer das leere EINGEHENDE zuerst prueft, weist hier ab
-    // und verteidigt einen leeren Speicher gegen seinen einzigen Benutzer.
+fn nothing_over_nothing_is_accepted() {
+    // The table knows "stored empty, something comes" and not "empty over empty".
+    // Checking the empty arrival first would refuse here and defend an empty store
+    // against the one who uses it.
     let u = admission::admit(Some(0), 0, false, admission::DEFAULT_SHRINK_FLOOR)
         .expect("gueltig");
     assert!(u.accepted, "leer ueber leer verliert nichts: {}", u.reason);

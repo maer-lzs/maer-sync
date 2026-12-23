@@ -3,21 +3,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Das Betriebsabbild und die Bau-Vorrichtung sprechen von DERSELBEN Umgebung.
+//! The image and the build tool name the same ground.
 //!
-//! Ein Dockerfile kann kein anderes einbinden, also stehen der Digest des
-//! Grundabbilds und die Fassung von `musl-dev` zweimal da: in `Dockerfile` fuer
-//! den Container und in `werkzeug/Dockerfile` fuer `bau.sh`. Zwei Kopien laufen
-//! auseinander, sobald jemand eine davon anfasst, und dann baut der Container
-//! mit einer anderen Kette als die Suite, die ihn freigegeben hat. Dieser Zeuge
-//! haelt beide gegeneinander, und gegen `bau.sh`, das den Digest ein drittes
-//! Mal nennt.
+//! A Dockerfile cannot include another one, so the digest of the base image and
+//! the version of `musl-dev` stand twice: in `Dockerfile` for the container and
+//! in `werkzeug/Dockerfile` for `bau.sh`, which names the digest a third time.
+//! Copies drift apart as soon as one of them is changed, and the container would
+//! then be built with other tools than the suite that passed it.
 
 fn lesen(p: &str) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p}: {e}"))
 }
 
-/// Der Digest hinter `rust@sha256:` in einem Text, genau einmal, oder ein Halt.
+/// The digest behind `rust@sha256:` in a text, which stands there exactly once.
 fn digest(text: &str, woher: &str) -> String {
     let treffer: Vec<&str> = text.match_indices("rust@sha256:")
         .map(|(i, m)| &text[i + m.len()..])
@@ -29,11 +27,10 @@ fn digest(text: &str, woher: &str) -> String {
 }
 
 fn musl_pin(text: &str, woher: &str) -> String {
-    // Nur die RUN-Zeile: ein Kommentar, der die Fassung zitiert, ist keine
-    // Angabe (der erste Lauf las genau so eine Zeile mit einem Backtick dahinter).
-    // Gepinnt ist die Fassung mit `~`, nicht die Revision mit `=`: Alpine haelt
-    // je Fassung nur die neueste Revision, und ein Pin auf eine Revision brach
-    // am 08.11.2026 jeden Bau.
+    // Only the RUN line: a comment that quotes the version is no pin. The version
+    // is pinned with `~` and not the revision with `=`: Alpine keeps only the
+    // newest revision of a version, so a pin on a revision breaks every build
+    // that comes after the next one.
     let zeile = text.lines().find(|z| z.trim_start().starts_with("RUN ") && z.contains("musl-dev"))
         .unwrap_or_else(|| panic!("{woher}: keine musl-dev-Zeile"));
     assert!(!zeile.contains("musl-dev="), "{woher}: musl-dev ist auf eine Revision gepinnt, die Alpine nicht vorhaelt");
@@ -45,7 +42,7 @@ fn musl_pin(text: &str, woher: &str) -> String {
 }
 
 #[test]
-fn container_und_bau_vorrichtung_haben_denselben_grund() {
+fn the_container_and_the_build_tool_stand_on_the_same_image() {
     let betrieb = lesen("Dockerfile");
     let bau = lesen("werkzeug/Dockerfile");
     let skript = lesen("werkzeug/bau.sh");
@@ -57,7 +54,7 @@ fn container_und_bau_vorrichtung_haben_denselben_grund() {
 }
 
 #[test]
-fn das_laufabbild_ist_leer_und_nicht_root() {
+fn the_image_holds_only_the_binary_and_does_not_run_as_root() {
     let betrieb = lesen("Dockerfile");
     let stufen: Vec<&str> = betrieb.lines().filter(|z| z.starts_with("FROM ")).collect();
     assert_eq!(stufen.len(), 2, "zwei Stufen, gefunden {stufen:?}");
@@ -68,11 +65,11 @@ fn das_laufabbild_ist_leer_und_nicht_root() {
 }
 
 #[test]
-fn das_leere_abbild_traegt_was_der_dienst_zur_laufzeit_braucht() {
-    // Both measured on 24.09.2026 in the first run of the image, both quiet:
-    // without /tmp every backup said `not measured`, and without an init every
-    // stop ended after ten seconds with SIGKILL. The text here is only the
-    // fence; the proof is the run, and it stands in docs/container.md.
+fn the_empty_image_has_the_folder_and_the_init_the_service_needs() {
+    // Both are quiet when they are missing: without /tmp every backup says
+    // `not measured`, and without an init every stop ends after ten seconds
+    // with SIGKILL. The text here is only the fence; docs/container.md holds
+    // the run that proves it.
     let befehle = lesen("src/befehle.rs");
     let betrieb = lesen("Dockerfile");
     if befehle.contains("temp_dir()") {
@@ -87,7 +84,7 @@ fn das_leere_abbild_traegt_was_der_dienst_zur_laufzeit_braucht() {
 }
 
 #[test]
-fn der_container_setzt_die_variable_die_der_dienst_liest() {
+fn the_container_sets_the_variable_the_service_reads() {
     // The trap from docs/setup.md (Environment): the Rust build reads neither HOST
     // nor PORT, and whoever sets them gets no error but a service on 8081.
     let quelltext: String = std::fs::read_dir("src").expect("src/")

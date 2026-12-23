@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 2, zweite Haelfte: der Speicher.
+//! The store.
 //!
 //! The stores of the two older forms are made here from their own tables, so a
 //! service that no longer opens or completes one of them is red.
@@ -22,14 +22,14 @@ fn wegwerf(name: &str) -> String {
 }
 
 #[test]
-fn ein_frischer_speicher_traegt_seine_gestalt() {
+fn a_fresh_store_carries_its_form_and_its_tables() {
     let pfad = wegwerf("frisch");
     let s = Store::open(&pfad, 10, None).expect("anlegen");
     let gefunden: String = s.db
         .query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0))
         .expect("Gestalt steht drin");
     assert_eq!(gefunden, SCHEMA.to_string());
-    // Und die drei Tabellen sind wirklich da, nicht nur behauptet.
+    // The tables are really there, not only claimed.
     for t in ["documents", "accounts", "tokens", "meta"] {
         let n: i64 = s.db.query_row(
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1",
@@ -40,7 +40,7 @@ fn ein_frischer_speicher_traegt_seine_gestalt() {
 }
 
 #[test]
-fn schreiben_lesen_und_das_etikett_zaehlt_hoch() {
+fn what_is_written_is_read_and_the_version_counts_up() {
     let pfad = wegwerf("schreiben");
     let mut s = Store::open(&pfad, 10, None).expect("anlegen");
     let (u1, e1) = s.write("lzs", "stands", b"erster", 1, "", None, false).expect("Schrieb");
@@ -52,7 +52,7 @@ fn schreiben_lesen_und_das_etikett_zaehlt_hoch() {
     assert_eq!(held.format, 1);
     assert_eq!(held.etag, "1");
 
-    // Mit dem gelesenen Etikett darf geschrieben werden.
+    // A write that names the version it read goes through.
     let (u2, e2) = s.write("lzs", "stands", b"zweiter Stand", 1, "", Some("1"), false).unwrap();
     assert_eq!(u2.status, writes::WRITTEN);
     assert_eq!(e2.as_deref(), Some("2"));
@@ -61,27 +61,27 @@ fn schreiben_lesen_und_das_etikett_zaehlt_hoch() {
 }
 
 #[test]
-fn ein_falsches_etikett_schreibt_nicht_und_laesst_keine_spur() {
+fn a_write_against_a_wrong_version_leaves_no_trace() {
     let pfad = wegwerf("cas");
     let mut s = Store::open(&pfad, 10, None).expect("anlegen");
     s.write("lzs", "stands", b"erster", 1, "", None, false).unwrap();
 
-    // Falsche Fassung: 412, und der Bestand bleibt.
+    // A wrong version: 412, and what is there stays.
     let (u, e) = s.write("lzs", "stands", b"ueberschreiben", 1, "", Some("9"), false).unwrap();
     assert_eq!(u.status, writes::STALE);
     assert!(e.is_none());
-    // Schweigen ist kein Anspruch: auch ohne Etikett 412.
+    // Silence is no claim: 412 without a version too.
     let (u2, _) = s.write("lzs", "stands", b"blind", 1, "", None, false).unwrap();
     assert_eq!(u2.status, writes::STALE);
 
-    // Die Spur: genau eine Fassung, und der Koerper ist der alte.
+    // One version, and its body is the old one.
     assert_eq!(s.versions("lzs", "stands", "").unwrap(), vec![1]);
     assert_eq!(s.current("lzs", "stands", "").unwrap().unwrap().body, b"erster");
     let _ = std::fs::remove_file(&pfad);
 }
 
 #[test]
-fn die_rotation_laesst_genau_so_viele_stehen_wie_abgesprochen() {
+fn only_the_newest_versions_are_kept() {
     let pfad = wegwerf("rotation");
     let mut s = Store::open(&pfad, 3, None).expect("anlegen");
     let mut etikett: Option<String> = None;
@@ -98,9 +98,9 @@ fn die_rotation_laesst_genau_so_viele_stehen_wie_abgesprochen() {
 }
 
 #[test]
-fn ein_speicher_aus_der_zukunft_wird_nicht_geoeffnet() {
-    // Der Rueckweg, der kein Rueckweg waere: ein zurueckgerollter Dienst
-    // wandert nicht rueckwaerts und raet nicht.
+fn a_store_of_a_newer_service_is_not_opened() {
+    // A service that was rolled back does not migrate backwards and does not
+    // guess.
     let pfad = wegwerf("zukunft");
     {
         let s = Store::open(&pfad, 10, None).expect("anlegen");
@@ -117,7 +117,7 @@ fn ein_speicher_aus_der_zukunft_wird_nicht_geoeffnet() {
 }
 
 #[test]
-fn bereiche_geben_namen_und_fassungen_ohne_koerper() {
+fn the_scopes_of_a_document_are_listed_with_their_versions() {
     let pfad = wegwerf("bereiche");
     let mut s = Store::open(&pfad, 10, None).expect("anlegen");
     s.write("lzs", "stands", b"eins", 1, "geraet-a", None, false).unwrap();

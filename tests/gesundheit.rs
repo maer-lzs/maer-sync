@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Befehl `health`, den der Container als Pruefung nimmt.
+//! The command `health`, which the container uses as its check.
 //!
-//! Das Abbild traegt nur das Binary, also muss das Binary sich selbst fragen
-//! koennen. Diese Zeugen halten drei Dinge: wohin es fragt, was als gesund
-//! gilt, und dass die echte Frage ueber TCP in beide Richtungen stimmt, gegen
-//! einen Dienst, der antwortet, und gegen einen Port, an dem niemand ist.
+//! The image holds only the binary, so the binary has to be able to ask itself.
+//! Three things are held here: where it asks, what counts as healthy, and that
+//! the question over TCP comes out right both ways, against a service that
+//! answers and against a port where nobody is.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -16,28 +16,28 @@ use std::net::TcpListener;
 use maer_sync::befehle::{gesund, gesundheit_fragen, ziel_aus_bindung};
 
 #[test]
-fn eine_bindung_an_alle_adressen_wird_zur_schleife() {
+fn a_binding_to_every_address_is_asked_on_the_loopback() {
     assert_eq!(ziel_aus_bindung("0.0.0.0:8099").unwrap().to_string(), "127.0.0.1:8099");
     assert_eq!(ziel_aus_bindung("[::]:8099").unwrap().to_string(), "[::1]:8099");
     assert_eq!(ziel_aus_bindung("127.0.0.1:8081").unwrap().to_string(), "127.0.0.1:8081");
     assert_eq!(ziel_aus_bindung("10.0.0.5:9000").unwrap().to_string(), "10.0.0.5:9000");
-    // Eine unlesbare Bindung ist kein geratener Port.
+    // A binding that cannot be read is not a guessed port.
     assert!(ziel_aus_bindung("localhost").is_none());
     assert!(ziel_aus_bindung("").is_none());
 }
 
 #[test]
-fn gesund_heisst_200_und_der_koerper_des_dienstes() {
+fn healthy_means_200_and_the_body_of_this_service() {
     assert!(gesund(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\"ok\":true}"));
     assert!(gesund(b"HTTP/1.1 200 OK\r\n\r\n{\"ok\": true}\n"));
-    // Ein fremder Dienst auf demselben Port antwortet auch mit 200.
+    // Another service on the same port answers with 200 too.
     assert!(!gesund(b"HTTP/1.1 200 OK\r\n\r\n<html>hallo</html>"));
     assert!(!gesund(b"HTTP/1.1 200 OK\r\n\r\n{\"ok\":false}"));
     assert!(!gesund(b"HTTP/1.1 503 Service Unavailable\r\n\r\n{\"ok\":true}"));
     assert!(!gesund(b""));
 }
 
-/// Ein Dienst, der genau eine Anfrage beantwortet, und zwar mit `antwort`.
+/// A service that answers exactly one request, with `antwort`.
 fn ein_dienst(antwort: &'static [u8]) -> std::net::SocketAddr {
     let horcher = TcpListener::bind("127.0.0.1:0").expect("ein freier Port");
     let wo = horcher.local_addr().unwrap();
@@ -52,21 +52,21 @@ fn ein_dienst(antwort: &'static [u8]) -> std::net::SocketAddr {
 }
 
 #[test]
-fn die_echte_frage_findet_einen_gesunden_dienst() {
+fn the_question_over_tcp_finds_a_healthy_service() {
     let wo = ein_dienst(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\n\r\n{\"ok\":true}");
     let satz = gesundheit_fragen(wo).expect("gesund");
     assert!(satz.starts_with("healthy"), "{satz}");
 }
 
 #[test]
-fn die_echte_frage_erkennt_einen_fremden_dienst() {
+fn the_question_over_tcp_tells_another_service_apart() {
     let wo = ein_dienst(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhallo");
     assert!(gesundheit_fragen(wo).is_err());
 }
 
 #[test]
-fn ohne_dienst_ist_es_nicht_gesund() {
-    // Einen Port belegen und wieder freigeben: dort lauscht danach niemand.
+fn a_port_where_nobody_listens_is_not_healthy() {
+    // Take a port and give it back: nobody listens there afterwards.
     let wo = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let grund = gesundheit_fragen(wo).expect_err("an einem leeren Port ist nichts gesund");
     assert!(grund.contains("nothing answers"), "{grund}");

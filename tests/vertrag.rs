@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Vertrags-Zaun von der Rust-Seite.
+//! The contract, held against what this service does.
 //!
-//! Der wichtigste Fall hier misst nicht den Vertrag, sondern die ZWEI SEITEN
-//! gegeneinander. Eine Seite, die nur ihre Datei gegen ihre eigene Konstante
-//! haelt, bleibt gruen, waehrend die andere wandert. Das ist in diesem Repo
-//! am 18.09.2026 vorgekommen, und dieser Zeuge macht es unmoeglich.
+//! A side that only holds its file against its own constant stays green while the
+//! other one moves. So the paths, status values, headers and fields are read out
+//! of the code and out of the contract, and both directions are asked.
 
 mod common;
 
@@ -29,13 +28,13 @@ fn vertrag() -> Vec<u8> {
 }
 
 #[test]
-fn der_vertrag_hat_den_digest_den_diese_seite_erwartet() {
+fn the_contract_has_the_digest_this_service_expects() {
     assert_eq!(digest_of(&vertrag()), DIGEST,
                "der Vertrag ist nicht der, den dieser Bau bedient");
 }
 
 #[test]
-fn der_vertrag_nennt_seine_fassung_und_es_ist_unsere() {
+fn the_contract_names_the_version_this_service_speaks() {
     let text = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&text).expect("der Vertrag hat einen maschinenlesbaren Block");
     assert_eq!(block.get("version").map(|v| v.as_slice()), Some(&[VERSION.to_string()][..]),
@@ -43,10 +42,9 @@ fn der_vertrag_nennt_seine_fassung_und_es_ist_unsere() {
 }
 
 #[test]
-fn was_dieser_bau_beantwortet_steht_im_vertrag() {
-    // Die andere Richtung: nicht "der Vertrag ist unveraendert", sondern
-    // "was der Code tut, ist darin genannt". Ohne das kann der Vertrag
-    // unveraendert und trotzdem unerfuellt sein.
+fn the_contract_names_the_verdicts_of_a_write_and_the_paths_of_documents() {
+    // Not "the contract is unchanged" but "what the code does is named in it".
+    // Without this the contract could be unchanged and still not kept.
     let text = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&text).unwrap();
     let status = block.get("status").expect("der Vertrag nennt Statuswerte");
@@ -58,33 +56,25 @@ fn was_dieser_bau_beantwortet_steht_im_vertrag() {
     for p in ["/v1/doc", "/v1/docs"] {
         assert!(pfade.contains(&p.to_string()), "Pfad {p} fehlt im Vertrag");
     }
-    // und die Pfadform dieses Baus passt zu den genannten Pfaden
+    // The form of a path here fits the paths the contract names.
     assert_eq!(paths::parse_document_path("/v1/doc/stands").as_deref(), Some("stands"));
     assert_eq!(paths::parse_listing_path("/v1/docs/stands").as_deref(), Some("stands"));
 }
 
 #[test]
-fn ein_vertrag_ohne_block_faellt_auf() {
-    // Der leere Fall darf keine leere Karte sein: eine leere Karte machte
-    // jede Pruefung darueber gruen, ohne etwas gemessen zu haben.
+fn a_contract_without_its_block_is_noticed() {
+    // The empty case must not be an empty map: every check over it would be green
+    // without having measured anything.
     assert!(declared("nur Prosa, kein Block").is_none());
     assert!(declared("<!-- maer-sync-contract\n-->").is_none());
     assert!(contract::declared("<!-- maer-sync-contract\nversion: 5\n-->").is_some());
 }
 
 // --------------------------------------------------------------------------
-// Scheibe 6: dieselben Fragen, die der Python-Zaun seinem Dienst stellt.
+// The code is read, not a list kept by hand, which forgets.
 //
-// Bis hierher fragte dieser Zeuge nur, ob der Vertrag unveraendert ist, und in
-// der Gegenrichtung prueften **drei Statuswerte und zwei Pfade von Hand**. Das
-// ist genau die Gestalt, vor der die eigene Doktrin warnt: eine Handliste, wo
-// man die Quelle messen kann. Eine Liste von Hand vergisst; eine Schleife ueber
-// die Quelle kann es nicht.
-//
-// **Der Loch-Melder ist der Teil, der die Gegenrichtung ueberhaupt
-// aussagekraeftig macht.** Findet der Scan weniger, als der Vertrag nennt, dann
-// sieht er nicht alles, und sein Schweigen ueber Ungenanntes bedeutet nichts.
-// Deshalb faellt er dann um, statt still zu bleiben.
+// Every scan first shows that it sees what the contract names. One that finds
+// less does not see everything, and what it says about the rest means nothing.
 
 /// The code without its comments: what a comment names, nobody answers and
 /// nobody reads.
@@ -139,8 +129,8 @@ fn names_header(code: &str, name: &str) -> bool {
 /// The doors through which a status leaves the service.
 const ANSWERS: &[&str] = &["grund", "als_json", "als_bytes", "leer", "einfach", ".status"];
 
-/// Der ganze Rust-Quelltext als Text. Nicht `tests/`: gefragt ist, was der
-/// DIENST tut, nicht was seine Zeugen erwaehnen.
+/// The code of the service as text. Not `tests/`: the question is what the
+/// service does and not what its tests mention.
 fn quelltext() -> String {
     let mut aus = String::new();
     let mut dateien: Vec<_> = std::fs::read_dir("src").expect("src/")
@@ -157,8 +147,8 @@ fn quelltext() -> String {
     aus
 }
 
-/// Alle dreistelligen Zahlen, die direkt hinter einem dieser Namen und einer
-/// oeffnenden Klammer stehen.
+/// Every number of three digits that stands right behind one of these names and
+/// an opening bracket.
 fn zahlen_hinter(text: &str, namen: &[&str]) -> std::collections::BTreeSet<String> {
     let mut aus = std::collections::BTreeSet::new();
     for name in namen {
@@ -167,9 +157,8 @@ fn zahlen_hinter(text: &str, namen: &[&str]) -> std::collections::BTreeSet<Strin
         while let Some(pos) = text[i..].find(&muster) {
             let start = i + pos + muster.len();
             let ziffern: String = text[start..].chars().take_while(|c| c.is_ascii_digit()).collect();
-            // GENAU drei Ziffern, und danach keine weitere: sonst faengt das
-            // Muster `4401` als `440`. Genau das ist beim ersten Anlauf
-            // passiert, und es erfand drei Statuswerte, die es nicht gibt.
+            // Exactly three digits and no other one behind them: `4401` is a closing
+            // code and not the status 440.
             if ziffern.len() == 3 {
                 aus.insert(ziffern);
             }
@@ -197,8 +186,8 @@ fn zahlen_als_konstante(text: &str) -> std::collections::BTreeSet<String> {
     aus
 }
 
-/// Was diese Umsetzung an Statuswerten beantwortet, in BEIDEN Gestalten:
-/// an der Antworttuer und als benannte Konstante.
+/// The status values the service answers with, in both forms: at the door of an
+/// answer and as a named constant.
 fn beantwortete_status() -> std::collections::BTreeSet<String> {
     let text = quelltext();
     let mut aus = zahlen_hinter(&text, ANSWERS);
@@ -206,44 +195,36 @@ fn beantwortete_status() -> std::collections::BTreeSet<String> {
     aus
 }
 
-/// Statuswerte, die diese Umsetzung beantwortet, ohne dass der Vertrag sie in
-/// seiner Liste nennt, **je mit ihrem Grund**. Ein Eintrag ohne Gegenstand ist
-/// eine Ausnahme, die niemand mehr nachsieht, also sperrt die Liste in beide
-/// Richtungen: zu viele ist ein Befund, zu wenige auch.
+/// Status values the service answers with and the list of the contract does not
+/// name, each with its reason. The list closes both ways: an entry nothing
+/// answers with is as wrong as a missing one.
 const AUSSERHALB_DER_LISTE: &[(&str, &str)] = &[
-    ("403", "der Vertrag behandelt 403 in Prosa statt in der Liste, mit zwei \
-Saetzen (Abschnitt ueber `/v1/changes`): vor dem Annehmen ist ein 403 die \
-Abweisung des Horchers. Die Python-Fassung laesst ihn vom Server erzeugen, \
-diese hier schreibt ihn selbst, damit auf der Leitung dasselbe steht"),
-    ("500", "der Vertrag nennt 500 auf KEINER Seite. Die Python-Fassung kann \
-hier nicht antworten: der Fehler fliegt aus dem Laden, und das Geraet sieht \
-die 500 des Servers. Diese Umsetzung schreibt dieselbe Zahl mit demselben \
-leeren Koerper, damit der Unterschied keiner ist"),
+    ("403", "the contract tells of 403 in its text about `/v1/changes` and not in \
+its list: before a listener is accepted, a 403 is its refusal"),
+    ("500", "the contract does not name 500: it is what a device sees when the \
+store fails, with an empty body"),
 ];
 
-/// Wege, die diese Umsetzung beantwortet, ohne dass der Vertrag sie nennt,
-/// je mit Grund. Wie bei den Statuswerten sperrt die Liste in beide
-/// Richtungen: ein Eintrag, den der Quelltext nicht mehr traegt, ist ein Befund.
+/// Paths the service answers and the contract does not name, each with its
+/// reason. It closes both ways, as above.
 const AUSSERHALB_DER_PFADE: &[(&str, &str)] = &[
-    ("/v1/key", "Riegel (c) der Fassung 6: der Vertrag nimmt den alten \
-Schluesselweg aus seiner Liste, und genau deshalb MUSS der Dienst ihn kennen. \
-Er antwortet 404 fuer jede Methode, vor allem anderen; ohne eigenen Zweig liefe \
-er in die Zeichenpruefung und antwortete 401, und nur ein 404 haelt eine App \
-der Fassung 5 an, bevor sie ein Passwort schickt"),
+    ("/v1/key", "version 6 takes this path out of the list, and so the service has \
+to know it: it answers 404 to every method before anything else. Without a \
+branch of its own it would run into the check of the token and answer 401, and \
+only a 404 stops an app of version 5 before it sends a password"),
 ];
 
 #[test]
-fn jeder_genannte_weg_steht_in_dieser_umsetzung() {
+fn every_path_the_contract_names_is_in_the_code() {
     let text = quelltext();
     let vertragstext = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&vertragstext).expect("der Vertrag hat seinen Block");
     let wege = &samt_ergaenzungen(&block, "paths");
     assert!(wege.len() >= 7, "der Vertrag nennt nur {} Pfade", wege.len());
     for weg in wege {
-        // Zwei Gestalten, weil der Dienst seine Pfade auf zwei Arten baut:
-        // als ganzes Literal, und zerlegt (`sorte_aus(path, "doc")` mit der
-        // Fassung als Konstante). Ein Scan nur auf das erste faende `/v1/doc`
-        // nie.
+        // Two forms, because the service builds its paths in two ways: as a whole
+        // literal, and in parts (`sorte_aus(path, "doc")` with the version as a
+        // constant). A scan for the first alone would never find `/v1/doc`.
         let ganz = text.contains(&format!("\"{weg}\""));
         let zerlegt = weg.strip_prefix("/v1/")
             .map(|rest| text.contains(&format!("\"{rest}\"")))
@@ -254,7 +235,7 @@ fn jeder_genannte_weg_steht_in_dieser_umsetzung() {
 }
 
 #[test]
-fn jeder_weg_den_diese_umsetzung_beantwortet_steht_im_vertrag() {
+fn every_path_in_the_code_is_named_or_has_its_reason() {
     let text = quelltext();
     let vertragstext = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&vertragstext).expect("Block");
@@ -262,8 +243,7 @@ fn jeder_weg_den_diese_umsetzung_beantwortet_steht_im_vertrag() {
     let genannt: std::collections::BTreeSet<&String> = alle_wege.iter().collect();
 
     let gefunden = paths_in(&text);
-    // Der Loch-Melder: sieht der Scan die genannten Pfade nicht, sagt sein
-    // Schweigen ueber ungenannte nichts.
+    // A scan that does not see the named paths says nothing about the others.
     let ganz_genannte: Vec<&&String> = genannt.iter()
         .filter(|w| text.contains(&format!("\"{w}\"")))
         .collect();
@@ -279,7 +259,7 @@ er sieht also zu wenig", ganz_genannte.len());
     assert!(ungenannt.is_empty(),
             "Wege, die diese Umsetzung beantwortet und der Vertrag nicht nennt: {ungenannt:?}");
 
-    // Die andere Richtung der Ausnahmeliste.
+    // The other direction of the exceptions.
     let ohne_gegenstand: Vec<&str> = AUSSERHALB_DER_PFADE.iter()
         .map(|(w, _)| *w)
         .filter(|w| !gefunden.contains(*w))
@@ -294,7 +274,7 @@ er sieht also zu wenig", ganz_genannte.len());
 }
 
 #[test]
-fn jeder_genannte_status_wird_hier_beantwortet() {
+fn every_status_the_contract_names_is_answered() {
     let vertragstext = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&vertragstext).expect("Block");
     let genannt = &samt_ergaenzungen(&block, "status");
@@ -306,14 +286,14 @@ fn jeder_genannte_status_wird_hier_beantwortet() {
 }
 
 #[test]
-fn jeder_status_den_diese_umsetzung_beantwortet_steht_im_vertrag_oder_hat_seinen_grund() {
+fn every_status_in_the_code_is_named_or_has_its_reason() {
     let vertragstext = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&vertragstext).expect("Block");
     let alle_status = samt_ergaenzungen(&block, "status");
     let genannt: std::collections::BTreeSet<&String> = alle_status.iter().collect();
     let beantwortet = beantwortete_status();
 
-    // Loch-Melder zuerst: wer nicht alles sieht, darf ueber Fehlendes nichts sagen.
+    // First that the scan sees everything the contract names.
     let fehlen: Vec<&&String> = genannt.iter().filter(|s| !beantwortet.contains(**s)).collect();
     assert!(fehlen.is_empty(),
             "dieser Scan sieht {fehlen:?} nicht, die der Vertrag nennt; sein Schweigen \
@@ -329,8 +309,7 @@ ueber Ungenanntes bedeutet damit nichts");
 noch in der Ausnahmeliste stehen: {ungenannt:?}. Ein Geraet trifft dann eine Zahl \
 ohne Bedeutung.");
 
-    // Und die andere Richtung der Ausnahmeliste: ein Eintrag ohne Gegenstand
-    // ist eine Ausnahme, die niemand mehr nachsieht.
+    // The other direction of the exceptions: an entry nothing answers with.
     let ohne_gegenstand: Vec<&str> = AUSSERHALB_DER_LISTE.iter()
         .map(|(s, _)| *s)
         .filter(|s| !beantwortet.contains(*s))
@@ -344,7 +323,7 @@ antwortet gar nicht damit");
 }
 
 #[test]
-fn jede_genannte_kopfzeile_wird_hier_gelesen() {
+fn every_header_the_contract_names_is_in_the_code() {
     let text = quelltext();
     let vertragstext = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&vertragstext).expect("Block");
@@ -356,19 +335,12 @@ fn jede_genannte_kopfzeile_wird_hier_gelesen() {
     }
 }
 
-/// Die Ansage des Sockets, GEMESSEN statt im Text gesucht.
-///
-/// Der erste Anlauf fragte, ob die Woerter `kind`, `scope` und `version`
-/// irgendwo in `src/` stehen. Sie stehen dort auch in der Liste der
-/// Schriftstuecke, also blieb der Zeuge gruen, als ich das Feld der Ansage
-/// in `art` umbenannte: **das Suchmuster griff weiter als die Frage.**
-///
-/// Jetzt wird eine Ansage wirklich erzeugt und ihre Schluesselmenge gegen die
-/// Zeile im Vertrag gehalten. Das ist dieselbe Klasse wie die Handliste
-/// darueber: wo man messen kann, sucht man nicht im Text.
+/// The announcement of the socket, measured and not looked for in the text: the
+/// words `kind`, `scope` and `version` stand in the code for other reasons too,
+/// so a search would stay green over a field with another name.
 #[test]
-fn die_nachricht_des_sockets_ist_die_des_vertrags() {
-    // Was der Vertrag verspricht, aus seiner Zeile GELESEN, nicht abgetippt.
+fn the_announcement_has_the_fields_the_contract_names() {
+    // What the contract promises, read from its line.
     let vertragstext = String::from_utf8(vertrag()).expect("UTF-8");
     let zeile = vertragstext.lines()
         .map(|z| z.trim())
@@ -381,7 +353,7 @@ fn die_nachricht_des_sockets_ist_die_des_vertrags() {
     assert_eq!(versprochen, ["kind", "scope", "version"],
                "der Vertrag nennt eine andere Gestalt als dieser Zeuge kennt");
 
-    // Und was der Bau wirklich ansagt.
+    // What the service really announces.
     let wo = std::env::temp_dir().join(format!("vertrag-ansage-{}.sqlite", std::process::id()));
     let _ = std::fs::remove_file(&wo);
     let mut laden = maer_sync::store::Store::open(
@@ -409,7 +381,7 @@ fn die_nachricht_des_sockets_ist_die_des_vertrags() {
 }
 
 
-// ---------------------------------------------------------------- additions to version 6 (25.11.2026)
+// ---------------------------------------------------------------- additions to version 6
 
 /// The service speaks version 6 with the catalog: an addition never raises
 /// the number, so every app in the field keeps
@@ -470,12 +442,13 @@ fn no_text_names_a_version_the_service_does_not_speak() {
             }
         }
     }
-    // Measured on 26.11.2026: 73 files in the four directories.
+    // A scan that reads far fewer files than there are has looked in the
+    // wrong place.
     assert!(read >= 70, "only {read} files were read");
     assert!(found.is_empty(), "texts that name version 7: {found:?}");
 }
 
-// ---------------------------------------------------------------- always backwards compatible (27.11.2026)
+// ---------------------------------------------------------------- always backwards compatible
 
 fn text() -> String {
     String::from_utf8(vertrag()).expect("UTF-8")

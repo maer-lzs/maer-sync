@@ -3,18 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Tore, die gebaut waren und die niemand befahren hat.
+//! The gates of the service that no recorded case drives: the limit on a body,
+//! the settings, the encoding of a scope, a token that was withdrawn, and two
+//! owners kept apart.
 //!
-//! Die Zählung auf Fall-Ebene hat sie als Klasse sichtbar gemacht: die
-//! Körpergrenze, die zwei Umgebungsvariablen, die Prozent-Entschlüsselung im
-//! Bereich, ein widerrufenes Zeichen, die Trennung zweier Besitzer über die
-//! Wege. Jedes davon ist im Quelltext zu lesen und war von keinem Fall
-//! gefahren, und ein Tor, das niemand befährt, ist ein Tor, von dem niemand
-//! weiß, ob es hält.
-//!
-//! **Zwei Fälle prüfen ausdrücklich den LADEN und nicht die Antwort.** Dass
-//! eine Abweisung 401 sagt, ist die halbe Zusicherung; die andere ist, dass
-//! danach nichts im Laden steht.
+//! Where a write is refused, the store is asked too: a 401 is half of the
+//! promise, and the other half is that nothing was written.
 
 mod common;
 
@@ -51,24 +45,23 @@ fn schrieb(zeichen: &str, frage: &str, koerper: &[u8]) -> Anfrage {
         .mit_koerper(koerper)
 }
 
-// ------------------------------------------------- der Laden, nicht die Antwort
+// ------------------------------------------------- the store, not the answer
 
 #[test]
-fn ein_schrieb_ohne_zeichen_erreicht_den_laden_nie() {
+fn a_write_without_a_token_never_reaches_the_store() {
     let mut st = aufbauen();
     let gab = st.app.http(&Anfrage::neu("PUT", "/v1/doc/playback")
         .mit_frage("scope=g1").mit_kopf("x-maer-format", "1")
         .mit_koerper(br#"{"a": 1}"#));
     assert_eq!(gab.status, 401);
-    // Die zweite Haelfte der Zusicherung, und die eigentliche: im Laden steht
-    // nichts. Eine 401, nach der das Dokument trotzdem liegt, waere schlimmer
-    // als gar keine Pruefung, weil sie beruhigt.
+    // The other half of the promise. A 401 after which the document is there
+    // all the same would be worse than no check at all.
     assert_eq!(st.app.store.current("anna", "playback", "g1").unwrap().is_none(), true,
                "nach einer 401 darf im Laden nichts liegen");
 }
 
 #[test]
-fn ein_schriftstueck_ist_fuer_das_andere_konto_unsichtbar() {
+fn a_document_cannot_be_seen_or_changed_by_another_account() {
     let mut st = aufbauen();
     let bodos = st.app.store.create_account("bodo", "ein ganz anderes langes geheimnis")
         .and_then(|_| st.app.store.issue_token("bodo", "ein ganz anderes langes geheimnis", "gx"))
@@ -77,18 +70,18 @@ fn ein_schriftstueck_ist_fuer_das_andere_konto_unsichtbar() {
 
     assert_eq!(st.app.http(&schrieb(&z, "scope=g1", br#"{"a": 1}"#)).status, 200);
 
-    // Bodo fragt denselben Weg mit demselben Bereich.
+    // Bodo asks for the same path with the same scope.
     let gab = st.app.http(&Anfrage::neu("GET", "/v1/doc/playback").mit_frage("scope=g1")
         .mit_kopf("authorization", &format!("Bearer {bodos}")));
     assert_eq!(gab.status, 404, "fuer Bodo gibt es das Dokument nicht");
-    // Und sein Schrieb beruehrt Annas Stand nicht.
+    // A write of his leaves Anna's document as it is.
     assert_eq!(st.app.http(&schrieb(&bodos, "scope=g1", br#"{"b": 2}"#)).status, 200);
     let annas = st.app.store.current("anna", "playback", "g1").unwrap().expect("Annas Stand");
     assert_eq!(annas.body, br#"{"a": 1}"#, "Annas Dokument ist unveraendert");
 }
 
 #[test]
-fn ein_widerrufenes_zeichen_hoert_auf_zu_wirken() {
+fn a_withdrawn_token_stops_working() {
     let mut st = aufbauen();
     let z = st.zeichen.clone();
     assert_eq!(st.app.http(&schrieb(&z, "scope=g1", br#"{"a": 1}"#)).status, 200);
@@ -102,10 +95,10 @@ fn ein_widerrufenes_zeichen_hoert_auf_zu_wirken() {
     assert_eq!(gab.grund().as_deref(), Some("not authorized"));
 }
 
-// ------------------------------------------------------------ die Koerpergrenze
+// ------------------------------------------------------------ the limit on a body
 
 #[test]
-fn ein_koerper_ueber_der_grenze_ist_413_und_erreicht_den_laden_nie() {
+fn a_body_above_the_limit_is_413_and_never_reaches_the_store() {
     let mut st = aufbauen();
     st.app.max_body_bytes = 64;
     let z = st.zeichen.clone();
@@ -115,7 +108,7 @@ fn ein_koerper_ueber_der_grenze_ist_413_und_erreicht_den_laden_nie() {
     assert_eq!(gab.grund().as_deref(), Some("the document is larger than this host takes"));
     assert!(st.app.store.current("anna", "playback", "g1").unwrap().is_none(),
             "nach einer 413 darf im Laden nichts liegen");
-    // Und knapp darunter geht es durch, sonst misst der Fall nur eine Mauer.
+    // Just below it goes through, or this case would only measure a wall.
     assert_eq!(st.app.http(&schrieb(&z, "scope=g1", br#"{"a": 1}"#)).status, 200);
 }
 
@@ -155,18 +148,15 @@ fn the_plain_ways_close_on_a_word_for_no_and_an_unknown_word_is_said() {
     }
 }
 
-// ----------------------------------------------------- der Bereich auf der Leitung
+// ----------------------------------------------------- the scope on the wire
 
 #[test]
-fn ein_bereich_mit_kodiertem_doppelpunkt_findet_sein_eigenes_dokument() {
-    // Eine Geraetekennung traegt einen Doppelpunkt, und ein Klient, der ihn
-    // kodiert, muss sein eigenes Dokument wiederfinden.
+fn a_scope_with_an_encoded_colon_finds_its_own_document() {
+    // The id of a device carries a colon, and a client that encodes it has to
+    // find its own document again.
     let mut st = aufbauen();
     let z = st.zeichen.clone();
-    // Der Doppelpunkt ist das, was ein Klient kodiert; ein UMLAUT waere kein
-    // gueltiger Bereich (der Vertrag laesst `[A-Za-z0-9._:-]` zu), und mein
-    // erster Entwurf hat genau daran 400 bekommen. Der Zaun hatte recht,
-    // nicht der Zeuge.
+    // Only what a scope may hold can be encoded here: `[A-Za-z0-9._:-]`.
     assert_eq!(st.app.http(&schrieb(&z, "scope=geraet%3A1", br#"{"a": 1}"#)).status, 200);
 
     let gab = st.app.http(&Anfrage::neu("GET", "/v1/doc/playback")
@@ -175,9 +165,8 @@ fn ein_bereich_mit_kodiertem_doppelpunkt_findet_sein_eigenes_dokument() {
     assert_eq!(gab.status, 200, "derselbe kodierte Bereich findet es wieder");
     assert_eq!(gab.body, br#"{"a": 1}"#);
 
-    // Und der UNKODIERTE Name meint dasselbe Dokument, denn entschluesselt
-    // wird beim Lesen der Frage. Ohne das laege dasselbe Geraet unter zwei
-    // Adressen.
+    // The name that is not encoded means the same document. Otherwise one
+    // device would stand under two addresses.
     let roh = st.app.http(&Anfrage::neu("GET", "/v1/doc/playback")
         .mit_frage("scope=geraet:1")
         .mit_kopf("authorization", &format!("Bearer {z}")));
@@ -185,10 +174,10 @@ fn ein_bereich_mit_kodiertem_doppelpunkt_findet_sein_eigenes_dokument() {
     assert_eq!(roh.body, br#"{"a": 1}"#);
 }
 
-// ---------------------------------------------------------------- der Handschlag
+// ---------------------------------------------------------------- the handshake
 
 #[test]
-fn ein_handschlag_fuer_einen_anderen_schluessel_wird_abgewiesen() {
+fn a_handshake_for_another_key_is_refused() {
     let mut st = aufbauen();
     let fremder = {
         let mut k = [0u8; 32];
@@ -205,18 +194,19 @@ fn ein_handschlag_fuer_einen_anderen_schluessel_wird_abgewiesen() {
 }
 
 #[test]
-fn ein_leerer_koerper_ist_auch_kein_handschlag() {
+fn an_empty_body_is_no_handshake() {
     let mut st = aufbauen();
     let gab = st.app.http(&Anfrage::neu("POST", "/v1/session").mit_koerper(b""));
     assert_eq!(gab.status, 400);
     assert_eq!(gab.grund().as_deref(), Some("this is not a handshake"));
 }
 
-// --------------------------------------------------------------- innen und aussen
+// --------------------------------------------------------- inside and outside
 
 #[test]
-fn ein_zeichen_von_innen_wirkt_aussen_und_umgekehrt() {
-    // Der Tunnel ist ein Weg, keine zweite Welt: was innen gilt, gilt aussen.
+fn a_token_from_inside_holds_outside_and_the_other_way_round() {
+    // The tunnel is a way and not a second world: what holds inside holds
+    // outside.
     let mut st = aufbauen();
     st.app.plain_ways = true;
     let privat = st.privat;
@@ -240,11 +230,11 @@ fn ein_zeichen_von_innen_wirkt_aussen_und_umgekehrt() {
     let innen_zeichen = serde_json::from_slice::<serde_json::Value>(&innen).unwrap()
         ["token"].as_str().unwrap().to_string();
 
-    // Und AUSSEN damit lesen.
+    // Read with it from outside.
     assert_eq!(st.app.http(&schrieb(&innen_zeichen, "scope=g1", br#"{"a": 1}"#)).status, 200,
                "das innen geholte Zeichen traegt aussen");
 
-    // Umgekehrt: das aussen geholte Zeichen traegt innen.
+    // The other way round: the token from outside holds inside.
     let z = st.zeichen.clone();
     let kopf2 = serde_json::json!({ "method": "GET",
         "target": "/v1/doc/playback?scope=g1",
@@ -260,13 +250,12 @@ fn ein_zeichen_von_innen_wirkt_aussen_und_umgekehrt() {
     let _ = st.wo;
 }
 
-// ------------------------------------------------------------- die Sicherung
+// ------------------------------------------------------------- the backup
 
 #[test]
-fn die_konten_reisen_mit_der_kopie() {
-    // Die Probe vergleicht DOKUMENTE; dass die Konten mitkommen, sagt sie
-    // nicht. Ein zurueckgeholter Laden ohne Konten waere aber unbrauchbar:
-    // niemand koennte sich anmelden, und die Dokumente laegen unerreichbar da.
+fn the_accounts_travel_with_the_backup() {
+    // The rehearsal compares documents and says nothing about the accounts. A
+    // store that came back without them would be of no use: nobody could sign in.
     let mut st = aufbauen();
     let z = st.zeichen.clone();
     assert_eq!(st.app.http(&schrieb(&z, "scope=g1", br#"{"a": 1}"#)).status, 200);

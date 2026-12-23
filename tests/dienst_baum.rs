@@ -12,11 +12,8 @@
 use std::collections::BTreeSet;
 use std::process::Command;
 
-/// The crates of the service before the fetch program existed (measured
-/// 25.11.2026 on `dev` b5825a2: `cargo tree -e normal`, musl target: 76),
-/// plus the six of ML-KEM for /v2/session (ml-kem, kem, module-lattice, sha3,
-/// keccak, num-traits; measured 2026-12-08 the same way: 82), less the four in
-/// `DROPPED` (measured 2026-12-23: 78).
+/// The crates of the service, as `cargo tree -e normal` counts them for the
+/// target of the delivery.
 const SERVICE_CRATES: usize = 78;
 /// Left out on purpose: `serde` was never called directly, and the other three
 /// come only with the defaults of rusqlite.

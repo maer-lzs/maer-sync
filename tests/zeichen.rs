@@ -3,14 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 3, reine Haelfte: Abdruecke, Kopfzeilen, und die Zerlegung der
-//! gespeicherten Form.
+//! Digests, headers and the parts of a stored form.
 //!
-//! Der Kniff in diesem Werk: wo die scrypt-Rechnung stehen wird, steht hier
-//! eine eingesetzte Ableitung. Fuer die Abweisungen wird sie so gewaehlt, dass
-//! sie IMMER den richtigen Schluessel liefert. Was dann trotzdem abgewiesen
-//! wird, wird von der Zerlegung abgewiesen und nicht vom Vergleich, und genau
-//! das ist die Zusicherung, die geprueft gehoert.
+//! Most cases replace the scrypt derivation. For a refusal it is chosen so that
+//! it always gives the right key: what is refused all the same is refused by the
+//! parts and not by the comparison.
 
 use maer_sync::authorization as az;
 use serde_json::Value;
@@ -23,7 +20,7 @@ fn lese() -> Value {
 fn text(v: &Value) -> Option<&str> { if v.is_null() { None } else { v.as_str() } }
 
 #[test]
-fn die_datei_traegt_alle_gruppen_und_den_einen_satz() {
+fn the_file_has_all_of_its_groups_and_the_one_sentence() {
     let v = lese();
     assert_eq!(v["DENIED"].as_str(), Some(az::DENIED),
                "der eine Satz muss auf beiden Seiten derselbe sein");
@@ -34,7 +31,7 @@ fn die_datei_traegt_alle_gruppen_und_den_einen_satz() {
 }
 
 #[test]
-fn abdruecke_von_zeichen_stimmen() {
+fn digests_of_tokens_are_the_recorded_ones() {
     let v = lese();
     for f in v["token_digest"].as_array().unwrap() {
         assert_eq!(az::token_digest(f["token"].as_str().unwrap()),
@@ -43,7 +40,7 @@ fn abdruecke_von_zeichen_stimmen() {
 }
 
 #[test]
-fn kopfzeilen_werden_gelesen_wie_von_der_python_seite() {
+fn headers_are_read_as_recorded() {
     let v = lese();
     let bekannt = az::token_digest("gueltiges-zeichen");
     let sucher = |d: &str| if d == bekannt { Some("lzs".to_string()) } else { None };
@@ -56,7 +53,7 @@ fn kopfzeilen_werden_gelesen_wie_von_der_python_seite() {
 }
 
 #[test]
-fn die_gespeicherte_form_wird_zerlegt_wie_sie_geschrieben_wurde() {
+fn a_stored_form_comes_apart_as_it_was_written() {
     let v = lese();
     let p = &v["parameter"];
     for f in v["gespeicherte_formen"].as_array().unwrap() {
@@ -105,33 +102,32 @@ fn an_empty_offer_is_refused_even_when_the_key_would_fit() {
 }
 
 #[test]
-fn der_vergleich_sagt_ja_nur_beim_richtigen_schluessel() {
+fn only_the_right_key_is_a_match() {
     let v = lese();
     let stored = v["gespeicherte_formen"][0]["stored"].as_str().unwrap();
     let echt = az::parse_stored(stored).unwrap().key;
     let richtig = |_: &[u8], _: &[u8], _: u64, _: u32, _: u32, _: usize| Some(echt.clone());
     assert!(az::matches_with(stored, b"hallo", richtig));
 
-    // Gegenrichtung: ein Schluessel, der um EIN Byte abweicht, ist nein.
+    // The other direction: a key that differs in one byte is a no.
     let mut fast = echt.clone();
     let letztes = fast.len() - 1;
     fast[letztes] ^= 0x01;
     let knapp_daneben = |_: &[u8], _: &[u8], _: u64, _: u32, _: u32, _: usize| Some(fast.clone());
     assert!(!az::matches_with(stored, b"hallo", knapp_daneben));
 
-    // Und eine Ableitung, die scheitert, ist ebenfalls nein und kein Fehler.
+    // A derivation that fails is a no as well, and no error that reaches
+    // the caller.
     let scheitert = |_: &[u8], _: &[u8], _: u64, _: u32, _: u32, _: usize| None;
     assert!(!az::matches_with(stored, b"hallo", scheitert));
 }
 
-// --------------------------------------------- Die echte Ableitung
+// --------------------------------------------- The real derivation
 
 #[test]
-fn ein_von_python_erzeugter_hash_wird_von_rust_bestaetigt() {
-    // DIE Probe dieser Scheibe. Die gespeicherten Formen in der Vektordatei
-    // hat die Python-Seite mit ihrem scrypt erzeugt. Wenn Rust sie bestaetigt,
-    // rechnen beide Seiten dieselbe Ableitung, und zwar an echten Zahlen und
-    // nicht an einer eingesetzten Attrappe.
+fn a_form_made_by_another_implementation_is_confirmed() {
+    // The stored forms of the file were made by another implementation of scrypt.
+    // When this one confirms them, both derive the same.
     let v = lese();
     let faelle = v["gespeicherte_formen"].as_array().unwrap();
     assert_eq!(faelle.len(), 2, "zwei echte Formen, sonst messe ich zu wenig");
@@ -139,7 +135,7 @@ fn ein_von_python_erzeugter_hash_wird_von_rust_bestaetigt() {
         let stored = f["stored"].as_str().unwrap();
         let secret = f["secret"].as_str().unwrap();
         assert!(az::secret_matches(stored, secret),
-                "Rust bestaetigt Pythons Hash nicht: {secret}");
+                "the stored form is not confirmed: {secret}");
         assert!(!az::secret_matches(stored, &format!("{secret}x")),
                 "ein falsches Geheimnis darf nicht passen");
         assert_eq!(f["passt"].as_bool().unwrap(), true);
@@ -148,9 +144,9 @@ fn ein_von_python_erzeugter_hash_wird_von_rust_bestaetigt() {
 }
 
 #[test]
-fn rust_erzeugt_dieselbe_gespeicherte_form_wie_python() {
-    // Die andere Richtung: nicht nur pruefen, sondern mit demselben Salz
-    // dieselbe Zeichenkette erzeugen. Byte-gleich, Parameter eingeschlossen.
+fn the_same_salt_makes_the_same_stored_form() {
+    // The other direction: the same salt gives the same string, parameters
+    // included.
     let v = lese();
     for f in v["gespeicherte_formen"].as_array().unwrap() {
         let stored = f["stored"].as_str().unwrap();
@@ -162,12 +158,12 @@ fn rust_erzeugt_dieselbe_gespeicherte_form_wie_python() {
 }
 
 #[test]
-fn ein_leeres_geheimnis_ist_keins() {
+fn an_empty_secret_is_none() {
     assert!(az::hash_secret("", &[0u8; 16]).is_err());
 }
 
 #[test]
-fn ein_frisches_zeichen_ist_lang_genug_und_nie_zweimal_dasselbe() {
+fn a_fresh_token_is_long_enough_and_never_the_same_twice() {
     let a = az::new_token().expect("Zufallsquelle");
     let b = az::new_token().expect("Zufallsquelle");
     assert_eq!(a.len(), 64, "32 Byte als Hex");

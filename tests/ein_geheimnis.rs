@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Fassung 6, ein Geheimnis: jede Zusage des Vertrags, die der Dienst traegt.
+//! Version 6, one secret: every promise of the contract that the service bears.
 //!
-//! Die Faelle folgen dem Vertrag, nicht dem Code: je Absatz, der eine Antwort
-//! verspricht, mindestens ein Zeuge. Wo der Dienst eine Zusage NICHT pruefen
-//! kann (die Normalisierung eines Passworts, das er nie sieht), steht das als
-//! Enthaltung mit Grund da, nicht als gruener Fall.
+//! The cases follow the contract and not the code: every paragraph that promises
+//! an answer has at least one. Where the service cannot check a promise (the
+//! normal form of a password it never sees), the case abstains and says why.
 
 mod common;
 
@@ -31,7 +30,7 @@ const BESITZER: &str = "anna";
 const ALT: &str = "ein hinreichend langes geheimnis";
 const QUELLE: &str = "203.0.113.7:40000";
 
-// ------------------------------------------------------------ Aufbau
+// ------------------------------------------------------------ Setting up
 
 fn laden() -> Store {
     static ZAEHLER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -47,8 +46,8 @@ struct Stand {
     privat: [u8; 32],
 }
 
-/// Ein Konto in der Form von Fassung 5, ein Dienst mit Kennung und eine Uhr,
-/// die der Zeuge stellt.
+/// An account in the form of version 5, a service with a key of its own, and a
+/// clock the test sets.
 fn aufbauen() -> Stand {
     let mut l = laden();
     l.create_account(BESITZER, ALT).expect("Konto");
@@ -63,7 +62,7 @@ fn aufbauen() -> Stand {
     Stand { app, uhr, privat }
 }
 
-/// Eine Anfrage, die eine Sitzung entsiegelt hat, von einer Adresse.
+/// A request a session has unsealed, from one address.
 fn innen(method: &str, pfad: &str, koerper: Value) -> Anfrage {
     let mut a = Anfrage::neu(method, pfad).mit_koerper(koerper.to_string().as_bytes()).von_innen();
     a.client = Some(QUELLE.into());
@@ -78,8 +77,8 @@ fn salz_fragen(app: &mut App, owner: &str) -> Value {
     gab.als_json().expect("JSON")
 }
 
-/// Ein neues Passwort als Beweis: 32 Byte, die hier fuer das stehen, was das
-/// Geraet aus einem Passwort ableitet. Der Dienst sieht nie mehr als das.
+/// A new password as its proof: 32 bytes that stand for what the device derives
+/// from a password. The service never sees more than that.
 fn beweis(n: u8) -> Vec<u8> { vec![n; 32] }
 
 fn neu_json(salz: &[u8], b: &[u8]) -> Value {
@@ -106,7 +105,7 @@ fn lesen_mit(app: &mut App, zeichen: &str) -> Antwort {
         .mit_kopf("authorization", &format!("Bearer {zeichen}")))
 }
 
-// ------------------------------------------------ Die Vektoren
+// ------------------------------------------------ The vectors
 
 const VEKTOR_DIGEST: &str = "1b796ce806b708a7f9ce07b5c06f6696395915d294d9136c00872d338c410cb9";
 
@@ -121,13 +120,12 @@ fn hex(s: &str) -> Vec<u8> {
     maer_sync::authorization::hex_lesen(s).expect("hex")
 }
 
-/// PBKDF2-HMAC-SHA256 nach RFC 8018, NUR fuer diesen Zeugen.
+/// PBKDF2-HMAC-SHA256 after RFC 8018, for this test alone.
 ///
-/// Der Dienst rechnet PBKDF2 im Betrieb nie; hier prueft er nur, dass die
-/// Vektoren stimmen, die beide Seiten teilen. Die HMAC kommt aus `hkdf`, das
-/// sie weiterreicht: keine neue Zeile in `Cargo.toml`. Geeicht gegen RFC 7914,
-/// Abschnitt 11, damit ein Fehler hier nicht wie ein Fehler der Vektoren
-/// aussieht.
+/// The service never reckons PBKDF2 itself; here it only checks that the vectors
+/// both sides share are right. The HMAC comes from `hkdf`, which hands it on.
+/// Checked against RFC 7914, section 11, so a mistake here does not look like a
+/// mistake of the vectors.
 fn pbkdf2(passwort: &[u8], salz: &[u8], runden: u32, laenge: usize) -> Vec<u8> {
     use hkdf::hmac::{Hmac, KeyInit, Mac};
     let mac = || <Hmac<Sha256> as KeyInit>::new_from_slice(passwort).expect("jede Laenge geht");
@@ -160,7 +158,7 @@ fn hkdf_info(m: &[u8], info: &str) -> Vec<u8> {
 }
 
 #[test]
-fn das_eigene_pbkdf2_des_zeugen_ist_geeicht() {
+fn the_pbkdf2_of_this_test_gives_the_published_value() {
     // RFC 7914, Abschnitt 11: PBKDF2-HMAC-SHA256, P="passwd", S="salt", c=1.
     let will = hex("55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc\
 49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783");
@@ -169,7 +167,7 @@ fn das_eigene_pbkdf2_des_zeugen_ist_geeicht() {
 }
 
 #[test]
-fn die_gemeinsamen_vektoren_stimmen_soweit_der_dienst_sie_rechnen_kann() {
+fn the_shared_vectors_hold_as_far_as_the_service_can_reckon_them() {
     let v = vektoren();
     assert_eq!(v["kdf"], "pbkdf2-hmac-sha256");
     let liste = v["vectors"].as_array().expect("vectors");
@@ -182,26 +180,25 @@ fn die_gemeinsamen_vektoren_stimmen_soweit_der_dienst_sie_rechnen_kann() {
         let feed = hex(f["feed_hex"].as_str().unwrap());
         assert_eq!(f["rounds"].as_u64(), Some(MIN_ROUNDS), "{name}: Runden");
 
-        // Was der Dienst selbst rechnen kann: die beiden Ableitungen aus M,
-        // und dass `proof` auf der Leitung genau `sign_in` ist.
+        // What the service can reckon itself: the two derivations from M, and that
+        // `proof` on the wire is exactly `sign_in`.
         assert_eq!(hkdf_info(&m, "maer sign in v1"), sign_in, "{name}: sign_in aus M");
         assert_eq!(hkdf_info(&m, "maer feed auth v2"), feed, "{name}: feed aus M");
         assert_ne!(sign_in, feed, "{name}: Anmelden und Feed muessen verschieden sein");
         assert_eq!(base64(&sign_in), f["proof_base64"].as_str().unwrap(), "{name}: base64");
         assert_eq!(base64_lesen(f["proof_base64"].as_str().unwrap()).unwrap(), sign_in);
 
-        // Und was er daraus speichert: der Beweis passt zu seiner Form, ein
-        // Bit daneben nicht.
+        // What it stores of it: the proof fits its form, and one bit beside it
+        // does not.
         let form = hash_proof(&sign_in, &[3u8; SALT_BYTES]).expect("Form");
         assert!(proof_matches(&form, &sign_in), "{name}: der gespeicherte Beweis passt nicht");
         let mut daneben = sign_in.clone();
         daneben[0] ^= 1;
         assert!(!proof_matches(&form, &daneben), "{name}: ein Bit daneben passt trotzdem");
 
-        // P, S -> M. Die Normalisierung nach NFC kann der Dienst nicht
-        // rechnen, er sieht nie ein Passwort. Fuer eine Eingabe aus reinem
-        // ASCII ist NFC die Eingabe selbst; fuer jede andere ENTHAELT sich
-        // dieser Zeuge, statt die Rohbytes zu dehnen und das "gruen" zu nennen.
+        // P, S -> M. The service cannot reckon the normal form NFC, it never sees a
+        // password. For an input of plain ASCII the normal form is the input itself;
+        // for any other this case abstains instead of stretching the raw bytes.
         let roh = hex(f["password_utf8_hex"].as_str().unwrap());
         if roh.is_ascii() {
             let salz = hex(f["salt_hex"].as_str().unwrap());
@@ -212,28 +209,28 @@ fn die_gemeinsamen_vektoren_stimmen_soweit_der_dienst_sie_rechnen_kann() {
             enthalten += 1;
         }
     }
-    // Der Loch-Melder: eine Enthaltung darf nie alles sein.
+    // An abstention must never be all there is.
     assert!(gedehnt_geprueft >= 2, "nur {gedehnt_geprueft} Vektoren gedehnt, {enthalten} enthalten");
 }
 
-// ------------------------------------------------ Die Wege der Fassung 6
+// ------------------------------------------------ The paths of version 6
 
 #[test]
-fn der_alte_schluesselweg_antwortet_404_fuer_jede_methode() {
+fn the_old_path_to_the_key_says_404_to_every_method() {
     let mut st = aufbauen();
     for m in ["GET", "POST", "PUT"] {
         let gab = st.app.http(&Anfrage::neu(m, "/v1/key"));
         assert_eq!(gab.status, 404, "{m} /v1/key");
         assert_eq!(gab.grund().as_deref(), Some("no such path"));
     }
-    // Auch mit geschlossenen alten Wegen: das 404 steht VOR diesem Tor, sonst
-    // bekaeme eine App der Fassung 5 eine 426 und liefe weiter.
+    // With the plain ways closed too: the 404 stands before that gate, or an
+    // app of version 5 would get a 426 and go on.
     st.app.plain_ways = false;
     assert_eq!(st.app.http(&Anfrage::neu("GET", "/v1/key")).status, 404);
 }
 
 #[test]
-fn der_neue_schluesselweg_nennt_die_fassung() {
+fn the_path_to_the_key_names_the_version_of_the_contract() {
     let mut st = aufbauen();
     let gab = st.app.http(&Anfrage::neu("GET", "/v2/key"));
     assert_eq!(gab.status, 200);
@@ -245,7 +242,7 @@ fn der_neue_schluesselweg_nennt_die_fassung() {
 }
 
 #[test]
-fn die_drei_anmeldewege_sprechen_nur_innen_was_immer_der_schalter_sagt() {
+fn the_sign_in_paths_speak_only_inside_a_session_whatever_the_switch_says() {
     let mut st = aufbauen();
     assert!(st.app.plain_ways, "Vorbedingung: die alten Wege sind AN");
     for (m, p) in [("POST", "/v1/token"), ("GET", "/v1/salt"), ("POST", "/v1/password")] {
@@ -257,7 +254,7 @@ fn die_drei_anmeldewege_sprechen_nur_innen_was_immer_der_schalter_sagt() {
 }
 
 #[test]
-fn das_salz_hat_fuer_jeden_namen_dieselbe_gestalt_und_bleibt_stehen() {
+fn the_salt_looks_the_same_for_every_name_and_stays() {
     let mut st = aufbauen();
     let fremd1 = salz_fragen(&mut st.app, "niemand");
     let fremd2 = salz_fragen(&mut st.app, "niemand");
@@ -269,11 +266,11 @@ fn das_salz_hat_fuer_jeden_namen_dieselbe_gestalt_und_bleibt_stehen() {
     assert_eq!(fremd1["rounds"], 600000);
     assert_eq!(fremd1["form"], "proof", "ein unbekannter Name sieht aus wie ein umgezogenes Konto");
 
-    // Das Konto in der Form von Fassung 5 ist die eine Unterscheidung.
+    // The account in the form of version 5 is the one difference.
     assert_eq!(salz_fragen(&mut st.app, BESITZER)["form"], "secret");
 
-    // Nach dem Umzug: das Salz, das das Geraet gewaehlt hat, und dieselben
-    // Schluessel wie ein unbekannter Name.
+    // After the move: the salt the device has chosen, and the same fields as for
+    // an unknown name.
     assert_eq!(umziehen(&mut st.app, &beweis(1)).status, 200);
     let echt = salz_fragen(&mut st.app, BESITZER);
     assert_eq!(echt["salt"], base64(&[7u8; 16]));
@@ -281,22 +278,22 @@ fn das_salz_hat_fuer_jeden_namen_dieselbe_gestalt_und_bleibt_stehen() {
     let schluessel = |v: &Value| { let mut k: Vec<_> = v.as_object().unwrap().keys().cloned().collect(); k.sort(); k };
     assert_eq!(schluessel(&echt), schluessel(&fremd1));
 
-    // Und das Schein-Salz ueberlebt einen Neustart: es steht im Laden.
+    // The made-up salt outlives a restart: it stands in the store.
     let wieder = salz_fragen(&mut st.app, "niemand");
     assert_eq!(wieder, fremd1);
 }
 
 #[test]
-fn ohne_owner_ist_das_salz_eine_400() {
+fn asking_for_a_salt_without_an_owner_is_a_400() {
     let mut st = aufbauen();
     let gab = st.app.http(&Anfrage::neu("GET", "/v1/salt").von_innen());
     assert_eq!(gab.status, 400);
 }
 
-// ------------------------------------------------ Umzug, Anmeldung, Wechsel
+// ------------------------------------------------ Move, sign-in, change
 
 #[test]
-fn der_umzug_setzt_den_beweis_und_zieht_jedes_andere_zeichen_zurueck() {
+fn the_move_sets_the_proof_and_withdraws_every_other_token() {
     let mut st = aufbauen();
     let alt_zeichen = st.app.store.issue_token(BESITZER, ALT, "geraet-alt").unwrap().expect("Zeichen");
     assert_ne!(lesen_mit(&mut st.app, &alt_zeichen).status, 401, "Vorbedingung: das alte Zeichen gilt");
@@ -305,24 +302,24 @@ fn der_umzug_setzt_den_beweis_und_zieht_jedes_andere_zeichen_zurueck() {
     assert_eq!(gab.status, 200, "{:?}", gab.grund());
     let neu_zeichen = zeichen_aus(&gab);
 
-    // Das alte Zeichen sagt, WARUM es nicht mehr gilt.
+    // The old token says why it no longer holds.
     let alt = lesen_mit(&mut st.app, &alt_zeichen);
     assert_eq!(alt.status, 401);
     assert_eq!(alt.kopf("x-maer-refusal"), Some("password-changed"));
-    // Ein unbekanntes Zeichen sagt das NICHT.
+    // An unknown token does not say that.
     let fremd = lesen_mit(&mut st.app, "unsinnszeichen");
     assert_eq!(fremd.status, 401);
     assert_eq!(fremd.kopf("x-maer-refusal"), None);
-    // Das neue Zeichen gilt (kein Dokument da: 404, aber nicht 401).
+    // The new token holds (no document there: 404, but not 401).
     assert_eq!(lesen_mit(&mut st.app, &neu_zeichen).status, 404);
 
-    // Danach meldet nur noch der Beweis an.
+    // From here on only the proof signs in.
     assert_eq!(anmelden_beweis(&mut st.app, &beweis(1)).status, 200);
     assert_eq!(anmelden_beweis(&mut st.app, &beweis(2)).status, 401);
     let alt_form = st.app.http(&innen("POST", "/v1/token",
         json!({ "owner": BESITZER, "secret": ALT, "device": "x" })));
     assert_eq!(alt_form.status, 401, "das alte Passwort meldet ein umgezogenes Konto nicht mehr an");
-    // Und ein zweiter Umzug mit dem alten Passwort ist keiner mehr.
+    // A second move with the old password is none.
     assert_eq!(umziehen(&mut st.app, &beweis(3)).status, 401);
 
     let k = st.app.store.konto(BESITZER).unwrap().unwrap();
@@ -335,7 +332,7 @@ fn der_umzug_setzt_den_beweis_und_zieht_jedes_andere_zeichen_zurueck() {
 }
 
 #[test]
-fn ein_wechsel_mit_dem_beweis_zieht_auch_die_zeichen_nach_dem_umzug_zurueck() {
+fn a_change_with_the_proof_withdraws_the_tokens_after_the_move_too() {
     let mut st = aufbauen();
     let erst = zeichen_aus(&umziehen(&mut st.app, &beweis(1)));
     let zweit = zeichen_aus(&anmelden_beweis(&mut st.app, &beweis(1)));
@@ -353,19 +350,19 @@ fn ein_wechsel_mit_dem_beweis_zieht_auch_die_zeichen_nach_dem_umzug_zurueck() {
 }
 
 #[test]
-fn ein_falsches_current_ist_401_und_aendert_nichts() {
+fn a_wrong_current_secret_is_401_and_changes_nothing() {
     let mut st = aufbauen();
     let gab = st.app.http(&innen("POST", "/v1/password", json!({
         "owner": BESITZER, "device": "d", "current": { "secret": "falsch" },
         "new": neu_json(&[1u8; 16], &beweis(1)) })));
     assert_eq!(gab.status, 401);
     assert_eq!(st.app.store.konto(BESITZER).unwrap().unwrap().form, "secret");
-    // Ein Beweis an ein Konto, das noch nicht umgezogen ist: auch 401.
+    // A proof to an account that has not moved yet: 401 as well.
     let gab = st.app.http(&innen("POST", "/v1/password", json!({
         "owner": BESITZER, "device": "d", "current": { "proof": base64(&beweis(1)) },
         "new": neu_json(&[1u8; 16], &beweis(1)) })));
     assert_eq!(gab.status, 401);
-    // Und ein unbekanntes Konto.
+    // An unknown account.
     let gab = st.app.http(&innen("POST", "/v1/password", json!({
         "owner": "niemand", "device": "d", "current": { "secret": ALT },
         "new": neu_json(&[1u8; 16], &beweis(1)) })));
@@ -373,7 +370,7 @@ fn ein_falsches_current_ist_401_und_aendert_nichts() {
 }
 
 #[test]
-fn ein_unlesbares_new_ist_400_bevor_irgendetwas_geprueft_wird() {
+fn an_unreadable_new_secret_is_400_before_anything_is_checked() {
     let mut st = aufbauen();
     let gut = neu_json(&[1u8; 16], &beweis(1));
     let mut faelle = Vec::new();
@@ -387,15 +384,15 @@ fn ein_unlesbares_new_ist_400_bevor_irgendetwas_geprueft_wird() {
             "owner": BESITZER, "device": "d", "current": { "secret": ALT }, "new": neu })));
         assert_eq!(gab.status, 400, "{name}");
     }
-    // Keiner davon hat das Konto angefasst, und keiner war ein Fehlversuch.
+    // None of them touched the account, and none was a failed attempt.
     assert_eq!(st.app.store.konto(BESITZER).unwrap().unwrap().form, "secret");
     assert_eq!(st.app.versuche.anzahl(), 0);
 }
 
-// ------------------------------------------------ Das Einmal-Passwort
+// ------------------------------------------------ The one-time password
 
 #[test]
-fn das_einmal_passwort_taugt_nur_zum_wechsel() {
+fn the_one_time_password_is_good_for_a_change_only() {
     let mut st = aufbauen();
     let erst = zeichen_aus(&umziehen(&mut st.app, &beweis(1)));
     let einmal = st.app.store.zuruecksetzen(BESITZER).unwrap().expect("es gibt das Konto");
@@ -403,24 +400,24 @@ fn das_einmal_passwort_taugt_nur_zum_wechsel() {
     assert!(einmal.bytes().all(|b| EINMAL_ALPHABET.contains(&b)), "{einmal}");
     assert!(einmal.chars().count() >= 12, "mindestens zwoelf Zeichen, auch hier");
 
-    // Jedes Zeichen ist zurueckgezogen, und das Konto nennt sich `secret`.
+    // Every token is withdrawn, and the account calls itself `secret`.
     let a = lesen_mit(&mut st.app, &erst);
     assert_eq!((a.status, a.kopf("x-maer-refusal")), (401, Some("password-changed")));
     assert_eq!(salz_fragen(&mut st.app, BESITZER)["form"], "secret");
-    // Der alte Beweis meldet nicht mehr an.
+    // The old proof no longer signs in.
     assert_eq!(anmelden_beweis(&mut st.app, &beweis(1)).status, 401);
 
-    // Anmelden mit dem Einmal-Passwort: 428, kein Zeichen.
+    // Signing in with the one-time password: 428 and no token.
     let gab = st.app.http(&innen("POST", "/v1/token",
         json!({ "owner": BESITZER, "secret": einmal, "device": "d" })));
     assert_eq!(gab.status, 428);
     assert!(gab.als_json().unwrap().get("token").is_none(), "aus 428 entsteht kein Zeichen");
-    // Ein falsches ist die gewoehnliche Abweisung.
+    // A wrong one is the ordinary refusal.
     let gab = st.app.http(&innen("POST", "/v1/token",
         json!({ "owner": BESITZER, "secret": "FALSCHFALSCHFALSCHFALSCH", "device": "d" })));
     assert_eq!(gab.status, 401);
 
-    // Der Wechsel damit geht, und danach gilt nur der neue Beweis.
+    // The change with it goes through, and then only the new proof holds.
     let gab = st.app.http(&innen("POST", "/v1/password", json!({
         "owner": BESITZER, "device": "geraet-r", "current": { "secret": einmal },
         "new": neu_json(&[5u8; 16], &beweis(6)) })));
@@ -433,12 +430,12 @@ fn das_einmal_passwort_taugt_nur_zum_wechsel() {
 }
 
 #[test]
-fn ein_einmal_passwort_fuer_ein_konto_das_es_nicht_gibt_ist_keines() {
+fn there_is_no_one_time_password_for_an_unknown_account() {
     let mut st = aufbauen();
     assert_eq!(st.app.store.zuruecksetzen("niemand").unwrap(), None);
 }
 
-// ------------------------------------------------ Die Versuchsgrenze
+// ------------------------------------------------ The limit on attempts
 
 fn falsch(app: &mut App, owner: &str, von: &str) -> Antwort {
     let mut a = Anfrage::neu("POST", "/v1/token")
@@ -449,7 +446,7 @@ fn falsch(app: &mut App, owner: &str, von: &str) -> Antwort {
 }
 
 #[test]
-fn nach_zehn_fehlversuchen_ist_das_paar_gesperrt_vor_jeder_ableitung() {
+fn ten_failed_attempts_block_the_pair_for_the_right_password_too() {
     let mut st = aufbauen();
     for i in 0..GRENZE {
         assert_eq!(falsch(&mut st.app, BESITZER, QUELLE).status, 401, "Versuch {}", i + 1);
@@ -459,27 +456,27 @@ fn nach_zehn_fehlversuchen_ist_das_paar_gesperrt_vor_jeder_ableitung() {
     let warte: u64 = gab.kopf("retry-after").expect("Retry-After").parse().expect("Sekunden");
     assert!(warte >= 1 && warte as f64 <= FENSTER_S, "{warte}");
 
-    // Gesperrt heisst gesperrt, auch fuer das RICHTIGE Passwort: die Sperre
-    // steht vor dem Vergleich.
+    // Blocked means blocked, for the right password too: the block stands before
+    // the comparison.
     let mut richtig = innen("POST", "/v1/token", json!({ "owner": BESITZER, "secret": ALT, "device": "d" }));
     richtig.client = Some(QUELLE.into());
     assert_eq!(st.app.http(&richtig).status, 429);
-    // Und fuer den Wechsel.
+    // The same for the change of a password.
     let gab = st.app.http(&innen("POST", "/v1/password", json!({
         "owner": BESITZER, "device": "d", "current": { "secret": ALT },
         "new": neu_json(&[1u8; 16], &beweis(1)) })));
     assert_eq!(gab.status, 429);
 
-    // Eine andere Adresse ist ein anderes Paar.
+    // Another address is another pair.
     assert_eq!(falsch(&mut st.app, BESITZER, "198.51.100.9:1").status, 401);
 
-    // Nach dem Fenster wieder offen.
+    // Open again after the window.
     *st.uhr.lock().unwrap() += FENSTER_S + 1.0;
     assert_eq!(st.app.http(&richtig).status, 200, "nach dem Fenster geht es wieder");
 }
 
 #[test]
-fn ein_unbekannter_name_zaehlt_genauso() {
+fn an_unknown_name_counts_the_same() {
     let mut st = aufbauen();
     for _ in 0..GRENZE { assert_eq!(falsch(&mut st.app, "niemand", QUELLE).status, 401); }
     assert_eq!(falsch(&mut st.app, "niemand", QUELLE).status, 429,
@@ -487,7 +484,7 @@ fn ein_unbekannter_name_zaehlt_genauso() {
 }
 
 #[test]
-fn ein_erfolg_setzt_das_paar_zurueck() {
+fn a_success_clears_the_count_of_the_pair() {
     let mut st = aufbauen();
     for _ in 0..GRENZE - 1 { falsch(&mut st.app, BESITZER, QUELLE); }
     let mut richtig = innen("POST", "/v1/token", json!({ "owner": BESITZER, "secret": ALT, "device": "d" }));
@@ -500,23 +497,24 @@ fn ein_erfolg_setzt_das_paar_zurueck() {
 }
 
 #[test]
-fn die_adresse_kommt_aus_x_real_ip_nur_hinter_der_schleife() {
-    // Mit der Vorgabe-Liste, also dem Verhalten ohne `MAER_SYNC_TRUSTED_PROXIES`.
+fn the_address_comes_from_x_real_ip_only_behind_the_loopback() {
+    // The list as it is without `MAER_SYNC_TRUSTED_PROXIES`.
     let v = vertraute_aus(None).unwrap();
     assert_eq!(adresse_aus(Some("127.0.0.1:51234"), Some("203.0.113.5"), &v), "203.0.113.5");
     assert_eq!(adresse_aus(Some("[::1]:51234"), Some("203.0.113.5"), &v), "203.0.113.5");
-    // Von aussen direkt: die Kopfzeile schreibt der Rufer selbst, sie zaehlt nicht.
+    // Straight from outside: the caller writes the header itself, so it does not
+    // count.
     assert_eq!(adresse_aus(Some("198.51.100.2:4000"), Some("203.0.113.5"), &v), "198.51.100.2");
-    // Ohne Port, sonst waere jede Verbindung ein neues Paar.
+    // Without the port, or every connection would be a new pair.
     assert_eq!(adresse_aus(Some("198.51.100.2:4000"), None, &v), "198.51.100.2");
     assert_eq!(adresse_aus(Some("[2001:db8::1]:4000"), None, &v), "2001:db8::1");
     assert_eq!(adresse_aus(None, None, &v), "-");
-    // Hinter der Schleife ohne Kopfzeile: die Schleife selbst.
+    // Behind the loopback without the header: the loopback itself.
     assert_eq!(adresse_aus(Some("127.0.0.1:5"), None, &v), "127.0.0.1");
 }
 
 #[test]
-fn die_grenze_hinter_dem_proxy_trennt_die_echten_adressen() {
+fn behind_the_proxy_the_limit_tells_the_real_addresses_apart() {
     let mut st = aufbauen();
     let hinter = |app: &mut App, echt: &str| {
         let mut a = Anfrage::neu("POST", "/v1/token")
@@ -531,7 +529,7 @@ fn die_grenze_hinter_dem_proxy_trennt_die_echten_adressen() {
 }
 
 #[test]
-fn der_deckel_haelt_die_menge_klein() {
+fn the_number_of_counted_pairs_has_a_cap() {
     let mut v = Versuche::neu();
     for i in 0..(maer_sync::versuche::DECKEL + 50) {
         v.fehlschlag(&format!("n{i}"), "a", i as f64);
@@ -539,10 +537,10 @@ fn der_deckel_haelt_die_menge_klein() {
     assert!(v.anzahl() <= maer_sync::versuche::DECKEL, "{}", v.anzahl());
 }
 
-// ------------------------------------------------ Im Tunnel
+// ------------------------------------------------ Inside the tunnel
 
 #[test]
-fn im_tunnel_meldet_der_wechsel_an_und_der_neue_schluesselweg_bleibt_draussen() {
+fn a_change_inside_the_tunnel_signs_in_and_the_path_to_the_key_stays_outside() {
     let mut st = aufbauen();
     st.app.plain_ways = false;
     let mut rufer = HandshakeState::new(true, b"", None, Some(public_of(&st.privat)), None).expect("Rufer");
@@ -576,18 +574,18 @@ fn im_tunnel_meldet_der_wechsel_an_und_der_neue_schluesselweg_bleibt_draussen() 
     let z: Value = serde_json::from_slice(&b).unwrap();
     assert!(z["token"].is_string());
 
-    // Die Sitzung hat bewiesen, WER fragt, und traegt weiter: eine Anfrage
-    // mit dem neuen Zeichen geht durch dieselbe Sitzung.
+    // The session has proven who asks and goes on: a request with the new token
+    // passes through the same one.
     let (aussen, kopf, _) = senden(&mut st.app, json!({
         "method": "GET", "target": "/v1/doc/playback?scope=g1",
         "headers": { "Authorization": format!("Bearer {}", z["token"].as_str().unwrap()) } }), b"");
     assert_eq!((aussen, kopf["status"].as_u64()), (200, Some(404)));
 }
 
-// ------------------------------------------------ Was nie im Protokoll steht
+// ------------------------------------------------ What never stands in the log
 
 #[test]
-fn kein_passwort_und_kein_beweis_steht_je_im_protokoll() {
+fn no_password_and_no_proof_stands_in_the_log() {
     let mut st = aufbauen();
     umziehen(&mut st.app, &beweis(1));
     st.app.http(&innen("POST", "/v1/token", json!({ "owner": BESITZER, "secret": ALT })));

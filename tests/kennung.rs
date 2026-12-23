@@ -3,22 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Schlüssel auf der Platte, mit eigenen Zeugen.
+//! The key on the disk: every place at which the private key of the service is
+//! made, read or replaced (`src/kennung.rs`).
 //!
-//! **Warum diese Datei entstanden ist.** Die Zählung der 126 Fälle auf
-//! Fall-Ebene hat gefragt, wer `src/kennung.rs` bezeugt, und die Antwort war:
-//! niemand. Das Modul trägt `read_key`, `write_key`, `open_identity`, `adopt`
-//! und `make_new`, also jede Stelle, an der ein privater Dienst-Schlüssel
-//! entsteht, gelesen oder ersetzt wird. Bezeugt war davon nur, was vier
-//! CLI-Fälle in `vektoren/befehle.json` am Draht mitnehmen.
-//!
-//! Das ist genau die Überdehnung, gegen die die Zählung gebaut ist: `identity`
-//! hatte einen Gegenpart (`tests/vektoren.rs` rechnet die Abdrücke nach), und
-//! daraus las sich „die Kennung ist gedeckt". Gedeckt war das RECHNEN, nicht
-//! das SCHREIBEN. Die Fälle, um die es wirklich geht, sind die, in denen etwas
-//! auf der Platte nicht stimmt, und keiner von ihnen wurde gefahren.
-//!
-//! Jeder Zeuge hier steht für genau einen Fall aus `tests/test_identity.py`.
+//! `tests/vektoren.rs` checks how a fingerprint is reckoned. Here it is about the
+//! writing, and most of all about the cases in which something on the disk is
+//! not right.
 
 use std::path::PathBuf;
 
@@ -28,13 +18,11 @@ use maer_sync::kennung::{adopt, make_new, open_identity, read_key, write_key,
                          KEY_MODE};
 use maer_sync::store::Store;
 
-// ----------------------------------------------------------------- Werkzeug
+// ----------------------------------------------------------------- Tools
 
-/// Ein eigener Ordner je Fall, und er verschwindet wieder.
-///
-/// Kein geratener Name in `/tmp`: ein fester Pfad dort gehört mir nicht, und
-/// eine fremde Datei desselben Namens hat in diesem Haus schon dreimal an
-/// einem Tag wie ein Messergebnis ausgesehen.
+/// A folder of its own for every case, and it goes away again. A fixed path in
+/// `/tmp` would belong to nobody, and another file of that name would look like a
+/// result.
 struct Wegwerf {
     ordner: PathBuf,
 }
@@ -76,10 +64,10 @@ fn ein_schluessel() -> [u8; 32] {
     k
 }
 
-// -------------------------------------------------- der Schlüssel entsteht
+// ------------------------------------------------------------ the key is made
 
 #[test]
-fn der_erste_start_legt_einen_schluessel_an_und_merkt_ihn() {
+fn the_first_start_makes_a_key_and_remembers_it() {
     let w = Wegwerf::neu("erster-start");
     let mut laden = w.laden();
     let (privat, abdruck) = open_identity(&mut laden, &w.schluessel()).expect("Kennung");
@@ -91,7 +79,7 @@ fn der_erste_start_legt_einen_schluessel_an_und_merkt_ihn() {
 }
 
 #[test]
-fn die_schluesseldatei_gehoert_nur_ihrem_eigentuemer() {
+fn the_key_file_can_be_read_by_its_owner_alone() {
     use std::os::unix::fs::PermissionsExt;
     let w = Wegwerf::neu("rechte");
     let mut laden = w.laden();
@@ -103,7 +91,7 @@ fn die_schluesseldatei_gehoert_nur_ihrem_eigentuemer() {
 }
 
 #[test]
-fn ein_zweiter_start_ersetzt_den_schluessel_nicht() {
+fn a_second_start_does_not_replace_the_key() {
     let w = Wegwerf::neu("zweiter-start");
     let mut laden = w.laden();
     let (erst, abdruck) = open_identity(&mut laden, &w.schluessel()).expect("erster Start");
@@ -149,10 +137,10 @@ fn a_key_that_cannot_be_written_leaves_the_old_one_where_it_is() {
     assert_eq!(laden.remembered_key().unwrap(), remembered);
 }
 
-// ------------------------------------------- was auf der Platte nicht stimmt
+// ------------------------------------------------- what is not right on the disk
 
 #[test]
-fn eine_geaenderte_schluesseldatei_weist_ab_und_laesst_das_gedaechtnis_in_ruhe() {
+fn a_changed_key_file_is_refused_and_the_memory_stays() {
     let w = Wegwerf::neu("geaendert");
     let mut laden = w.laden();
     let (_, abdruck) = open_identity(&mut laden, &w.schluessel()).expect("erster Start");
@@ -160,15 +148,14 @@ fn eine_geaenderte_schluesseldatei_weist_ab_und_laesst_das_gedaechtnis_in_ruhe()
     write_key(&w.schluessel(), &ein_schluessel()).expect("fremden Schlüssel hinlegen");
     assert!(open_identity(&mut laden, &w.schluessel()).is_err(),
             "ein fremder Schlüssel darf nicht einfach bedient werden");
-    // Der Teil, auf den es ankommt: überlebt das Gedächtnis die Weigerung
-    // NICHT, sähe der zweite Versuch aus wie der freundliche Fall `remember`
-    // und liesse den Fremden herein.
+    // If the memory did not outlive the refusal, the second try would look like
+    // the friendly case `remember` and let the stranger in.
     assert_eq!(laden.remembered_key().expect("lesen").as_deref(), Some(abdruck.as_str()),
                "die Weigerung darf das Gedächtnis nicht anfassen");
 }
 
 #[test]
-fn eine_fehlende_schluesseldatei_weist_ab_statt_eine_neue_wachsen_zu_lassen() {
+fn a_missing_key_file_is_refused_and_no_new_one_is_made() {
     let w = Wegwerf::neu("fehlend");
     let mut laden = w.laden();
     let (_, abdruck) = open_identity(&mut laden, &w.schluessel()).expect("erster Start");
@@ -181,10 +168,10 @@ fn eine_fehlende_schluesseldatei_weist_ab_statt_eine_neue_wachsen_zu_lassen() {
 }
 
 #[test]
-fn eine_beschaedigte_datei_gilt_nicht_als_abwesenheit() {
-    // Abwesend heisst „dieser Dienst ist neu". Eine beschädigte Datei heisst,
-    // dass jemand einen Schlüssel hat und es nicht dieser ist, und neu
-    // anzufangen würfe den echten weg.
+fn a_damaged_file_does_not_count_as_absent() {
+    // Absent means "this service is new". A damaged file means that somebody has
+    // a key and it is not this one, and starting over would throw the real one
+    // away.
     let w = Wegwerf::neu("beschaedigt");
     std::fs::write(w.schluessel(), "this is not a key\n").expect("schreiben");
     assert!(read_key(&w.schluessel()).is_err(), "kein stilles Nichts");
@@ -203,20 +190,19 @@ fn a_place_that_cannot_be_looked_into_is_not_a_place_without_a_key() {
 }
 
 #[test]
-fn ein_schluessel_falscher_laenge_wird_ebenfalls_abgewiesen() {
-    // Lesbares base64 mit fünf Byte darin. Die Form stimmt, die Länge nicht,
-    // und genau dieser Fall geht an einer reinen Formprüfung vorbei.
+fn a_key_of_the_wrong_length_is_refused() {
+    // Readable base64 with five bytes in it. The form is right and the length is
+    // not, so a check of the form alone lets this case pass.
     let w = Wegwerf::neu("laenge");
     std::fs::write(w.schluessel(), "c2hvcnQ=\n").expect("schreiben");
     assert!(read_key(&w.schluessel()).is_err(), "32 Byte, oder gar keine Antwort");
 }
 
 #[test]
-fn ein_speicher_neben_seinem_eigenen_schluessel_nimmt_ihn_ohne_frage_an() {
-    // Die gewöhnliche Rückkehr: die Datenbank kommt aus einer Sicherung
-    // zurück, die älter ist als das Gedächtnis, und die Maschine hält ihren
-    // Schlüssel noch. Hier zu weigern hiesse den Fall zu brechen, für den
-    // diese Konstruktion gebaut ist.
+fn a_store_without_a_memory_takes_the_key_that_lies_beside_it() {
+    // The ordinary return: the database comes back from a backup that is older
+    // than the memory, and the machine still holds its key. Refusing here would
+    // break the case this construction is there for.
     let w = Wegwerf::neu("rueckkehr");
     let meiner = ein_schluessel();
     write_key(&w.schluessel(), &meiner).expect("hinlegen");
@@ -226,10 +212,10 @@ fn ein_speicher_neben_seinem_eigenen_schluessel_nimmt_ihn_ohne_frage_an() {
     assert_eq!(laden.remembered_key().expect("lesen").as_deref(), Some(abdruck.as_str()));
 }
 
-// ------------------------------------------- der Betreiber sagt, dass er will
+// -------------------------------------------------- the operator says so
 
 #[test]
-fn adopt_nimmt_den_schluessel_der_daliegt_und_sagt_was_vorher_war() {
+fn adopt_takes_the_key_that_is_there_and_says_what_was_before() {
     let w = Wegwerf::neu("adopt");
     let mut laden = w.laden();
     let (_, war) = open_identity(&mut laden, &w.schluessel()).expect("erster Start");
@@ -239,15 +225,15 @@ fn adopt_nimmt_den_schluessel_der_daliegt_und_sagt_was_vorher_war() {
     assert_eq!(vorher.as_deref(), Some(war.as_str()), "es sagt, was vorher galt");
     assert_ne!(gefunden, war, "und es ist ein anderer");
     assert_eq!(laden.remembered_key().expect("lesen").as_deref(), Some(gefunden.as_str()));
-    // Und der Dienst läuft wieder an, was der ganze Zweck des Befehls ist.
+    // The service starts again, which is what the command is for.
     let urteil = decide(Some(&gefunden), Some(&gefunden));
     assert!(urteil.may_serve, "nach dem Übernehmen darf bedient werden");
 }
 
 #[test]
-fn adopt_macht_keinen_schluessel_still() {
-    // Ein `adopt`, das erzeugt, wenn es nichts zu übernehmen gibt, wäre genau
-    // die stille Ersetzung, gegen die das ganze Modul geschrieben ist.
+fn adopt_makes_no_key_of_its_own() {
+    // An `adopt` that makes one when there is nothing to adopt would be the silent
+    // replacement this module is written against.
     let w = Wegwerf::neu("adopt-leer");
     let mut laden = w.laden();
     assert!(adopt(&mut laden, &w.schluessel()).is_err(), "nichts da, nichts zu übernehmen");
@@ -255,7 +241,7 @@ fn adopt_macht_keinen_schluessel_still() {
 }
 
 #[test]
-fn new_macht_einen_und_behaelt_die_alte_datei_daneben() {
+fn new_makes_a_key_and_keeps_the_old_file_beside_it() {
     let w = Wegwerf::neu("new");
     let mut laden = w.laden();
     let (_, war) = open_identity(&mut laden, &w.schluessel()).expect("erster Start");
@@ -265,19 +251,17 @@ fn new_macht_einen_und_behaelt_die_alte_datei_daneben() {
     assert_eq!(vorher.as_deref(), Some(war.as_str()));
     assert_ne!(gefunden, war);
     assert_eq!(laden.remembered_key().expect("lesen").as_deref(), Some(gefunden.as_str()));
-    // Eine versehentliche Drehung darf nicht unwiederbringlich sein.
+    // A turn made by mistake must not be final.
     let behalten = behalten.expect("die alte Datei wurde behalten");
     assert_eq!(std::fs::read_to_string(&behalten).expect("lesen"), vorher_text,
                "und sie steht unverändert daneben");
 }
 
 #[test]
-fn jede_drehung_behaelt_ihren_schluessel_nicht_nur_die_letzte() {
-    // Der Fall, den die Python-Seite sich teuer erkauft hat: EINE Drehung
-    // findet die alte Datei daneben und ist grün über einer Konstruktion mit
-    // einem einzigen festen Namen. Die zweite überschreibt, was die erste
-    // beiseitegelegt hat. Eine Drehung kann das nicht sehen, also zählt
-    // dieser Zeuge sie.
+fn every_turn_keeps_its_key_and_not_only_the_last_one() {
+    // One turn finds the old file beside the new one, and is green over a
+    // construction with a single fixed name, too. The second turn would then
+    // write over what the first one had laid aside. So this case counts them.
     let w = Wegwerf::neu("drehungen");
     let mut laden = w.laden();
     open_identity(&mut laden, &w.schluessel()).expect("erster Start");
@@ -305,10 +289,10 @@ fn jede_drehung_behaelt_ihren_schluessel_nicht_nur_die_letzte() {
     assert_eq!(auf_der_platte, gesehen, "jeder je bediente Schlüssel ist noch da");
 }
 
-// --------------------------------- der Schlüssel liegt NICHT in der Datenbank
+// --------------------------------------- the key does not lie in the database
 
 #[test]
-fn der_private_schluessel_steht_nicht_im_speicher_und_nicht_in_seiner_kopie() {
+fn the_private_key_stands_neither_in_the_store_nor_in_its_copy() {
     // The point of the identity key, measured rather than claimed. Every
     // other case of this file would pass with the private key stored as a
     // row in the database. This one is why it is not: `backup` hands the
@@ -333,8 +317,8 @@ fn der_private_schluessel_steht_nicht_im_speicher_und_nicht_in_seiner_kopie() {
         assert!(!enthaelt(&inhalt, &privat), "der rohe private Schlüssel liegt in {pfad}");
         assert!(!enthaelt(&inhalt, &geschrieben),
                 "die geschriebene Form des privaten Schlüssels liegt in {pfad}");
-        // Der ABDRUCK steht drin, und das ist der Punkt: er benennt, ohne zu
-        // beweisen, also darf das Gedächtnis reisen, wo der Schlüssel nicht darf.
+        // The fingerprint stands in it, and that is the point: it names without
+        // proving, so the memory may travel where the key may not.
         assert!(enthaelt(&inhalt, abdruck.as_bytes()), "der Abdruck fehlt in {pfad}");
     }
 }
@@ -368,10 +352,10 @@ fn the_key_lies_beside_the_store_and_outside_its_backup_pattern_or_where_it_is_t
     }
 }
 
-// ------------------------------------------------ die geschriebene Form
+// ------------------------------------------------ the written form
 
 #[test]
-fn der_abdruck_ist_sechs_gruppen_zu_vier() {
+fn a_fingerprint_is_six_groups_of_four() {
     let gedruckt = fingerprint(&public_of(&ein_schluessel())).expect("Abdruck");
     let gruppen: Vec<&str> = gedruckt.split('-').collect();
     assert_eq!(gruppen.len(), 6, "sechs Gruppen: {gedruckt}");
@@ -381,11 +365,10 @@ fn der_abdruck_ist_sechs_gruppen_zu_vier() {
 }
 
 #[test]
-fn die_verwechselbaren_buchstaben_stehen_nicht_im_alphabet() {
-    // Crockford lässt `I`, `L`, `O` und `U` weg, damit niemand eine Eins von
-    // einem I und eine Null von einem O unterscheiden muss. Das Alphabet
-    // selbst ist nicht öffentlich, also wird es am ERGEBNIS gemessen: viele
-    // Abdrücke, und keiner trägt eines der vier Zeichen.
+fn a_fingerprint_holds_no_letter_that_reads_like_another() {
+    // Crockford leaves out `I`, `L`, `O` and `U`, so nobody has to tell a one from
+    // an I and a zero from an O. The alphabet itself is not public, so it is
+    // measured by what comes out of it.
     const ERLAUBT: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let mut gesehen = std::collections::BTreeSet::new();
     for i in 0u8..64 {
@@ -399,7 +382,7 @@ fn die_verwechselbaren_buchstaben_stehen_nicht_im_alphabet() {
         assert!(!gesehen.contains(&verwechselbar),
                 "{verwechselbar} ist in 64 Abdrücken aufgetaucht");
     }
-    // Gegenprobe, sonst misst der Fall nur, dass die Schleife lief: die 64
-    // Abdrücke müssen zusammen mehr als eine Handvoll Zeichen zeigen.
+    // The fingerprints have to show more than a handful of characters together, or
+    // the case would only show that the loop ran.
     assert!(gesehen.len() > 20, "nur {} verschiedene Zeichen gesehen", gesehen.len());
 }

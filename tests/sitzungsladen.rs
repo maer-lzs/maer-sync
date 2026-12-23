@@ -3,17 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Sitzungsladen, mit eigenen Zeugen.
+//! The store of the sessions, driven directly: that two sessions share no keys,
+//! that a failed handshake costs nothing, that a proof needs a living session.
 //!
-//! Bis zur Zaehlung auf Fall-Ebene war er nur MITTELBAR gedeckt: der Tunnel
-//! siegelt und entsiegelt, also tut es der Laden auch. Das deckt die
-//! gewoehnlichen Wege und keinen einzigen der Faelle, die ihn eigentlich
-//! ausmachen: dass zwei Sitzungen keine Schluessel teilen, dass ein
-//! gescheiterter Handschlag nichts kostet, dass ein Beweis eine lebende
-//! Sitzung braucht.
-//!
-//! Die Uhr ist einspeisbar, sonst waere eine Stunde Stille nicht zu bezeugen,
-//! ohne eine Stunde zu warten.
+//! The clock is set by the test, so an hour of silence takes no hour.
 
 use std::sync::{Arc, Mutex};
 
@@ -29,13 +22,7 @@ fn schluessel() -> [u8; 32] {
     k
 }
 
-/// Ein Laden mit einer Uhr, die stillsteht, bis jemand sie stellt.
-///
-/// **`Arc<Mutex>` und nicht `Rc` mit einem `unsafe impl Send`.** Der erste
-/// Anlauf tat genau das, und der Uebersetzer hat ihn trotzdem gefangen (er
-/// faengt seit Rust 2021 FELDGENAU ein, also die `Rc` selbst). Das war ein
-/// Glueck und keine Vorsicht: eine Zusicherung ueber Fadensicherheit, die
-/// nicht stimmt, gehoert in keinen Zeugen, auch nicht in einen einfaedigen.
+/// A store with a clock that stands still until somebody sets it.
 struct Uhr(Arc<Mutex<f64>>);
 
 impl Uhr {
@@ -48,7 +35,7 @@ fn laden_mit_uhr(limits: Limits) -> (SessionStore, Uhr) {
     (SessionStore::mit(limits, Box::new(move || *lesen.lock().expect("Uhr"))), Uhr(uhr))
 }
 
-/// Einen Handschlag von der Client-Seite, so wie ein Geraet ihn schickt.
+/// A handshake from the side of the client, as a device sends it.
 fn erste_nachricht(fremd: &[u8; 32], prologue: &[u8]) -> (HandshakeState, Vec<u8>) {
     let mut rufer = HandshakeState::new(true, prologue, None, Some(*fremd), None)
         .expect("Rufer");
@@ -57,10 +44,8 @@ fn erste_nachricht(fremd: &[u8; 32], prologue: &[u8]) -> (HandshakeState, Vec<u8
 }
 
 #[test]
-fn zwei_sitzungen_teilen_keine_schluessel() {
-    // Der Fall, der am teuersten waere, wenn er nicht gilt: eine Nachricht
-    // der einen Sitzung darf in der anderen nicht aufgehen, sonst ist die
-    // Trennung eine Erzaehlung.
+fn two_sessions_share_no_keys() {
+    // A message of one session must not open in the other one.
     let privat = schluessel();
     let mut laden = SessionStore::new();
 
@@ -85,9 +70,9 @@ fn zwei_sitzungen_teilen_keine_schluessel() {
 }
 
 #[test]
-fn ein_abweichender_prologue_wird_nie_eine_sitzung() {
-    // Der Prologue bindet den Handschlag an etwas, das beide schon wissen.
-    // Weichen die zwei Seiten darin ab, darf gar nichts entstehen.
+fn a_different_prologue_never_becomes_a_session() {
+    // The prologue binds the handshake to something both already know. If the two
+    // sides differ in it, nothing may come of it.
     let privat = schluessel();
     let mut laden = SessionStore::new();
     let (_, erst) = erste_nachricht(&public_of(&privat), b"ein anderer anfang");
@@ -97,9 +82,9 @@ fn ein_abweichender_prologue_wird_nie_eine_sitzung() {
 }
 
 #[test]
-fn ein_gescheiterter_handschlag_kostet_den_laden_nichts() {
-    // Das ist der Grund, warum eine gescheiterte Flut kostenlos ist: wer den
-    // Austausch nicht zu Ende bringt, hinterlaesst keine Zeile.
+fn a_failed_handshake_costs_the_store_nothing() {
+    // Who does not bring the exchange to its end leaves nothing behind, which is
+    // why a flood of failed ones costs nothing.
     let privat = schluessel();
     let mut laden = SessionStore::new();
     for unsinn in [&b""[..], b"zu kurz", &[0u8; 31][..], &[7u8; 200][..]] {
@@ -109,9 +94,8 @@ fn ein_gescheiterter_handschlag_kostet_den_laden_nichts() {
 }
 
 #[test]
-fn eine_echte_nachricht_haelt_die_sitzung_am_leben() {
-    // Die Gegenrichtung zu "Rauschen haelt sie nicht am Leben": der Zeitpunkt
-    // der Benutzung rueckt bei ERFOLG, und nur dann.
+fn a_real_message_keeps_the_session_alive() {
+    // The time of the last use moves on success, and only then.
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 100.0, unproven_idle_seconds: 100.0,
                            max_age_seconds: 10_000.0, capacity: 8 };
@@ -125,7 +109,7 @@ fn eine_echte_nachricht_haelt_die_sitzung_am_leben() {
     let brief = hin.encrypt_with_ad(b"", b"noch da").expect("siegeln");
     assert!(laden.unseal(&name, &brief, b"").is_ok(), "innerhalb der Frist geht sie auf");
 
-    // Ohne die Benutzung waere sie bei 1101 tot; mit ihr laeuft die Frist neu.
+    // Without the use it would be dead at 1101; with it the time runs anew.
     uhr.stellen(1185.0);
     let brief2 = hin.encrypt_with_ad(b"", b"immer noch").expect("siegeln");
     assert!(laden.unseal(&name, &brief2, b"").is_ok(),
@@ -138,7 +122,7 @@ fn eine_echte_nachricht_haelt_die_sitzung_am_leben() {
 }
 
 #[test]
-fn ein_beweis_braucht_eine_lebende_sitzung() {
+fn a_proof_needs_a_living_session() {
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 50.0, unproven_idle_seconds: 50.0,
                            max_age_seconds: 10_000.0, capacity: 8 };
@@ -153,9 +137,9 @@ fn ein_beweis_braucht_eine_lebende_sitzung() {
 }
 
 #[test]
-fn zwei_sitzungen_teilen_nie_einen_namen() {
-    // Der Name ist kein Geheimnis, aber ein RATBARER Name liesse einen
-    // Fremden fremde Sitzungen vom Fegen abhalten oder sie verdraengen.
+fn two_sessions_never_share_a_name() {
+    // The name is no secret, but a name that can be guessed would let a stranger
+    // keep the sessions of others from being swept, or push them out.
     let privat = schluessel();
     let mut laden = SessionStore::new();
     let mut namen = std::collections::BTreeSet::new();
@@ -170,7 +154,7 @@ fn zwei_sitzungen_teilen_nie_einen_namen() {
 }
 
 #[test]
-fn ein_name_den_niemand_gemacht_hat_ist_unbekannt() {
+fn a_name_nobody_made_is_unknown() {
     let mut laden = SessionStore::new();
     assert!(matches!(laden.unseal("gibtsnicht", b"egal", b""),
                      Err(SitzungsFehler::Unbekannt(_))));
@@ -180,10 +164,9 @@ fn ein_name_den_niemand_gemacht_hat_ist_unbekannt() {
 }
 
 #[test]
-fn eine_beendete_sitzung_wird_auf_der_stelle_fallen_gelassen() {
-    // Nicht erst beim naechsten Fegen: sie kann nie wieder benutzt werden,
-    // und sie zu halten liesse einen Fremden einen Namen am Leben halten,
-    // indem er nach ihm fragt.
+fn a_session_past_its_age_is_dropped_at_once() {
+    // Not only at the next sweep: it can never be used again, and keeping it would
+    // let a stranger keep a name alive by asking for it.
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 50.0, unproven_idle_seconds: 50.0,
                            max_age_seconds: 10_000.0, capacity: 8 };
@@ -198,7 +181,7 @@ fn eine_beendete_sitzung_wird_auf_der_stelle_fallen_gelassen() {
 }
 
 #[test]
-fn eine_flut_laesst_den_laden_nicht_wachsen() {
+fn a_flood_does_not_let_the_store_grow() {
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 10_000.0, unproven_idle_seconds: 10_000.0,
                            max_age_seconds: 100_000.0, capacity: 4 };
@@ -211,18 +194,11 @@ fn eine_flut_laesst_den_laden_nicht_wachsen() {
     assert_eq!(laden.len(), 4, "und er bleibt voll, nicht leer");
 }
 
-/// **Rauschen haelt eine Sitzung NICHT am Leben.**
-///
-/// Dieser Zeuge steht hier, weil eine Rot-Probe gruen blieb: ich hatte den
-/// Zeitpunkt der Benutzung VOR das Entsiegeln geschoben, und kein Fall hat es
-/// gemerkt. Die uebrigen schicken nur echte Nachrichten, und fuer die ist es
-/// gleichgueltig, ob der Zeitpunkt vorher oder nachher rueckt.
-///
-/// Der Unterschied ist keine Feinheit: ein Fremder, der einen Namen kennt,
-/// koennte sonst die Sitzung ihres Besitzers beliebig lange offenhalten,
-/// indem er Unsinn dagegen schickt. Die Frist ist dann keine Frist mehr.
+/// Noise does not keep a session alive. Otherwise a stranger who knows a name
+/// could hold the session of its owner open for as long as nonsense is sent, and
+/// the limit would be none.
 #[test]
-fn rauschen_haelt_die_sitzung_nicht_am_leben() {
+fn noise_does_not_keep_a_session_alive() {
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 100.0, unproven_idle_seconds: 100.0,
                            max_age_seconds: 10_000.0, capacity: 8 };
@@ -232,29 +208,25 @@ fn rauschen_haelt_die_sitzung_nicht_am_leben() {
     rufer.read_message(&antwort).expect("Antwort");
     let (mut hin, _) = rufer.split();
 
-    // Kurz vor der Frist: Unsinn unter ihrem Namen. Er wird abgewiesen.
+    // Shortly before the limit: nonsense under its name. It is refused.
     uhr.stellen(1090.0);
     assert!(matches!(laden.unseal(&name, b"kein siegel", b""),
                      Err(SitzungsFehler::Chiffre(_))),
             "Unsinn geht nicht auf");
     assert!(laden.is_live(&name), "und die Sitzung ueberlebt ihn");
 
-    // GUTFALL ZUERST, sonst misst der Rest nichts: haette der Unsinn die
-    // Frist gestellt, waere sie jetzt noch am Leben.
+    // Had the nonsense moved the time, the session would still be alive here.
     uhr.stellen(1150.0);
     let brief = hin.encrypt_with_ad(b"", b"echt").expect("siegeln");
     assert!(matches!(laden.unseal(&name, &brief, b""), Err(SitzungsFehler::Unbekannt(_))),
             "der Unsinn darf die Frist NICHT gestellt haben");
 }
 
-/// **Eine bewiesene Sitzung ueberlebt die kurze Frist.**
-///
-/// Die kurze Frist gilt einem Handschlag, der noch nichts bewiesen hat: er
-/// soll billig sein und schnell wieder weg. Sobald eine Anmeldung oder ein
-/// Zeichen gezeigt hat, WER fragt, gilt die lange. Ohne diesen Unterschied
-/// waere entweder jeder Handschlag teuer oder jede echte Sitzung kurzlebig.
+/// The short limit is for a handshake that has not proven anything yet: it is to
+/// be cheap and quickly gone. As soon as a sign-in or a token has shown who asks,
+/// the long one holds.
 #[test]
-fn eine_bewiesene_sitzung_ueberlebt_die_kurze_frist() {
+fn a_proven_session_outlives_the_short_limit() {
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 500.0, unproven_idle_seconds: 50.0,
                            max_age_seconds: 10_000.0, capacity: 8 };
@@ -266,29 +238,26 @@ fn eine_bewiesene_sitzung_ueberlebt_die_kurze_frist() {
     let (mit_beweis, _, _) = laden.open(&e2, &privat, b"").expect("Sitzung");
     laden.prove(&mit_beweis).expect("beweisen");
 
-    // GUTFALL ZUERST: innerhalb der kurzen Frist leben beide.
+    // Within the short limit both are alive.
     uhr.stellen(1040.0);
     assert!(laden.is_live(&ohne_beweis), "vor der kurzen Frist lebt auch der Handschlag");
     assert!(laden.is_live(&mit_beweis));
 
-    // Danach trennt sich das.
+    // After it they part.
     uhr.stellen(1100.0);
     assert!(!laden.is_live(&ohne_beweis), "der Handschlag faellt nach der kurzen Frist");
     assert!(laden.is_live(&mit_beweis), "die bewiesene Sitzung nicht");
 
-    // Und auch sie ist nicht ewig.
+    // It does not live forever either.
     uhr.stellen(1600.0);
     assert!(!laden.is_live(&mit_beweis), "nach der langen Frist faellt auch sie");
 }
 
-/// **Eine Flut von hundertfacher Groesse aendert daran nichts.**
-///
-/// Der Zeuge daneben faehrt zwanzig Runden gegen eine Decke von drei. Das ist
-/// eine Anordnung weniger Runden, und eine Anordnung kann zufaellig guenstig
-/// sein. Die Python-Seite faehrt deshalb fuenfhundert Runden gegen fuenf, also
-/// das Hundertfache der Decke, und dieser Zeuge tut dasselbe.
+/// What `give_way` is there for: a handshake gives way before a session that has
+/// already proven who asks. A hundred times the cap, because a few rounds could
+/// be a lucky arrangement.
 #[test]
-fn eine_flut_von_hundertfacher_groesse_aendert_daran_nichts() {
+fn a_flood_does_not_push_out_a_proven_session() {
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 10_000.0, unproven_idle_seconds: 10_000.0,
                            max_age_seconds: 100_000.0, capacity: 5 };

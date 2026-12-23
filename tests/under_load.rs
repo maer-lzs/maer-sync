@@ -4,7 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 //! One caller does not hold up the others, and a stranger takes little of the
-//! host. Decided without a wire; `under_load_wire.rs` runs the binary.
+//! host. Driven without a wire; `under_load_wire.rs` runs the binary.
 
 mod common;
 

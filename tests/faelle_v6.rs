@@ -3,28 +3,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Die erwarteten Antworten der Fassung 6, von einem ZWEITEN Autor aus dem
-//! Vertragstext geschrieben, gegen diesen Dienst abgespielt.
+//! The answers of version 6 as a second author wrote them down from the text of
+//! the contract, played against this service.
 //!
-//! Fuer die Fassungen bis 5 gab es eine zweite Umsetzung, und `wege.json` war
-//! an ihr gemessen. Fuer Fassung 6 gibt es sie nicht mehr. An ihre Stelle tritt
-//! `vektoren/faelle-v6.json`: geschrieben aus `CONTRACT.md`, nicht aus diesem
-//! Code, jeder Fall mit der Vertragszeile, die ihn verspricht. Wer den Dienst
-//! baut, schreibt diese Datei nicht und aendert sie nicht; weicht der Dienst
-//! ab, ist das ein Befund, keine Datei zum Nachziehen.
+//! `vektoren/faelle-v6.json` was written from `CONTRACT.md` and not from this
+//! code, and every case carries the line that promises it. Where the service
+//! differs, the service is looked at; the file is not made to fit.
 //!
-//! Zwei Regeln der Datei, die sie selbst ausspricht (seit ihrer dritten
-//! Fassung; vorher waren es Lesarten dieses Zeugen):
+//! Two rules the file states itself:
 //!
-//! - **Das Einmal-Passwort von `carla`** steht als Platzhalter
-//!   `<einmal_passwort>` im dekodierten Koerper. Der Dienst wuerfelt es
-//!   (`reset`), und eine Tuer, durch die man es setzen koennte, gibt es mit
-//!   Absicht nicht. Der Zeuge setzt das tatsaechlich erzeugte ein, wie
-//!   `wege.rs` das echte Zeichen fuer `<zeichen>`, und haelt an, wenn ein
-//!   Platzhalter uebrig bleibt.
-//! - **`gleich_wie` und `salt_ungleich_wie`** laufen auf DEMSELBEN Stand wie
-//!   der genannte Fall, unmittelbar nach ihm: das Schein-Salz haengt an einem
-//!   Geheimnis, das jeder Laden bei seiner Anlage selbst zieht.
+//! - The one-time password of `carla` stands in the decoded body as the
+//!   placeholder `<einmal_passwort>`. The service draws it (`reset`), and there is
+//!   no door to set one. The test puts in the one that was really made, and stops
+//!   when a placeholder is left over.
+//! - A case that compares itself with another one (the same body, or a salt that
+//!   differs) runs on the same state, right after the case it names: the made-up
+//!   salt hangs on a secret every store draws for itself when it is made.
 
 use std::collections::BTreeMap;
 
@@ -36,16 +30,16 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const DATEI: &str = "vektoren/faelle-v6.json";
-/// Der Stand der Datei, der uebernommen wurde. Eine neue Fassung der Datei ist
-/// eine neue Lieferung und wird hier bewusst eingetragen, nicht still gelesen.
+/// The state of the file as it was taken over. A new version of it is entered
+/// here on purpose and never read in silence.
 const DATEI_DIGEST: &str = "57b1c873dbaa6fe9158b1b5562999af69aec0235ec9ddf11fe8de5d4344cc657";
 const QUELLE: &str = "203.0.113.7:40000";
-/// The contract text these cases were written from: version 6 before the
-/// addition katalog-1 (25.11.2026). The addition changes no answer of
-/// version 6, so every case holds unchanged; the file stays as delivered.
+/// The text of the contract these cases were written from: version 6 before its
+/// additions. An addition changes no answer of version 6, so every case holds
+/// unchanged.
 const VERTRAG_V6_DIGEST: &str = "283761495f6fd0abc669ca30ab97fc02370addf3a7353e0fc770acfe32143b55";
 
-/// Wie die Datei die Konten beschreibt (`anwendungen.v6`).
+/// How the file describes the accounts (`anwendungen.v6`).
 const ANNA: &str = "anna6";
 const ANNA_AUFBAU: &str = "ein passwort nur fuer den aufbau dieses zeugen";
 const BERTA: &str = "berta";
@@ -53,8 +47,8 @@ const BERTA_ALT: &str = "ein hinreichend langes geheimnis";
 const CARLA: &str = "carla";
 const CARLA_IN_DER_DATEI: &str = "<einmal_passwort>";
 
-/// Was ein `erwartet`-Block tragen darf. Eine Pruefart, die hier nicht steht,
-/// ist rot: sonst ginge eine neue Erweiterung der Datei still durch.
+/// What an `erwartet` block may carry. A kind of check that does not stand here
+/// is red, so an extension of the file cannot pass unseen.
 const BEKANNT: &[&str] = &["status", "kopfzeilen", "felder", "felder_gleich", "salt_bytes",
                            "koerper", "gleich_wie", "salt_ungleich_wie", "merke"];
 
@@ -88,9 +82,9 @@ fn laden() -> Store {
     Store::open(wo.to_str().unwrap(), maer_sync::store::DEFAULT_KEEP, None).expect("Laden")
 }
 
-/// Ein frischer Stand mit den drei Konten der Datei. `anna6` zieht dabei um,
-/// wie ein Geraet es taete: `/v1/password` mit dem alten Passwort als
-/// `current.secret` und dem Beweis aus Vektor 1 als `new`.
+/// A fresh state with the three accounts of the file. `anna6` moves as a device
+/// would do it: `/v1/password` with the old password as `current.secret` and the
+/// proof of the first vector as `new`.
 fn aufbauen(anwendung: &str) -> Stand {
     let mut l = laden();
     l.create_account(ANNA, ANNA_AUFBAU).expect("anna6");
@@ -121,8 +115,8 @@ fn aufbauen(anwendung: &str) -> Stand {
     Stand { app, carla_einmal }
 }
 
-/// Setzt `<name>` in einer Kopfzeile durch ein gemerktes Zeichen. Ein
-/// Platzhalter, den es nicht gibt, haelt an: sonst reiste er woertlich mit.
+/// Puts a remembered token in the place of `<name>` in a header. A placeholder
+/// without a value stops the test instead of travelling along as it is.
 fn einsetzen(wert: &str, gemerkt: &BTreeMap<String, String>) -> String {
     let mut w = wert.to_string();
     for (k, v) in gemerkt {
@@ -156,8 +150,8 @@ fn anfrage(an: &Value, st: &Stand, gemerkt: &BTreeMap<String, String>) -> Anfrag
     a
 }
 
-/// Prueft eine Antwort gegen `erwartet` und gibt zurueck, wie viele Dinge
-/// geprueft wurden. Ein Block, der nichts prueft, ist rot.
+/// Checks an answer against `erwartet` and gives back how many things were
+/// checked. A block that checks nothing is red.
 fn pruefen(name: &str, e: &Value, gab: &Antwort, frueher: &BTreeMap<String, Vec<u8>>) -> usize {
     for k in e.as_object().expect("erwartet ist ein Objekt").keys() {
         assert!(BEKANNT.contains(&k.as_str()), "{name}: unbekannte Pruefart {k}");
@@ -220,7 +214,7 @@ fn pruefen(name: &str, e: &Value, gab: &Antwort, frueher: &BTreeMap<String, Vec<
 }
 
 #[test]
-fn die_datei_ist_die_uebernommene_und_gehoert_zu_diesem_vertrag() {
+fn the_file_is_the_one_taken_over_and_belongs_to_version_6() {
     let d = datei();
     assert_eq!(d["vertrag_sha256"].as_str(), Some(VERTRAG_V6_DIGEST),
                "die Faelle sind aus einem anderen Vertrag geschrieben");
@@ -233,7 +227,7 @@ fn die_datei_ist_die_uebernommene_und_gehoert_zu_diesem_vertrag() {
 }
 
 #[test]
-fn jeder_fall_des_zweiten_autors_antwortet_so() {
+fn every_case_of_the_second_author_is_answered_as_written() {
     let d = datei();
     let faelle = d["faelle"].as_array().unwrap();
     let nach_name: BTreeMap<&str, &Value> =
@@ -244,7 +238,7 @@ fn jeder_fall_des_zweiten_autors_antwortet_so() {
         let mut st = aufbauen(f["anwendung"].as_str().unwrap());
         let leer = BTreeMap::new();
         let mut frueher = BTreeMap::new();
-        // Beide Verweise laufen auf DEMSELBEN Stand unmittelbar davor (siehe oben).
+        // Both run on the same state right before it (see above).
         for art in ["gleich_wie", "salt_ungleich_wie"] {
             if let Some(w) = f["erwartet"].get(art).and_then(|x| x.as_str()) {
                 let vor = nach_name.get(w).unwrap_or_else(|| panic!("{name}: {w} gibt es nicht"));
@@ -263,7 +257,7 @@ fn jeder_fall_des_zweiten_autors_antwortet_so() {
 }
 
 #[test]
-fn jeder_ablauf_des_zweiten_autors_laeuft_so() {
+fn every_sequence_of_the_second_author_runs_as_written() {
     let d = datei();
     let ablaeufe = d["ablaeufe"].as_array().unwrap();
     let mut schritte_gesamt = 0;

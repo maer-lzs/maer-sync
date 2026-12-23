@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Aufstiegs-Schluessel gegen VEROEFFENTLICHTE Vektoren.
+//! The key of the upgrade against published vectors.
 //!
-//! Das ist die staerkste Sorte, die es hier gibt: die Zahlen kommen von
-//! ausserhalb (RFC 3174 und RFC 6455) und kennen keine unserer Umsetzungen.
-//! Waere SHA-1 hier von uns nachgerechnet, bewiese es nur Gleichheit mit uns
-//! selbst.
+//! The numbers come from outside (RFC 3174 and RFC 6455) and know nothing of
+//! this implementation. A SHA-1 worked out here would only show that the
+//! service agrees with itself.
 
 use maer_sync::aufstieg::{accept_key, sha1};
 
@@ -17,32 +16,26 @@ fn hex(b: &[u8]) -> String {
 }
 
 #[test]
-fn sha1_rechnet_die_veroeffentlichten_vektoren() {
-    // RFC 3174, Abschnitt 7.3, und der leere Fall aus derselben Familie.
+fn sha1_gives_the_published_digests() {
+    // RFC 3174, section 7.3, and the empty case of the same family.
     assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
     assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
     assert_eq!(hex(&sha1(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
                "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
-    // Eine Million 'a': prueft die Bloecke und die Laenge in Bits, nicht nur
-    // den ersten Block.
+    // A million times 'a': checks the blocks and the length in bits, not only
+    // the first block.
     let million = vec![b'a'; 1_000_000];
     assert_eq!(hex(&sha1(&million)), "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
 }
 
-/// Die Stellen, an denen eine Fuellung falsch wird: 55 Byte (die Laenge passt
-/// gerade noch in den Block), 56 (sie passt nicht mehr, es braucht einen
-/// zweiten), 63 und 64 (die Blockgrenze selbst), und dasselbe eine Runde
-/// spaeter bei 119 bis 128. Eine Umsetzung, die nur "abc" prueft, faellt hier
-/// nie auf.
+/// The places at which a padding goes wrong: 55 bytes (the length just fits into
+/// the block), 56 (it no longer fits and takes a second one), 63 and 64 (the
+/// edge of the block itself), and the same one round later at 119 to 128. An
+/// implementation that is only checked with "abc" never shows it.
 ///
-/// **Diese acht Zahlen sind NICHT von mir.** Sie stammen aus Pythons
-/// `hashlib`, also aus einer dritten Umsetzung, die weder diese noch die
-/// veroeffentlichten Vektoren kennt. Der erste Anlauf hatte sie aus dem Kopf
-/// geschrieben, und der Wert fuer 63 Byte war falsch: die veroeffentlichten
-/// Vektoren oben blieben gruen, dieser Fall wurde rot, und rot lag die
-/// ERWARTUNG, nicht die Rechnung. Genau dafuer steht er hier.
+/// The eight numbers come from Python's `hashlib`, a third implementation.
 #[test]
-fn die_fuellung_stimmt_an_jeder_blockgrenze() {
+fn the_padding_is_right_at_every_edge_of_a_block() {
     let erwartet = [
         (55, "c1c8bbdc22796e28c0e15163d20899b65621d65a"),
         (56, "c2db330f6083854c99d4b5bfb6e8f29f201be699"),
@@ -59,17 +52,16 @@ fn die_fuellung_stimmt_an_jeder_blockgrenze() {
 }
 
 #[test]
-fn der_aufstiegs_schluessel_ist_der_aus_rfc_6455() {
-    // RFC 6455, Abschnitt 1.3: der Rufer schickt diesen Schluessel, der
-    // Dienst antwortet mit diesem Wert.
+fn the_key_of_the_upgrade_is_the_one_of_rfc_6455() {
+    // RFC 6455, section 1.3: the caller sends this key and the service answers
+    // with this value.
     assert_eq!(accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
 }
 
-/// Ein Schluessel mit Leerraum drumherum ist derselbe Schluessel. Kopfzeilen
-/// kommen mit Leerzeichen hinter dem Doppelpunkt, und ein Dienst, der darueber
-/// stolpert, weist gueltige Rufer ab.
+/// A key with whitespace around it is the same key: headers come with a space
+/// behind the colon.
 #[test]
-fn leerraum_um_den_schluessel_aendert_nichts() {
+fn whitespace_around_the_key_changes_nothing() {
     assert_eq!(accept_key(" dGhlIHNhbXBsZSBub25jZQ== "),
                accept_key("dGhlIHNhbXBsZSBub25jZQ=="));
 }

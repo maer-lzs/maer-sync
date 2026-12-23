@@ -3,16 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 6 Teil 6: jeder Zugriff hinterlaesst genau eine Zeile, und sie
-//! nennt den INNEREN Weg.
+//! Every request leaves exactly one access line, and it names the inner path.
 //!
-//! **Es gibt keine Tafel dafuer, und das ist kein Versaeumnis.** Die Tafeln
-//! dieses Repos sind an der Python-Fassung GEMESSEN; Python schreibt keine
-//! Zugriffszeilen mit innerem Weg (gemessen am 19.09.2026: 178-mal
-//! `POST /v1/session 200`, nie `/v1/doc/...`, und Erfolge nie). Eine Tafel
-//! haette hier also nichts, woran sie sich messen liesse. Deshalb steht die
-//! Gestalt Feld fuer Feld in diesem Zeugen, und der Zaun darueber ist derselbe
-//! wie fuer die Meldungen: nie ein Zeichen, nie ein Geheimnis, nie ein Koerper.
+//! The form of the line is held field by field, and one fence stands over all of
+//! them: never a token, never a secret, never a body.
 
 mod common;
 
@@ -53,17 +47,18 @@ fn aufbauen() -> Stand {
 
 fn von(a: Anfrage) -> Anfrage { let mut a = a; a.client = Some(QUELLE.into()); a }
 
-/// Nur die Zugriffszeilen, als Saetze. Die Meldungen zaehlt `tests/protokoll.rs`.
+/// Only the access lines, as sentences. `tests/protokoll.rs` counts the messages.
 fn zugriffe(app: &mut App) -> Vec<String> {
     app.protokoll.drain(..).filter(|z| z.art == Art::Zugriff).map(|z| z.satz).collect()
 }
 
-/// Die Felder einer Zeile als Abbildung, und ihre Reihenfolge.
+/// The fields of a line as a map, and their order.
 fn felder(zeile: &str) -> (Vec<String>, BTreeMap<String, String>) {
     assert!(zeile.starts_with("access "), "eine Zugriffszeile beginnt mit `access `: {zeile}");
     let mut folge = Vec::new();
     let mut werte = BTreeMap::new();
-    // `reason=` traegt Leerzeichen und steht deshalb zuletzt: alles danach ist der Satz.
+    // `reason=` carries spaces and so stands last: everything behind it is the
+    // sentence.
     let (vorn, satz) = match zeile.split_once(" reason=") {
         Some((v, r)) => (v, Some(r.to_string())),
         None => (zeile, None),
@@ -77,7 +72,7 @@ fn felder(zeile: &str) -> (Vec<String>, BTreeMap<String, String>) {
     (folge, werte)
 }
 
-/// Genau EINE Zeile, und sie sagt, was gefragt und was geantwortet wurde.
+/// Exactly one line, and it says what was asked and what was answered.
 fn eine(app: &mut App, was: &str, method: &str, pfad: &str, status: u16, scope: &str,
         grund: Option<&str>) -> String
 {
@@ -96,7 +91,7 @@ fn eine(app: &mut App, was: &str, method: &str, pfad: &str, status: u16, scope: 
 }
 
 #[test]
-fn jede_anfrage_von_aussen_hinterlaesst_genau_eine_zugriffszeile() {
+fn every_request_from_outside_leaves_one_access_line() {
     let mut st = aufbauen();
     let mit = format!("Bearer {}", st.zeichen);
     let mut alle = Vec::new();
@@ -107,14 +102,13 @@ fn jede_anfrage_von_aussen_hinterlaesst_genau_eine_zugriffszeile() {
     st.app.http(&von(Anfrage::neu("GET", "/v2/key")));
     alle.push(eine(&mut st.app, "Schluessel", "GET", "/v2/key", 200, "-", None));
 
-    // Fassung 6, Riegel (c): der alte Schluesselweg sagt 404, und auch das
-    // hinterlaesst genau eine Zeile.
+    // The path of version 5 to the key says 404, and that leaves its line too.
     st.app.http(&von(Anfrage::neu("GET", "/v1/key")));
     alle.push(eine(&mut st.app, "alter Schluessel", "GET", "/v1/key", 404, "-",
                    Some("no such path")));
 
-    // Fassung 6: die Anmeldung von aussen ist 426, richtig oder falsch. Die
-    // Zeile nennt den Grund, und sie verraet nicht, ob das Geheimnis stimmte.
+    // Signing in from outside is 426, with the right secret or a wrong one. The
+    // line names the reason and does not give away whether the secret was right.
     st.app.http(&von(Anfrage::neu("POST", "/v1/token")
         .mit_koerper(br#"{"owner": "anna", "secret": "falschgeheim"}"#)));
     alle.push(eine(&mut st.app, "Anmeldung falsch", "POST", "/v1/token", 426, "-",
@@ -155,15 +149,15 @@ fn jede_anfrage_von_aussen_hinterlaesst_genau_eine_zugriffszeile() {
     nie_ein_wert(&alle, &st.zeichen);
 }
 
-/// Der Tunnel: die innere Anfrage schreibt die Zeile, der Umschlag schweigt,
-/// ausser er scheitert selbst.
+/// The tunnel: the inner request writes the line and the envelope says nothing,
+/// unless it fails itself.
 #[test]
-fn innen_nennt_die_sitzung_und_der_getragene_umschlag_schweigt() {
+fn a_carried_request_names_its_session_and_the_envelope_is_silent() {
     let mut st = aufbauen();
     st.app.plain_ways = false;
     let mut alle = Vec::new();
 
-    // Der Handschlag ist ein Vorgang mit eigener Zeile.
+    // The handshake has a line of its own.
     let mut rufer = HandshakeState::new(true, b"", None, Some(public_of(&st.privat)), None).unwrap();
     let erst = rufer.write_message(b"").unwrap();
     let auf = st.app.http(&von(Anfrage::neu("POST", "/v1/session").mit_koerper(&erst)));
@@ -176,7 +170,8 @@ fn innen_nennt_die_sitzung_und_der_getragene_umschlag_schweigt() {
     assert!(z.contains(" session=- "), "vor dem Handschlag gibt es keine Sitzung: {z}");
     alle.push(z);
 
-    // Eine getragene Anfrage: GENAU eine Zeile, die innere. Keine fuer den Umschlag.
+    // A request that is carried: one line, the inner one, and none for the
+    // envelope.
     let roh = pack(&serde_json::json!({ "method": "GET", "target": "/v1/health" }), b"").unwrap();
     let gab = st.app.http(&von(Anfrage::neu("POST", "/v1/session")
         .mit_kopf("x-maer-session", &sname)
@@ -189,7 +184,7 @@ fn innen_nennt_die_sitzung_und_der_getragene_umschlag_schweigt() {
     assert!(!z.contains(&sname), "aber nie den ganzen Namen: {z}");
     alle.push(z);
 
-    // Ein Umschlag, der SELBST scheitert, bekommt seine Zeile: fremder Name.
+    // An envelope that fails itself gets its line: an unknown name.
     st.app.http(&von(Anfrage::neu("POST", "/v1/session")
         .mit_kopf("x-maer-session", "0000000000000000000000000000000000000000")
         .mit_koerper(b"egal")));
@@ -198,7 +193,7 @@ fn innen_nennt_die_sitzung_und_der_getragene_umschlag_schweigt() {
     assert!(z.contains(" inner=false "), "{z}");
     alle.push(z);
 
-    // Und Rauschen unter dem echten Namen.
+    // Noise under the real name.
     st.app.http(&von(Anfrage::neu("POST", "/v1/session")
         .mit_kopf("x-maer-session", &sname)
         .mit_koerper(b"das ist kein siegel")));
@@ -209,7 +204,7 @@ fn innen_nennt_die_sitzung_und_der_getragene_umschlag_schweigt() {
     nie_ein_wert(&alle, &st.zeichen);
 }
 
-/// Der Zaun ueber den Zeilen: was NIE darin steht.
+/// The fence over the lines: what never stands in them.
 fn nie_ein_wert(zeilen: &[String], zeichen: &str) {
     assert!(!zeilen.is_empty());
     for z in zeilen {
