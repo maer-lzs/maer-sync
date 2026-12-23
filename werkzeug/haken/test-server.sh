@@ -808,9 +808,9 @@ part_moves() {
 # S55: what an exempt file or an exception let through is read anew when the
 # file moves to another name.
 fresh; "$GIT" checkout -q -b exempt-moves
-{ printf '%s\n' "$L_TOKEN"; seq 20; } >> tests/role-names-allowed.txt; "$GIT" add -A; "$GIT" commit -q -m "Fill the exempt file"; note green
+{ printf '%s\n' "$L_TOKEN"; seq 20; } >> werkzeug/haken/test-haken.sh; "$GIT" add -A; "$GIT" commit -q -m "Fill the exempt file"; note green
 verdict accepted "$(push_result origin exempt-moves refs/notes/lauf)" "S55 the lever: the exempt file may hold the line"
-cp tests/role-names-allowed.txt "$WORK/allowed"; "$GIT" mv tests/role-names-allowed.txt docs/moved-list.txt; "$GIT" commit -q -m "Move the list"; note green
+"$GIT" mv werkzeug/haken/test-haken.sh docs/moved.txt; "$GIT" commit -q -m "Move the file"; note green
 verdict "refused:an access value" "$(push_result origin exempt-moves refs/notes/lauf)" "S55 an exempt file under another name"
 "$GIT" reset -q --hard HEAD~; "$GIT" push -q --no-verify origin :exempt-moves
 fresh; "$GIT" checkout -q -b lock-moves

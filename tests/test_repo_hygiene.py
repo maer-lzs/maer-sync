@@ -88,6 +88,16 @@ class RepoHygieneTests(unittest.TestCase):
         offenders = hookrules.load().never_committed(gitquery.tracked())
         self.assertEqual(offenders, [], f"tracked, and never to be committed: {offenders}")
 
+    def test_every_file_left_out_of_the_reading_needs_it(self):
+        # A file the patterns do not read is a place where a value stays
+        # unseen, so an entry stands only as long as a line needs it.
+        rules = hookrules.load()
+        needless = [path for path in rules.CONTENT_EXEMPT
+                    if not any(pattern.search(line) for line in (ROOT / path).read_text(encoding="utf-8").splitlines()
+                               for pattern in rules.ACCESS)]
+        self.assertEqual(needless, [])
+        self.assertEqual(list(rules.CONTENT_EXEMPT), ["werkzeug/haken/test-haken.sh", "werkzeug/haken/rules.py"])
+
     def test_git_ignores_what_a_run_leaves(self):
         # The intention BESIDE the measurement: without it every fresh run
         # puts the files back, and `git add -A` takes them along.

@@ -12,8 +12,9 @@
 #   never <pattern>           a path that matches is never committed
 # Patterns are extended regular expressions that Python and BusyBox grep read
 # alike: no \s, no \w, no classes in brackets; the brackets below hold a
-# space and a tab. tests/test_patterns.py holds a case for every alternative. An access pattern matches without regard to case; an
-# except line matches exactly as written, small letters stay small.
+# space and a tab. An access pattern matches without regard to case; an except
+# line matches exactly as written, small letters stay small. tests/test_patterns.py
+# holds a case for every alternative.
 # A pattern without regard to case is written in small letters.
 #
 # A value in quotes behind a name that says what it is, the name in quotes or
@@ -59,8 +60,5 @@ never (^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?(~|[._-](bak|backup|old|orig|save|cop
 never (^|/)[.]env([.](local|dev|development|test|staging|prod|production))*(~|[._-](bak|backup|old|orig|save|copy|tmp|swp|gz|[0-9]+))*$
 never (^|/)[._]netrc(~|[._-](bak|backup|old|orig|save|copy|tmp|swp|gz|[0-9]+))*$
 never (^|/)__pycache__/
-exempt tests/role-names.txt it is the list of names
-exempt tests/role-names-allowed.txt it holds the phrases in which a name is allowed
 exempt werkzeug/haken/test-haken.sh the witnesses carry each forbidden form on purpose
-exempt werkzeug/haken/rules.py it spells out the patterns it refuses
-exempt werkzeug/haken/muster.txt it is the list of patterns
+exempt werkzeug/haken/rules.py it names the empty tree of git by its hash
