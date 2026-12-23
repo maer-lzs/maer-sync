@@ -14,6 +14,9 @@
 //! Then the witnesses for the service: a `/v1` device keeps connecting, and a
 //! session name is valid on both paths.
 
+mod common;
+
+use common::Tokens;
 use maer_sync::authorization::zufall;
 use maer_sync::frames::{pack, unpack};
 use maer_sync::handshake::{dh, HandshakeState, SymmetricState, PROTOCOL_NAME_HYBRID};

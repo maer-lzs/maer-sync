@@ -37,8 +37,6 @@ pub const KEM_SEED_LEN: usize = 64;
 pub const HASHLEN: usize = 32;
 pub const KEYLEN: usize = 32;
 pub const TAGLEN: usize = 16;
-/// Die groesste Noise-Nachricht. Das Rahmenwerk legt sie fest.
-pub const MAX_MESSAGE: usize = 65535;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct HandshakeError(pub String);
@@ -80,9 +78,6 @@ pub struct CipherState {
 impl CipherState {
     pub fn new(key: Option<[u8; KEYLEN]>) -> Self {
         Self { key, nonce: 0 }
-    }
-    pub fn has_key(&self) -> bool {
-        self.key.is_some()
     }
     /// Der Zaehler dieser Chiffre: vier Nullbyte, dann acht Byte little
     /// endian. Jede andere Schreibweise verschluesselt auch und passt zu

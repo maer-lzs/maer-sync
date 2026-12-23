@@ -11,6 +11,9 @@
 //! oder einen Koerper. Das Protokoll ist die Stelle, an der ein Wert in
 //! Dateien wandert, die jemand anders liest.
 
+mod common;
+
+use common::Tokens;
 use std::collections::BTreeMap;
 
 use maer_sync::authorization::zufall;

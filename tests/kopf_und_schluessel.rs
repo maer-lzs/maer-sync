@@ -41,29 +41,6 @@ fn was_kein_antrags_kopf_ist_wird_abgewiesen() {
     }
 }
 
-#[test]
-fn ein_antwort_kopf_wird_gelesen_und_ein_falscher_abgewiesen() {
-    let v = lese();
-    for f in v["reply_of"].as_array().unwrap() {
-        let (s, h) = frames::reply_of(&f["head"]).expect("lesbar");
-        assert_eq!(s as u64, f["status"].as_u64().unwrap(), "Status bei {}", f["name"]);
-        assert_eq!(h.len(), f["headers"].as_object().unwrap().len());
-    }
-    for f in v["reply_of_fehler"].as_array().unwrap() {
-        assert!(frames::reply_of(&f["head"]).is_err(), "durchgelassen: {}", f["name"]);
-    }
-}
-
-#[test]
-fn ein_wahrheitswert_ist_kein_status() {
-    // Eigener Zeuge, weil die Sprachen hier auseinandergehen: in Python IST
-    // `True` eine Zahl, und die Python-Fassung weist ihn deshalb ausdruecklich
-    // ab. Waere das hier nur ein Nebeneffekt der Typen, koennte es beim
-    // naechsten Umbau still verschwinden.
-    let kopf: Value = serde_json::json!({"status": true});
-    assert!(frames::reply_of(&kopf).is_err());
-}
-
 /// Die AUSNAHME dieser Tafel, mit Grund: aufgezeichnet ist der Aufruf der
 /// Python-Fassung, und die gibt es seit dem 24.09.2026 nicht mehr. Der Dienst
 /// nennt seither seinen eigenen (`identity::ADOPT`, `identity::MAKE_NEW`).

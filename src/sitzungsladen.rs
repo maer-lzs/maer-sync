@@ -207,21 +207,6 @@ impl SessionStore {
             id: name.clone(), created_at: z.made, last_used_at: z.last_used(now), proven: z.proven,
         }).collect()
     }
-
-    /// Fallen lassen, was zu Ende ist, und sagen wie viele. Nicht an einer
-    /// Uhr: nichts in diesem Dienst läuft an einer, und die Richtigkeit hängt
-    /// nie daran, weil jede Benutzung die Standhaftigkeit ohnehin prüft.
-    pub fn sweep(&mut self) -> usize {
-        let now = (self.uhr)();
-        let weg: Vec<String> = self.als_zeilen(now).into_iter()
-            .filter(|s| standing(s.created_at, s.last_used_at, now, s.proven, &self.limits) != LIVE)
-            .map(|s| s.id)
-            .collect();
-        for name in &weg {
-            self.zeilen.remove(name);
-        }
-        weg.len()
-    }
 }
 
 /// Was beim Benutzen einer Sitzung schiefgehen kann. Die zwei sind

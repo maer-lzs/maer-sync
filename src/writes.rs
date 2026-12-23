@@ -23,7 +23,7 @@
 //! 3. Die Groesse zuletzt. Jetzt wissen wir, dass der Schreiber aktuell ist
 //!    und die richtige Fassung ansieht, also ist ein Einbruch wirklich einer.
 
-use crate::admission::{admit, DEFAULT_SHRINK_FLOOR};
+use crate::admission::admit;
 use crate::formats::write_verdict;
 
 /// Der gespeicherte Stand ist nicht der, den der Klient zuletzt sah.
@@ -55,16 +55,6 @@ pub struct Write<'a> {
     pub if_match: Option<&'a str>,
     pub declared_shrink: bool,
     pub shrink_floor: f64,
-}
-
-impl<'a> Write<'a> {
-    pub fn neu(incoming_bytes: i64, writer_format: i64) -> Self {
-        Self {
-            stored_bytes: None, stored_format: None, stored_etag: None,
-            incoming_bytes, writer_format: Some(writer_format), if_match: None,
-            declared_shrink: false, shrink_floor: DEFAULT_SHRINK_FLOOR,
-        }
-    }
 }
 
 pub fn decide(w: &Write<'_>) -> Result<WriteDecision, String> {

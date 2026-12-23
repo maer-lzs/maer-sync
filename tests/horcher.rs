@@ -10,6 +10,9 @@
 //! falscher Code ist auf dem Geraet von keinem anderen zu unterscheiden; die
 //! Tafel ist die einzige Stelle, an der das auffaellt.
 
+mod common;
+
+use common::Tokens;
 use std::collections::BTreeMap;
 
 use maer_sync::authorization::zufall;

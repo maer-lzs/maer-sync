@@ -16,6 +16,9 @@
 //! eine Abweisung 401 sagt, ist die halbe Zusicherung; die andere ist, dass
 //! danach nichts im Laden steht.
 
+mod common;
+
+use common::Tokens;
 use maer_sync::authorization::zufall;
 use maer_sync::handshake::HandshakeState;
 use maer_sync::identity::{fingerprint, public_of};
@@ -91,7 +94,7 @@ fn ein_widerrufenes_zeichen_hoert_auf_zu_wirken() {
     assert_eq!(st.app.http(&schrieb(&z, "scope=g1", br#"{"a": 1}"#)).status, 200);
 
     let abdruck = maer_sync::authorization::token_digest(&z);
-    st.app.store.revoke_token(&abdruck).expect("widerrufen");
+    st.app.store.revoke_token(&abdruck);
 
     let gab = st.app.http(&Anfrage::neu("GET", "/v1/doc/playback").mit_frage("scope=g1")
         .mit_kopf("authorization", &format!("Bearer {z}")));

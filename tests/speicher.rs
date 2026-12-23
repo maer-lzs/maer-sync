@@ -8,6 +8,9 @@
 //! The stores of the two older forms are made here from their own tables, so a
 //! service that no longer opens or completes one of them is red.
 
+mod common;
+
+use common::Tokens;
 use maer_sync::signin::{NewPassword, Offer};
 use maer_sync::store::{Anmeldung, Store, StoreError, SCHEMA};
 use maer_sync::writes;

@@ -14,6 +14,9 @@
 //! und die späteren den Stand der früheren sehen. Wer sie umsortiert, misst
 //! etwas anderes.
 
+mod common;
+
+use common::Tokens;
 use std::collections::BTreeMap;
 
 use maer_sync::authorization::zufall;

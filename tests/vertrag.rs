@@ -10,6 +10,9 @@
 //! haelt, bleibt gruen, waehrend die andere wandert. Das ist in diesem Repo
 //! am 18.09.2026 vorgekommen, und dieser Zeuge macht es unmoeglich.
 
+mod common;
+
+use common::Tokens;
 use maer_sync::contract::{self, declared, digest_of, DIGEST, VERSION};
 use maer_sync::{paths, writes};
 

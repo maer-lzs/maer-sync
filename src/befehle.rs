@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
-use crate::kennung::{adopt, key_path, make_new, open_identity, read_key, zeitmarke};
+use crate::kennung::{adopt, key_path, make_new, read_key, zeitmarke};
 use crate::identity::{decide, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::store::Store;
@@ -445,13 +445,4 @@ fn show_key(db: &str, pfad: &Path) -> i32 {
         println!("{}", urteil.reason);
     }
     if urteil.may_serve { 0 } else { 1 }
-}
-
-/// Der Dienst selbst, damit `open_identity` und `Path` hier gebraucht werden
-/// und der Ruf aus `main` eine Stelle hat.
-pub fn kennung_oeffnen(laden: &mut Store, db: &str)
-    -> Result<([u8; 32], String), crate::kennung::RefusedToServe>
-{
-    let pfad: std::path::PathBuf = key_path(Some(db));
-    open_identity(laden, Path::new(&pfad))
 }

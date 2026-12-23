@@ -10,6 +10,9 @@
 //! kann (die Normalisierung eines Passworts, das er nie sieht), steht das als
 //! Enthaltung mit Grund da, nicht als gruener Fall.
 
+mod common;
+
+use common::Tokens;
 use std::sync::{Arc, Mutex};
 
 use maer_sync::authorization::{

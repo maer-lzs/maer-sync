@@ -8,6 +8,9 @@
 //! program writes it. Every witness lays down its own throwaway catalog and
 //! user store.
 
+mod common;
+
+use common::Tokens;
 use maer_sync::katalog::{Katalog, Row};
 use std::path::Path;
 use maer_sync::store::Store;

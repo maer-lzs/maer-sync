@@ -120,21 +120,3 @@ pub fn request_of(head: &Value)
     };
     Ok((method.to_string(), pfad.to_string(), frage.as_bytes().to_vec(), headers_of(head)?))
 }
-
-/// Status und Kopfzeilen aus einem Antwort-Kopf.
-pub fn reply_of(head: &Value)
-    -> Result<(u16, std::collections::BTreeMap<String, String>), NotAFrame>
-{
-    // Ein Wahrheitswert ist in JSON keine Zahl, in Python aber schon; deshalb
-    // steht das hier ausdruecklich, damit beide Seiten `true` gleich abweisen.
-    if head.get("status").map(|s| s.is_boolean()).unwrap_or(false) {
-        return Err(NotAFrame("not a status".into()));
-    }
-    let Some(status) = head.get("status").and_then(|s| s.as_u64()) else {
-        return Err(NotAFrame("not a status".into()));
-    };
-    if !(100..=599).contains(&status) {
-        return Err(NotAFrame("not a status".into()));
-    }
-    Ok((status as u16, headers_of(head)?))
-}

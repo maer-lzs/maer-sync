@@ -12,7 +12,8 @@ use maer_sync::handshake::{CipherState, HandshakeState};
 use maer_sync::horcher::{Horcher, Tat, Wort};
 use maer_sync::identity::{fingerprint, public_of};
 use maer_sync::protokoll::{Art, Zeile};
-use maer_sync::store::{Store, DEFAULT_KEEP};
+use maer_sync::signin::Offer;
+use maer_sync::store::{Anmeldung, Store, StoreError, DEFAULT_KEEP};
 use maer_sync::wege::{Anfrage, Antwort, App, Parked, Step};
 use serde_json::{json, Value};
 
@@ -29,6 +30,23 @@ pub struct Session {
     pub name: String,
     pub send: CipherState,
     pub receive: CipherState,
+}
+
+/// Tokens without the wire: what a sign-in with a password comes to, and a
+/// single row taken away.
+pub trait Tokens {
+    fn issue_token(&mut self, owner: &str, secret: &str, device: &str) -> Result<Option<String>, StoreError>;
+    fn revoke_token(&mut self, digest: &str);
+}
+
+impl Tokens for Store {
+    fn issue_token(&mut self, owner: &str, secret: &str, device: &str) -> Result<Option<String>, StoreError> {
+        let check = self.sign_in_check(owner, device, Offer::Secret(secret.into()), None)?;
+        Ok(match self.sign_in_finish(check.derive())? { Anmeldung::Zeichen(z) => Some(z), _ => None })
+    }
+    fn revoke_token(&mut self, digest: &str) {
+        assert_eq!(self.db.execute("DELETE FROM tokens WHERE digest=?1", [digest]).unwrap(), 1);
+    }
 }
 
 impl Host {

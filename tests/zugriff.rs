@@ -14,6 +14,9 @@
 //! Gestalt Feld fuer Feld in diesem Zeugen, und der Zaun darueber ist derselbe
 //! wie fuer die Meldungen: nie ein Zeichen, nie ein Geheimnis, nie ein Koerper.
 
+mod common;
+
+use common::Tokens;
 use std::collections::BTreeMap;
 
 use maer_sync::authorization::zufall;

@@ -34,7 +34,6 @@ use crate::frames::{pack, request_of, unpack_owned};
 use crate::identity::public_of;
 use crate::listeners::Listeners;
 use crate::paths::{parse_document_path, parse_katalog_path, parse_listing_path, valid_scope, KATALOG_PATH};
-use crate::sessions::Limits;
 use crate::protokoll::{field, woher, Access, Zeile};
 use crate::sitzungsladen::{SessionStore, SitzungsFehler};
 use crate::load::{BUSY_SECONDS, SIGN_IN_BODY, SMALL_BODY};
@@ -128,7 +127,6 @@ impl Anfrage {
     }
     pub fn mit_koerper(mut self, body: &[u8]) -> Self { self.body = body.to_vec(); self }
     pub fn von_innen(mut self) -> Self { self.innen = true; self }
-    pub fn in_sitzung(mut self, name: &str) -> Self { self.sitzung = Some(name.into()); self }
 }
 
 /// Was jemandem zu sagen ist, der zuhört. Die Antwort trägt sie; der Transport
@@ -365,7 +363,6 @@ impl App {
         self.identity = Some((private, abdruck.to_string()));
         self
     }
-    pub fn ohne_alte_wege(mut self) -> Self { self.plain_ways = false; self }
 
     /// The catalog paths (addition katalog-1), behind the gate and the token.
     /// Reads the catalog file only, opened per request so a restart of the
@@ -449,10 +446,6 @@ impl App {
     }
     /// The catalog file this service reads (read only), if it carries one.
     pub fn mit_katalog(mut self, pfad: &str) -> Self { self.katalog = Some(pfad.to_string()); self }
-    pub fn mit_grenzen(mut self, limits: Limits) -> Self {
-        self.sessions = SessionStore::mit(limits, Box::new(|| 0.0));
-        self
-    }
 
     // ----------------------------------------------------------------- HTTP
 

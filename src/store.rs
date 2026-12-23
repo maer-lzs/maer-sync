@@ -565,22 +565,6 @@ impl Store {
         Ok(busy == 0)
     }
 
-    /// Ein Geraetezeichen gegen das Geheimnis des Kontos, oder nichts.
-    ///
-    /// Nichts bei falschem Geheimnis UND bei einem Konto, das es nicht gibt:
-    /// eine Antwort fuer beides, sonst wird das hier eine Liste, wer ein Konto
-    /// hat. Die Arbeit wird in beiden Faellen getan, damit die beiden sich
-    /// auch in der DAUER nicht unterscheiden.
-    pub fn issue_token(&mut self, owner: &str, secret: &str, device: &str)
-        -> Result<Option<String>, StoreError>
-    {
-        let check = self.sign_in_check(owner, device, Offer::Secret(secret.to_string()), None)?;
-        Ok(match self.sign_in_finish(check.derive())? {
-            Anmeldung::Zeichen(z) => Some(z),
-            _ => None,
-        })
-    }
-
     /// The row a sign-in is measured against, or none.
     fn sign_in_row(db: &Connection, owner: &str) -> Result<Option<Row>, StoreError> {
         Ok(db.query_row("SELECT secret, form, operator FROM accounts WHERE owner=?1",
@@ -819,11 +803,6 @@ impl Store {
                        |r| r.get::<_, Option<String>>(0))
             .optional()?
             .flatten())
-    }
-
-    pub fn revoke_token(&mut self, digest: &str) -> Result<(), StoreError> {
-        self.db.execute("DELETE FROM tokens WHERE digest=?1", params![digest])?;
-        Ok(())
     }
 
     /// Eine gespeicherte Form, auf die nichts passt, einmal gemacht und

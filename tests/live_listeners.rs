@@ -102,7 +102,7 @@ fn a_listener_whose_token_is_withdrawn_hears_nothing_more() {
         ("a change of password", |h, _| { change_password(h); }),
         ("a reset", |h, _| { h.beside().zuruecksetzen("anna").unwrap().unwrap(); }),
         ("the account removed", |h, _| { h.beside().remove_account("anna").unwrap(); }),
-        ("one token taken back", |h, t| h.beside().revoke_token(&maer_sync::authorization::token_digest(t)).unwrap()),
+        ("one token taken back", |h, t| h.beside().revoke_token(&maer_sync::authorization::token_digest(t))),
     ];
     for (what, withdraw) in ways {
         let mut h = Host::new();
@@ -139,7 +139,7 @@ fn the_device_that_changed_the_password_listens_with_its_new_token() {
 fn a_sealed_listener_needs_a_token_that_holds_not_just_any_header() {
     let mut h = Host::new();
     let token = h.token();
-    h.app.store.revoke_token(&maer_sync::authorization::token_digest(&token)).unwrap();
+    h.app.store.revoke_token(&maer_sync::authorization::token_digest(&token));
     for bad in [None, Some("made up"), Some(token.as_str()), Some("")] {
         let (mut l, mut s) = h.sealed_listener();
         let first = h.first_line(&mut s, bad);
