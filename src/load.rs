@@ -53,9 +53,11 @@ pub const PIECE: usize = 16 * 1024;
 pub struct Pace {
     pub window: Duration,
     pub least: usize,
+    /// How long the whole body may take, if that has an end.
+    pub whole: Option<Duration>,
 }
 
-pub const PACE: Pace = Pace { window: Duration::from_secs(30), least: 32 * 1024 };
+pub const PACE: Pace = Pace { window: Duration::from_secs(30), least: 32 * 1024, whole: None };
 
 /// Memory for bodies that are being read or worked on.
 #[derive(Clone)]

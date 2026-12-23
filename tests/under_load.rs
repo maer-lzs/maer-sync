@@ -327,7 +327,7 @@ impl hyper::body::Body for Fed {
 type Feeder = tokio::sync::mpsc::UnboundedSender<Vec<u8>>;
 type Reading = tokio::task::JoinHandle<Result<maer_sync::load::Read, NotRead>>;
 
-const LONG: Pace = Pace { window: Duration::from_secs(600), least: 1 };
+const LONG: Pace = Pace { window: Duration::from_secs(600), least: 1, whole: None };
 
 fn reading(limit: usize, announced: Option<usize>, pot: &Pot, pace: Pace) -> (Feeder, Reading) {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -430,7 +430,7 @@ fn announcing_a_length_takes_nothing_from_the_pot() {
 fn a_body_that_stands_still_ends_and_a_slow_steady_one_gets_through() {
     block(async {
         let pot = Pot::of(64 * PIECE);
-        let pace = Pace { window: Duration::from_millis(200), least: 10 };
+        let pace = Pace { window: Duration::from_millis(200), least: 10, whole: None };
         let (tx, still) = reading(1000, Some(1000), &pot, pace);
         tx.send(vec![0; 9]).unwrap();
         assert_eq!(still.await.unwrap().unwrap_err(), NotRead::Incomplete);
@@ -445,6 +445,34 @@ fn a_body_that_stands_still_ends_and_a_slow_steady_one_gets_through() {
         assert_eq!(steady.await.unwrap().unwrap().bytes.len(), 300);
         assert!(begin.elapsed() > pace.window * 2, "it took longer than one window, or this measures nothing");
     });
+}
+
+#[test]
+fn a_steady_body_ends_where_the_whole_has_an_end_and_only_there() {
+    block(async {
+        let pot = Pot::of(64 * PIECE);
+        let pace = |whole| Pace { window: Duration::from_millis(100), least: 1, whole };
+        let send = |tx: Feeder| async move {
+            for _ in 0..40 {
+                if tx.send(vec![0; PIECE]).is_err() { return; }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let (tx, held) = reading(64 * PIECE, None, &pot, pace(Some(Duration::from_millis(150))));
+        send(tx).await;
+        assert_eq!(held.await.unwrap().unwrap_err(), NotRead::Incomplete);
+        assert_eq!(pot.free(), 64 * PIECE, "what it held is free again");
+        let (tx, signed_in) = reading(64 * PIECE, None, &pot, pace(None));
+        send(tx).await;
+        assert_eq!(signed_in.await.unwrap().unwrap().bytes.len(), 40 * PIECE);
+    });
+}
+
+#[test]
+fn only_strangers_have_an_end_for_the_whole_body() {
+    let of = |proven| maer_sync::wege::Allowance { limit: 1, proven }.pace();
+    assert!(of(false).whole.is_some_and(|w| w <= Duration::from_secs(600)));
+    assert!(of(true).whole.is_none());
 }
 
 #[test]

@@ -57,11 +57,18 @@ pub fn db_pfad() -> String {
 /// nothing: it is laid down where nothing lies yet, and never over a backup
 /// that is there.
 pub fn backup_and_rehearse(lebend: &Store, kopie: &str) -> RestoreVerdict {
+    backup_and_rehearse_with(lebend, kopie, &mut || ())
+}
+
+/// The same, with something that happens between the sizes and the copy. For
+/// witnesses: that is where a device writes.
+pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
     let gesichert: BTreeMap<String, i64> = match lebend.sizes() {
         Ok(g) => g,
         Err(e) => return restore_verdict(None, None,
             Some(&format!("the copy did not get written: {}", satz(&e)))),
     };
+    between();
     let beside = match lebend.copy_beside(kopie) {
         Ok(c) => c,
         // Der SATZ des Fehlers, nicht seine Debug-Form. `{e:?}` gab

@@ -219,3 +219,31 @@ fn an_account_with_documents_is_removed_after_a_backup_that_passed() {
     assert!(said(&o).contains("documents dropped: 1"), "{}", said(&o));
     assert_eq!(p.accounts(), 0);
 }
+
+/// A backup while `times` writes land between the sizes and the copy.
+fn backup_with_writes(p: &Place, times: usize) -> maer_sync::restore::RestoreVerdict {
+    let store = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let mut n = 0;
+    maer_sync::befehle::backup_and_rehearse_with(&store, p.copy().to_str().unwrap(), &mut || {
+        n += 1;
+        if n <= times { p.document(&format!("between{n}"), b"written meanwhile"); }
+    })
+}
+
+#[test]
+fn a_write_during_the_backup_does_not_cost_the_backup() {
+    let (p, first) = Place::with_good_backup();
+    let v = backup_with_writes(&p, 1);
+    assert!(v.passed(), "{}", v.reason);
+    assert!(std::fs::read(p.copy()).unwrap() != first, "the new one is in place");
+    let back = Store::open(p.copy().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    assert_eq!(back.sizes().unwrap().len(), 2, "with what was written meanwhile");
+}
+
+#[test]
+fn a_store_that_never_holds_still_keeps_the_good_backup_and_says_so() {
+    let (p, first) = Place::with_good_backup();
+    let v = backup_with_writes(&p, usize::MAX);
+    assert_eq!(v.outcome, maer_sync::restore::DIFFERS, "{}", v.reason);
+    assert!(std::fs::read(p.copy()).unwrap() == first);
+}

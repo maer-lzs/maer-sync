@@ -225,6 +225,11 @@ fn als_bytes(status: u16, body: Vec<u8>, extra: Vec<(String, String)>) -> Antwor
     antwort(status, "application/octet-stream", body, extra)
 }
 
+impl Allowance {
+    /// How fast its body has to arrive.
+    pub fn pace(&self) -> crate::load::Pace { crate::load::PACE }
+}
+
 /// What a request comes to: an answer, or a derivation that is made without
 /// holding the service, after which `App::finish` gives the answer.
 pub enum Step {
