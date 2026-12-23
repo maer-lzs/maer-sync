@@ -176,16 +176,24 @@ Beweis danach.
         proxy_http_version 1.1;
         proxy_set_header Upgrade    $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 3600s;
     }
 
     location / {
+        client_max_body_size 64m;
         proxy_pass http://127.0.0.1:8099;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
     }
 
-**`X-Real-IP` ist keine Verzierung.** Raten hat eine Grenze: zehn
+**`client_max_body_size` gehört dazu.** Ohne die Zeile nimmt nginx 1 MiB und
+beantwortet ein größeres Dokument selbst mit `413`: diese Art gleicht nicht
+mehr ab, und im Log des Dienstes steht nichts. `64m` ist die Grenze des
+Dienstes; wer `MAER_SYNC_MAX_BODY_BYTES` anhebt, hebt beide an. Caddy setzt
+von sich aus keine Grenze.
+
+**`X-Real-IP` ist keine Verzierung, und es steht in beiden Blöcken.** Raten hat eine Grenze: zehn
 fehlgeschlagene Anmeldungen für einen Besitzernamen von einer Adresse
 innerhalb von fünfzehn Minuten, und die nächste antwortet `429`. Der Dienst
 nimmt die Adresse aus `X-Real-IP` **nur, wenn die Verbindung von einem Proxy

@@ -164,16 +164,23 @@ machine this author set up; the proof after it is what matters.
         proxy_http_version 1.1;
         proxy_set_header Upgrade    $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 3600s;
     }
 
     location / {
+        client_max_body_size 64m;
         proxy_pass http://127.0.0.1:8099;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
     }
 
-**`X-Real-IP` is not decoration.** Guessing has a limit: ten failed sign ins
+**`client_max_body_size` belongs there.** Without it nginx takes 1 MiB and
+answers a larger document itself with `413`: that kind no longer syncs, and the
+log of the service shows nothing. `64m` is the limit of the service; whoever
+raises `MAER_SYNC_MAX_BODY_BYTES` raises both. Caddy sets no limit of its own.
+
+**`X-Real-IP` is not decoration, and it stands in both blocks.** Guessing has a limit: ten failed sign ins
 for one owner name from one address within fifteen minutes, and the next one
 answers `429`. The service takes the address from `X-Real-IP` **only when the
 connection comes from a proxy it trusts**: by default its own host

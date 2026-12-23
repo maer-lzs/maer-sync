@@ -84,13 +84,21 @@ Mit nginx, im `server`-Block, der das Zertifikat für den Namen schon hält:
         proxy_http_version 1.1;
         proxy_set_header Upgrade    $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 3600s;
     }
     location / {
+        client_max_body_size 64m;
         proxy_pass http://127.0.0.1:8099;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
     }
+
+**`client_max_body_size` gehört dazu.** Ohne die Zeile nimmt nginx 1 MiB und
+beantwortet ein größeres Dokument selbst mit `413`: diese Art gleicht nicht
+mehr ab, und im Log des Dienstes steht nichts. `64m` ist die Grenze des
+Dienstes; wer `MAER_SYNC_MAX_BODY_BYTES` anhebt, hebt beide an. Caddy setzt
+von sich aus keine Grenze.
 
 **5. Schlüssel und Socket durch den Proxy belegen.** `/v2/key` antwortet
 mit der Vertragsversion in einem Header. Ohne Token beantwortet der Dienst

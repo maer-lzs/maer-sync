@@ -84,13 +84,20 @@ the name:
         proxy_http_version 1.1;
         proxy_set_header Upgrade    $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_read_timeout 3600s;
     }
     location / {
+        client_max_body_size 64m;
         proxy_pass http://127.0.0.1:8099;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
     }
+
+**`client_max_body_size` belongs there.** Without it nginx takes 1 MiB and
+answers a larger document itself with `413`: that kind no longer syncs, and the
+log of the service shows nothing. `64m` is the limit of the service; whoever
+raises `MAER_SYNC_MAX_BODY_BYTES` raises both. Caddy sets no limit of its own.
 
 **5. Prove the key and the socket through the proxy.** `/v2/key` answers
 with the contract version in a header. Without a token the service answers
