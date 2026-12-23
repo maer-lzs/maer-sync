@@ -53,7 +53,6 @@ refuse() {
 }
 
 # The patterns. A gate without them checks nothing, so it lets nothing in.
-[ -s "$MUSTER" ] || { echo "tor: refused: no patterns: $MUSTER is missing" >&2; exit 1; }
 : > "$TMP/access"; : > "$TMP/except"; : > "$TMP/exempt"
 while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
@@ -65,7 +64,7 @@ while IFS= read -r line || [ -n "$line" ]; do
         *) echo "tor: refused: no patterns: a line of unknown kind in $MUSTER" >&2; exit 1 ;;
     esac
 done < "$MUSTER"
-[ -s "$TMP/access" ] || { echo "tor: refused: no patterns: $MUSTER holds no access pattern" >&2; exit 1; }
+[ -s "$TMP/access" ] || { echo "tor: refused: no patterns: $MUSTER is missing or holds no access pattern" >&2; exit 1; }
 
 # lines_match <grep arguments>...: 0 when a line matches, 1 when none does and
 # 2 when grep could not tell. Whatever is neither 0 nor 1 is an error.
@@ -267,7 +266,6 @@ while read -r old new ref || [ -n "$ref" ]; do
         refs/heads/*) ;;
         refs/tags/*)
             [ "$new" = "$ZERO" ] && continue
-            git cat-file -e "$new" 2>/dev/null || { refuse "not measurable" "$ref"; continue; }
             target="$(git cat-file -t "$new^{}" 2>/dev/null)" || { refuse "not measurable" "$ref"; continue; }
             [ "$target" = commit ] || { refuse "not a commit" "$ref is a $target"; continue; }
             check_tag_objects "$ref" "$new"
@@ -291,6 +289,5 @@ while read -r old new ref || [ -n "$ref" ]; do
 done < "$TMP/updates"
 
 [ "$refused" -eq 0 ] || exit 1
-[ "$count" -gt 0 ] || { echo "tor: refused: not measurable: no updates to check" >&2; exit 1; }
 echo "tor: checked $count refs" >&2
 exit 0

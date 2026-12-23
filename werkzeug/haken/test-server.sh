@@ -627,6 +627,45 @@ got="$(GIT_DIR="$ORIGIN" "$ORIGIN/hooks/pre-receive" 2>&1 < /dev/null)" && got="
 case "$got" in "tor: refused: not measurable"*) got="refused:not measurable" ;; esac
 verdict "refused:not measurable" "$got" "S48 a call without any ref"
 
+# S50: each of these is caught by one check alone, so the reason is asked too.
+# direct <refs>: the gate over these updates, which end without a line end.
+direct() {
+    printf '%s' "$1" | PATH="$WORK/broken:$PATH" GIT_DIR="$ORIGIN" GIT_ALTERNATE_OBJECT_DIRECTORIES="$REPO/.git/objects" \
+        "$ORIGIN/hooks/pre-receive" > "$WORK/out" 2>&1
+    if [ $? -eq 0 ]; then echo accepted; else echo "refused:$(sed -n 's/^tor: refused: \([a-z -]*\): .*/\1/p' "$WORK/out" | sort -u | paste -sd, -)"; fi
+}
+fresh; old="$("$GIT" rev-parse origin/dev)"
+add_line docs/s50.md "a clean line"; note green
+S50="$old $("$GIT" rev-parse HEAD) refs/heads/dev
+0 $("$GIT" rev-parse refs/notes/lauf) refs/notes/lauf"
+verdict accepted "$(direct "$S50")" "S50 the lever: with whole tools the push goes through"
+BREAK_WITH=0; export BREAK_WITH
+BREAK='awk *header-names*'; verdict "refused:not measurable" "$(direct "$S50")" "S50 a tool that says nothing about the headers and ends well"
+BREAK_WITH=2
+BREAK='awk *"parent"*'
+case "$(direct "$S50")" in refused:*"not measurable"*) got=named ;; *) got="not named" ;; esac
+verdict named "$got" "S50 the first parent cannot be read"
+BREAK=none
+"$GIT" tag -a -m "A release" s50 origin/dev
+verdict accepted "$(direct "0 $("$GIT" rev-parse s50) refs/tags/s50")" "S50 the lever: with whole tools the tag goes through"
+BREAK='git cat-file -t *[0-9a-f]'; verdict "refused:not measurable" "$(direct "0 $("$GIT" rev-parse s50) refs/tags/s50")" "S50 the kind of a tag cannot be read"
+BREAK=none
+verdict "refused:not measurable" "$(direct "0 $(printf '1%.0s' $(seq 40)) refs/tags/nowhere")" "S50 a tag on nothing"
+NUL_TAG="$(printf 'object %s\ntype commit\ntag nul\ntagger %s <%s> 1 +0000\n\nA release\0\n%s\n' "$old" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$L_TOKEN" \
+    | "$GIT" hash-object -t tag -w --stdin --literally)"
+[ -n "$NUL_TAG" ] || { echo "not measured: the tag of S50 cannot be written"; exit 2; }
+verdict "refused:not readable" "$(direct "0 $NUL_TAG refs/tags/nul")" "S50 a tag with a NUL byte in its message"
+verdict "refused:no temporary directory" "$(TMPDIR="$WORK/nowhere" direct "$S50")" "S50 no place for the files of the gate"
+# A line that is no text falls out of what grep prints in a locale of UTF-8.
+fresh; add_line src/contract.rs "$(printf '\374 %s' "$L_TOKEN")"; note green
+S50="$old $("$GIT" rev-parse HEAD) refs/heads/dev
+0 $("$GIT" rev-parse refs/notes/lauf) refs/notes/lauf"
+verdict "refused:an access value" "$(LC_ALL=C.UTF-8 direct "$S50")" "S50 a value behind bytes that are no UTF-8, in a file with an exception"
+# git takes a path that starts with a colon for a pattern.
+fresh; add_line ":value.txt" "$L_TOKEN"; note green
+verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S50 a value in a file whose name reads like a pattern"
+verdict refused "$(rules_verdict)" "S50 rules.py: a value in a file whose name reads like a pattern"
+
 # S49: the server has the tools of BusyBox, whose grep differs from the one a
 # clone has. The rules hold with them too.
 if command -v busybox > /dev/null; then
