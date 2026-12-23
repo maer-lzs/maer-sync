@@ -40,19 +40,19 @@ Lader ohnehin), sondern **ein Lauf in einem Abbild ohne musl**: dort startet das
 Erzeugnis und rechnet die Vektoren nach, waehrend die Fassung ohne Schalter
 nicht einmal anlaeuft.
 
-**Die Suite laeuft NACH `git add`, nicht davor.** Der Lizenz-Zaun fragt git,
-was VERFOLGT ist; eine Datei, die nur angelegt wurde, sieht er nicht. Wer die
-Suite vor dem Hinzufuegen faehrt, bekommt gruen und committet die Luecke. Genau
-das ist hier zweimal passiert, beim zweiten Mal einen Schritt frueher als beim
-ersten. Reihenfolge also: `git add -A`, dann die Zaeune des Repos und
-`bau.sh test`, dann committen. `vor-dem-commit.sh` faehrt genau das, in dieser
-Reihenfolge, und haelt bei Rot an.
+**Ein Tor für alle.** `tor.sh` misst einen Stand: die Rust-Zeugen des Dienstes
+und des Abrufprogramms, die Zäune des Repos, die Zeugen der Haken und die des
+Tors am Server. Jeder Schritt zählt seine Fälle, und einer ohne Fall ist rot.
+`vor-dem-commit.sh`, `push.sh` und der CI-Lauf (`ci.sh`) fahren alle dieses eine
+Tor. `vor-dem-commit.sh` nimmt vorher alles in den Index auf, denn ein Zaun
+fragt git, was verfolgt ist, und sähe eine nur angelegte Datei nicht.
 
-**Die Zaeune des Repos bleiben in Python, und nur sie.** Seit dem 24.09.2026
-liegt hier kein Dienst mehr in Python. Was bleibt, sind `tests/test_license.py`
-und `tests/test_repo_hygiene.py` mit ihrem gemeinsamen `tests/gitquery.py`: sie
-fragen `git`, was verfolgt ist, und `git` gibt es auf dem Wirt, nicht im
-Bau-Abbild der Rust-Suite. Sie brauchen nur die Standardbibliothek.
+**Die Zäune des Repos bleiben in Python, und nur sie.** Es sind alle
+`tests/test_*.py`. Sie brauchen git oder eine Shell, und beides gibt es auf dem
+Wirt, nicht im Bau-Abbild der Rust-Suite. Ihnen genügt die Standardbibliothek.
+`python3 -m unittest discover -s tests -t .` fährt sie allein. Gemeinsam nutzen
+sie `tests/gitquery.py` (kann diese Kopie die Frage beantworten?),
+`tests/hookrules.py` (die Regeln der Haken) und `tests/workflows.py`.
 
 **Die Crates stehen in `Cargo.toml` und `Cargo.lock`, und jede ist einzeln
 entschieden.** Eine neue Crate ist ein Entscheid vor dem Commit, nicht ein
@@ -74,20 +74,21 @@ bewegt, bewegt alle drei, oder die Suite wird rot.
     python3 werkzeug/gegenprobe.py --gegen http://127.0.0.1:8081 --zeichen <wert>
     python3 werkzeug/horchprobe.py --gegen http://127.0.0.1:8081 --zeichen <wert>
 
-`gegenprobe.py` spielt `vektoren/wege.json` ueber eine echte Leitung ab,
-`horchprobe.py` die Horcher-Tafel ueber einen echten WebSocket. Beide fahren den
-Tunnel als KLIENT und bringen dafuer die Klient-Seite mit: `klient/frames.py`
-und `klient/handshake.py`. Die zwei Dateien lagen bis zum 24.09.2026 in `core/`
-neben der Python-Fassung des Dienstes; mit ihr ging der Rest, und die Proben
-behielten, was sie als Klient brauchen.
+`gegenprobe.py` spielt `vektoren/wege.json` über eine echte Leitung ab,
+`horchprobe.py` die Horcher-Tafel über einen echten WebSocket. Mit
+geschlossenen alten Wegen (`--welche geschlossen`, `--geschlossen`) fahren sie
+den Tunnel. `geheimnisprobe.py <erzeugnis>` startet das Erzeugnis selbst in
+einer Wegwerf-Aufstellung und geht jeden Weg eines Geheimnisses. Alle drei sind
+KLIENT und teilen sich `klient/`. Ausgang 0 heißt wie erwartet, 1 mindestens
+eine Abweichung, 2 nicht gemessen.
 
-**Sie brauchen `cryptography`, und nur sie.** Der Handschlag braucht X25519 und
-ChaCha20-Poly1305, und beides hat die Standardbibliothek nicht. Der Dienst
-selbst braucht davon nichts. Eine `requirements.txt` gibt es seit dem Auszug der
-Python-Fassung nicht mehr; wer die Proben faehrt, nimmt das Paket seines
-Systems (auf Debian `python3-cryptography`) oder eine eigene Umgebung.
+**Der Handschlag braucht `cryptography`, und nur er.** X25519 und
+ChaCha20-Poly1305 hat die Standardbibliothek nicht. Der Dienst selbst braucht
+davon nichts. Wer die Proben fährt, nimmt das Paket seines Systems (auf Debian
+`python3-cryptography`) oder eine eigene Umgebung.
 
-**`wege.json` ist eingefroren** (siehe `vektoren/README.md`). Die Gegenprobe
-misst also gegen die Fassung 5, wie sie am 18.09.2026 gemessen wurde. Aendert
-eine spaetere Fassung einen Fall bewusst, bekommt er eine Ausnahme mit Grund,
-und die Tafel bleibt, wie sie gemessen wurde.
+**`wege.json` ist eingefroren** (siehe `vektoren/README.md`): die Aufzeichnung
+der Fassung 5. Was Fassung 6 bewusst anders beantwortet, steht mit Grund in
+`vektoren/wege-v6.json`, und die Gegenprobe erwartet dort diese Antwort. Sie
+braucht einen frischen Speicher mit dem Konto und dem Schriftstück, die ihr
+Kopf nennt, denn ein Fall schreibt.

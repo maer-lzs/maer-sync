@@ -57,6 +57,7 @@ Implementierung.
 | `abweisung.json` | **an der Python-Fassung unter uvicorn gemessen**, Aufstieg versucht und die Antwort gelesen | mittel: es misst, was ein fremder Server aus unserem Schliesscode macht, und genau das ist die Frage |
 | `horcher.json` | **am laufenden Socket gemessen**, jeder Fall als echter ASGI-Socket gefahren | mittel: die Schliesscodes sind unsere eigene Tafel, aber nichts darin ist behauptet |
 | `wege.json` | **an der laufenden `service/app.py` gemessen**, Fall fuer Fall gerufen | mittel: nichts darin ist behauptet, aber es misst unsere eigene Anwendung, also beweist es Gleichheit der zwei Fassungen und nicht Richtigkeit |
+| `wege-v6.json` | aus `CONTRACT.md` abgeleitet: die Fälle von `wege.json`, die Fassung 6 anders beantwortet, je mit Grund | gegen den laufenden Dienst gemessen mit `werkzeug/gegenprobe.py` |
 | `schreiben.json` | aus `core/versions.py`, `admission.py`, `formats.py`, `writes.py`, `paths.py`, jedes Tor gerufen | mittel: Urteil UND Satz stehen drin, also faellt auch eine falsche Begruendung auf; es bleibt unsere eigene Regel |
 | `sitzungen.json` | aus `core/sessions.py`, jeder Rand gerufen | mittel: die Faelle sind Raender und Ordnungen, nicht Mitten; die Zahlen selbst sind unsere Wahl |
 | `zeichen.json` | aus `core/authorization.py`, Salz eingespeist statt gezogen | mittel: die Abdruecke sind SHA-256 und nachrechenbar, die gespeicherte Form ist unser Format |

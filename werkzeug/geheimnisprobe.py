@@ -3,247 +3,238 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-"""Fassung 6 gegen ein LAUFENDES Erzeugnis: jeder Weg eines Geheimnisses,
-von der Klient-Seite gefahren, wie die App ihn faehrt.
+"""Contract version 6 against a RUNNING build: every way of a secret, from the
+side of a device, as the app goes it.
 
-    python3 werkzeug/geheimnisprobe.py <erzeugnis>
+    python3 werkzeug/geheimnisprobe.py <build>
 
-Das Erzeugnis laeuft dabei auf einer WEGWERF-Aufstellung: ein freier Port auf
-127.0.0.1, ein eigener Laden und ein eigener Schluessel in einem Verzeichnis,
-das nach dem Lauf geloescht wird. Nie gegen einen Dienst, den jemand nutzt.
+The build runs in a THROWAWAY setup: a free port on 127.0.0.1, a store and a
+key of its own in a folder that is gone after the run. Never against a service
+somebody uses.
 
-Die Zeugen in `tests/ein_geheimnis.rs` pruefen die Entscheidungen ohne Netz.
-Diese Probe prueft, was nur ein echter Lauf zeigt: dass das Erzeugnis die Wege
-tatsaechlich auf der Leitung beantwortet, im Tunnel, mit den Befehlen des
-Betreibers daneben. Ein Nachbau beweist die Logik, erst ein Lauf die
-Verdrahtung.
+The witnesses of the service check its decisions without a network. This probe
+checks what only a real run shows: that the build answers these ways on the
+line, inside the session, with the commands of the operator beside it.
 
-Die Ableitung macht die Probe selbst, wie das Geraet: PBKDF2 aus `hashlib`,
-HKDF von Hand nach RFC 5869. Bevor sie irgendetwas misst, eicht sie beides an
-`vektoren/sign-in-v6.json`; stimmt das nicht, haelt sie an, denn dann misst sie
-ihren eigenen Fehler.
+It derives as a device does: PBKDF2 from `hashlib`, HKDF by hand after RFC
+5869. Before it measures anything it holds both against
+`vektoren/sign-in-v6.json`; when that fails it stops, since it would measure
+its own fault.
 
-Ausgang 0: jede Zeile wie erwartet. 1: mindestens eine Abweichung. 2: nicht
-gemessen (Eichung, Start, Handschlag).
+Exit 0: every line as expected. 1: at least one deviation. 2: not measured
+(the derivation, the start, the handshake).
 """
 
-import base64, hashlib, hmac, json, os, shutil, socket, subprocess, sys, tempfile, time
-import unicodedata, urllib.error, urllib.request
+import base64, hashlib, hmac, json, os, socket, subprocess, sys, tempfile, time, unicodedata
 
-WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from klient.frames import pack, unpack
-from klient.handshake import HandshakeState
+from klient.http import ask
 
-KONTO, ALT, RUNDEN = "probe", "ein altes passwort der fassung fuenf", 600000
+OWNER, OLD, ROUNDS = "probe", "ein altes passwort der fassung fuenf", 600000
+#: The fields of a body, sent or received, whose value opens an account.
+CREDENTIALS = ("secret", "proof", "token")
 
 
-def hkdf(ikm, info, laenge=32):
-    prk = hmac.new(b"\x00" * 32, ikm, hashlib.sha256).digest()
-    aus, t, i = b"", b"", 1
-    while len(aus) < laenge:
-        t = hmac.new(prk, t + info + bytes([i]), hashlib.sha256).digest()
-        aus += t
+def hkdf(key_material, info, length=32):
+    prk = hmac.new(b"\x00" * 32, key_material, hashlib.sha256).digest()
+    out, block, i = b"", b"", 1
+    while len(out) < length:
+        block = hmac.new(prk, block + info + bytes([i]), hashlib.sha256).digest()
+        out += block
         i += 1
-    return aus[:laenge]
+    return out[:length]
 
 
-def ableiten(passwort, salz, runden=RUNDEN):
-    p = unicodedata.normalize("NFC", passwort).encode("utf-8")
-    m = hashlib.pbkdf2_hmac("sha256", p, salz, runden, 32)
+def derive(password, salt, rounds=ROUNDS):
+    p = unicodedata.normalize("NFC", password).encode("utf-8")
+    m = hashlib.pbkdf2_hmac("sha256", p, salt, rounds, 32)
     return hkdf(m, b"maer sign in v1"), hkdf(m, b"maer feed auth v2")
 
 
-def eichen():
-    v = json.load(open(os.path.join(WURZEL, "vektoren", "sign-in-v6.json")))
-    for f in v["vectors"]:
-        pw = bytes.fromhex(f["password_utf8_hex"]).decode("utf-8")
-        anmelden, feed = ableiten(pw, bytes.fromhex(f["salt_hex"]), f["rounds"])
-        if anmelden.hex() != f["sign_in_hex"] or feed.hex() != f["feed_hex"]:
-            return f["name"]
+def calibrate():
+    """The name of the first vector this derivation misses, or None."""
+    with open(os.path.join(ROOT, "vektoren", "sign-in-v6.json"), encoding="utf-8") as f:
+        vectors = json.load(f)["vectors"]
+    if not vectors:
+        return "the file, which holds none"
+    for v in vectors:
+        sign_in, feed = derive(bytes.fromhex(v["password_utf8_hex"]).decode("utf-8"), bytes.fromhex(v["salt_hex"]), v["rounds"])
+        if sign_in.hex() != v["sign_in_hex"] or feed.hex() != v["feed_hex"]:
+            return v["name"]
     return None
 
 
-def hole(url, method="GET", kopf=None, koerper=None):
-    a = urllib.request.Request(url, method=method, data=koerper)
-    for k, w in (kopf or {}).items():
-        a.add_header(k, w)
+def credentials_in(body):
+    """Every value under a field of CREDENTIALS, at any depth."""
+    if isinstance(body, list):
+        return [v for item in body for v in credentials_in(item)]
+    if not isinstance(body, dict):
+        return []
+    own = [v for k, v in body.items() if k in CREDENTIALS and isinstance(v, str) and v]
+    return own + [v for value in body.values() for v in credentials_in(value)]
+
+
+class Inside:
+    """A session that keeps every credential that went through it, so that the
+    log is searched for all of them and not for a list somebody keeps."""
+
+    def __init__(self, session):
+        self.session, self.seen = session, set()
+
+    def ask(self, method, target, body=None, headers=None):
+        raw = json.dumps(body).encode() if body is not None else b""
+        status, got, answer = self.session.ask(method, target, raw, headers)
+        try:
+            answer = json.loads(answer)
+        except ValueError:
+            answer = {}
+        self.seen.update(credentials_in(body), credentials_in(answer))
+        return status, got, answer if isinstance(answer, dict) else {}
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+
+def change(current, proof, salt, device):
+    return {"owner": OWNER, "device": device, "current": {"secret": current},
+            "new": {"proof": b64(proof), "salt": b64(salt), "kdf": "pbkdf2-hmac-sha256", "rounds": ROUNDS}}
+
+
+class NotMeasured(RuntimeError):
+    pass
+
+
+def run(build, place, check):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    log = os.path.join(place, "log.txt")
+    env = dict(os.environ, MAER_SYNC_DB=os.path.join(place, "sync.sqlite"), MAER_SYNC_KEY=os.path.join(place, "identity.key"),
+               MAER_SYNC_BIND=f"127.0.0.1:{port}", MAER_SYNC_PLAIN_WAYS="on")
+
+    def command(*args, given=None):
+        return subprocess.run([build, *args], env=env, input=given, capture_output=True, text=True, timeout=60)
+
+    for args, given in ((("key", "--new"), None), (("account", OWNER), OLD + "\n")):
+        done = command(*args, given=given)
+        if done.returncode != 0:
+            raise NotMeasured(f"{args[0]} ends with {done.returncode}: {done.stderr.strip()}")
+    with open(log, "w", encoding="utf-8") as out:
+        service = subprocess.Popen([build, "serve"], env=env, stdout=out, stderr=subprocess.STDOUT)
     try:
-        with urllib.request.urlopen(a, timeout=30) as r:
-            return r.status, {k.lower(): w for k, w in r.headers.items()}, r.read()
-    except urllib.error.HTTPError as e:
-        return e.code, {k.lower(): w for k, w in e.headers.items()}, e.read()
-
-
-class Tunnel:
-    def __init__(self, basis):
-        self.basis = basis
-        st, _, roh = hole(basis + "/v2/key")
-        if st != 200:
-            raise RuntimeError(f"/v2/key gab {st}")
-        fremd = base64.b64decode(json.loads(roh)["key"])
-        rufer = HandshakeState(initiator=True, remote_static=fremd)
-        st, kopf, antwort = hole(basis + "/v1/session", "POST",
-                                 {"Content-Type": "application/octet-stream"}, rufer.write_message(b""))
-        if st != 200:
-            raise RuntimeError(f"Handschlag gab {st}")
-        self.name = kopf["x-maer-session"]
-        rufer.read_message(antwort)
-        self.hin, self.her = rufer.split()
-
-    def frage(self, method, ziel, koerper=None, kopf=None):
-        roh = json.dumps(koerper).encode() if koerper is not None else b""
-        k = {"method": method, "target": ziel, "headers": dict(kopf or {})}
-        st, _, antwort = hole(self.basis + "/v1/session", "POST",
-                              {"X-Maer-Session": self.name, "Content-Type": "application/octet-stream"},
-                              self.hin.encrypt_with_ad(b"", pack(k, roh)))
-        if st != 200:
-            return st, {}, b""
-        kopfrahmen, inhalt = unpack(self.her.decrypt_with_ad(b"", antwort))
-        return kopfrahmen["status"], {x.lower(): y for x, y in kopfrahmen["headers"].items()}, inhalt
-
-
-def main():
-    if len(sys.argv) != 2:
-        print("usage: geheimnisprobe.py <erzeugnis>", file=sys.stderr)
-        return 2
-    erzeugnis = os.path.abspath(sys.argv[1])
-    falsch = eichen()
-    if falsch:
-        print(f"NICHT GEMESSEN: die Ableitung dieser Probe trifft den Vektor '{falsch}' nicht")
-        return 2
-
-    ort = tempfile.mkdtemp(prefix="geheimnisprobe-")
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
-    umgebung = dict(os.environ, MAER_SYNC_DB=os.path.join(ort, "sync.sqlite"),
-                    MAER_SYNC_KEY=os.path.join(ort, "identity.key"),
-                    MAER_SYNC_BIND=f"127.0.0.1:{port}", MAER_SYNC_PLAIN_WAYS="on")
-    befehl = lambda *a, eingabe=None: subprocess.run([erzeugnis, *a], env=umgebung, input=eingabe,
-                                                     capture_output=True, text=True, timeout=60)
-    dienst = None
-    zeilen, abweichungen = [], 0
-
-    def pruefe(was, hat, will):
-        nonlocal abweichungen
-        ok = hat == will
-        abweichungen += 0 if ok else 1
-        zeilen.append(f"{'gleich ' if ok else 'ANDERS '}| {was} | {hat!r}" + ("" if ok else f" statt {will!r}"))
-
-    try:
-        r = befehl("key", "--new")
-        if r.returncode != 0:
-            print(f"NICHT GEMESSEN: key --new gab {r.returncode}: {r.stderr.strip()}")
-            return 2
-        r = befehl("account", KONTO, eingabe=ALT + "\n")
-        if r.returncode != 0:
-            print(f"NICHT GEMESSEN: account gab {r.returncode}: {r.stderr.strip()}")
-            return 2
-        dienst = subprocess.Popen([erzeugnis, "serve"], env=umgebung,
-                                  stdout=open(os.path.join(ort, "protokoll.txt"), "w"), stderr=subprocess.STDOUT)
-        basis = f"http://127.0.0.1:{port}"
-        for _ in range(100):
-            try:
-                if hole(basis + "/v1/health")[0] == 200:
-                    break
-            except OSError:
-                pass
-            time.sleep(0.1)
-        else:
-            print("NICHT GEMESSEN: der Dienst kam nicht hoch")
-            return 2
-
-        # Die Wege vor jeder Anmeldung.
-        st, kopf, _ = hole(basis + "/v1/key")
-        pruefe("GET /v1/key (Riegel c)", st, 404)
-        st, kopf, _ = hole(basis + "/v2/key")
-        pruefe("GET /v2/key", (st, kopf.get("x-maer-contract")), (200, "6"))
-        for m, p in [("POST", "/v1/token"), ("GET", "/v1/salt?owner=" + KONTO), ("POST", "/v1/password")]:
-            st, _, _ = hole(basis + p, m, {"Content-Type": "application/json"},
-                            json.dumps({"owner": KONTO, "secret": ALT}).encode() if m == "POST" else None)
-            pruefe(f"{m} {p.split('?')[0]} von aussen", st, 426)
-
-        t = Tunnel(basis)
-        st, _, roh = t.frage("GET", "/v1/salt?owner=" + KONTO)
-        pruefe("Salz des Kontos der Fassung 5", (st, json.loads(roh).get("form")), (200, "secret"))
-        st, _, roh1 = t.frage("GET", "/v1/salt?owner=niemand")
-        st2, _, roh2 = t.frage("GET", "/v1/salt?owner=niemand")
-        pruefe("Schein-Salz stabil und in Form proof",
-               (st, roh1 == roh2, json.loads(roh1).get("form"), json.loads(roh1).get("rounds")),
-               (200, True, "proof", RUNDEN))
-
-        # Ein Zeichen der alten Form, das nach dem Umzug zurueckgezogen sein muss.
-        st, _, roh = t.frage("POST", "/v1/token", {"owner": KONTO, "secret": ALT, "device": "alt"})
-        pruefe("Anmeldung der Fassung 5 vor dem Umzug", st, 200)
-        alt_zeichen = json.loads(roh)["token"]
-
-        # Der Umzug.
-        neu_pw, salz = "korrekt pferd batterie heftklammer", os.urandom(16)
-        anmelden, _ = ableiten(neu_pw, salz)
-        st, _, roh = t.frage("POST", "/v1/password", {
-            "owner": KONTO, "device": "probe", "current": {"secret": ALT},
-            "new": {"proof": base64.b64encode(anmelden).decode(), "salt": base64.b64encode(salz).decode(),
-                    "kdf": "pbkdf2-hmac-sha256", "rounds": RUNDEN}})
-        pruefe("Umzug per /v1/password", st, 200)
-
-        st, kopf, _ = t.frage("GET", "/v1/doc/playback?scope=x", kopf={"Authorization": f"Bearer {alt_zeichen}"})
-        pruefe("altes Zeichen nach dem Umzug", (st, kopf.get("x-maer-refusal")), (401, "password-changed"))
-
-        # Anmelden wie ein zweites Geraet: Salz holen, ableiten, Beweis schicken.
-        st, _, roh = t.frage("GET", "/v1/salt?owner=" + KONTO)
-        s2 = json.loads(roh)
-        pruefe("Salz nach dem Umzug ist das gewaehlte", (s2.get("form"), s2.get("salt")),
-               ("proof", base64.b64encode(salz).decode()))
-        b2, _ = ableiten(neu_pw, base64.b64decode(s2["salt"]), s2["rounds"])
-        st, _, roh = t.frage("POST", "/v1/token", {"owner": KONTO, "proof": base64.b64encode(b2).decode(),
-                                                   "device": "zweites"})
-        pruefe("Anmeldung mit Beweis", st, 200)
-        st, _, _ = t.frage("POST", "/v1/token", {"owner": KONTO, "secret": ALT, "device": "x"})
-        pruefe("altes Passwort nach dem Umzug", st, 401)
-
-        # Das Einmal-Passwort des Betreibers.
-        r = befehl("reset", KONTO)
-        einmal = r.stdout.split(": ", 1)[1].split()[0] if r.returncode == 0 and ": " in r.stdout else ""
-        pruefe("reset gibt ein Einmal-Passwort", (r.returncode, len(einmal)), (0, 24))
-        st, _, _ = t.frage("POST", "/v1/token", {"owner": KONTO, "secret": einmal, "device": "x"})
-        pruefe("Anmeldung mit dem Einmal-Passwort", st, 428)
-        st, _, roh = t.frage("GET", "/v1/salt?owner=" + KONTO)
-        pruefe("Salz nach reset", json.loads(roh).get("form"), "secret")
-        pw3, salz3 = "ein drittes passwort mit laenge", os.urandom(16)
-        b3, _ = ableiten(pw3, salz3)
-        st, _, _ = t.frage("POST", "/v1/password", {
-            "owner": KONTO, "device": "nach-reset", "current": {"secret": einmal},
-            "new": {"proof": base64.b64encode(b3).decode(), "salt": base64.b64encode(salz3).decode(),
-                    "kdf": "pbkdf2-hmac-sha256", "rounds": RUNDEN}})
-        pruefe("Wechsel mit dem Einmal-Passwort", st, 200)
-
-        r = befehl("devices", KONTO)
-        formen = sorted(z.split()[1] for z in r.stdout.splitlines() if z.startswith("device="))
-        pruefe("devices nennt jede Form", (r.returncode, formen),
-               (0, ["form=move", "form=proof", "form=reset", "form=secret"]))
-
-        # Die Versuchsgrenze, direkt von der Schleife (keine X-Real-IP).
-        stati = [t.frage("POST", "/v1/token", {"owner": "raten", "secret": f"falsch{i}"})[0] for i in range(11)]
-        st, kopf, _ = t.frage("POST", "/v1/token", {"owner": "raten", "secret": "falsch"})
-        pruefe("zehn Fehlversuche, dann 429", (stati[:10].count(401), stati[10], st, "retry-after" in kopf),
-               (10, 429, 429, True))
-
-        # Was im Protokoll des Dienstes steht: nie ein Passwort, nie ein Beweis.
-        dienst.terminate(); dienst.wait(timeout=10); dienst = None
-        protokoll = open(os.path.join(ort, "protokoll.txt")).read()
-        geheim = [ALT, neu_pw, einmal, pw3, base64.b64encode(anmelden).decode(), base64.b64encode(b2).decode()]
-        pruefe("Protokoll ohne Passwort oder Beweis", sum(protokoll.count(g) for g in geheim if g), 0)
-        pruefe("Protokoll hat Zeilen", protokoll.count("maer.sync") > 10, True)
+        seen = ways(f"http://127.0.0.1:{port}", service, command, check)
     finally:
-        if dienst:
-            dienst.terminate()
-            try: dienst.wait(timeout=10)
-            except subprocess.TimeoutExpired: dienst.kill()
-        shutil.rmtree(ort, ignore_errors=True)
+        service.terminate()
+        try:
+            service.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            service.kill()
+            service.wait()
+    with open(log, encoding="utf-8") as f:
+        text = f.read()
+    check("the log has lines", text.count("maer.sync") > 10, True)
+    check("the log holds no credential", sum(text.count(value) for value in seen), 0)
 
-    for z in zeilen:
-        print(z)
-    print(f"{len(zeilen)} Zeilen, {abweichungen} anders")
-    return 1 if abweichungen else 0
+
+def ways(base, service, command, check):
+    from klient.session import Session
+    for _ in range(100):
+        if service.poll() is not None:
+            raise NotMeasured(f"the service ended with {service.returncode}")
+        try:
+            if ask(base + "/v1/health")[0] == 200:
+                break
+        except OSError:
+            pass
+        time.sleep(0.1)
+    else:
+        raise NotMeasured("the service did not come up")
+
+    check("GET /v1/key is no path any more", ask(base + "/v1/key")[0], 404)
+    status, headers, _ = ask(base + "/v2/key")
+    check("GET /v2/key", (status, headers.get("x-maer-contract")), (200, "6"))
+    plain = json.dumps({"owner": OWNER, "secret": OLD}).encode()
+    for method, path in (("POST", "/v1/token"), ("GET", "/v1/salt?owner=" + OWNER), ("POST", "/v1/password")):
+        status, _, _ = ask(base + path, method, {"Content-Type": "application/json"}, plain if method == "POST" else None)
+        check(f"{method} {path.split('?')[0]} from outside a session", status, 426)
+
+    t = Inside(Session(base))
+    salt_of = lambda owner: t.ask("GET", "/v1/salt?owner=" + owner)
+    sign_in = lambda **body: t.ask("POST", "/v1/token", body)
+
+    status, _, body = salt_of(OWNER)
+    check("the salt of an account of version 5", (status, body.get("form")), (200, "secret"))
+    (status, _, one), (_, _, two) = salt_of("nobody"), salt_of("nobody")
+    check("the salt of no account is steady and of the form proof",
+          (status, one == two, one.get("form"), one.get("rounds")), (200, True, "proof", ROUNDS))
+
+    # A token of the old form, which the move has to withdraw.
+    status, _, body = sign_in(owner=OWNER, secret=OLD, device="old")
+    check("sign in as version 5 before the move", status, 200)
+    old_token = body.get("token", "")
+
+    password, salt = "korrekt pferd batterie heftklammer", os.urandom(16)
+    status, _, _ = t.ask("POST", "/v1/password", change(OLD, derive(password, salt)[0], salt, "probe"))
+    check("the move through /v1/password", status, 200)
+    status, headers, _ = t.ask("GET", "/v1/doc/playback?scope=x", headers={"Authorization": f"Bearer {old_token}"})
+    check("the old token after the move", (status, headers.get("x-maer-refusal")), (401, "password-changed"))
+
+    # Sign in as a second device does: fetch the salt, derive, send the proof.
+    _, _, body = salt_of(OWNER)
+    check("the salt after the move is the chosen one", (body.get("form"), body.get("salt")), ("proof", b64(salt)))
+    proof = derive(password, base64.b64decode(body.get("salt", "")), body.get("rounds", 1))[0]
+    check("sign in with the proof", sign_in(owner=OWNER, proof=b64(proof), device="second")[0], 200)
+    check("the old password after the move", sign_in(owner=OWNER, secret=OLD, device="x")[0], 401)
+
+    # The password for one use, from the operator.
+    done = command("reset", OWNER)
+    once = done.stdout.split(": ", 1)[1].split()[0] if done.returncode == 0 and ": " in done.stdout else ""
+    check("reset gives a password for one use", (done.returncode, len(once)), (0, 24))
+    check("sign in with it", sign_in(owner=OWNER, secret=once, device="x")[0], 428)
+    check("the salt after reset", salt_of(OWNER)[2].get("form"), "secret")
+    third, salt = "ein drittes passwort mit laenge", os.urandom(16)
+    status, _, _ = t.ask("POST", "/v1/password", change(once, derive(third, salt)[0], salt, "after-reset"))
+    check("the change with the password for one use", status, 200)
+
+    done = command("devices", OWNER)
+    forms = sorted(line.split()[1] for line in done.stdout.splitlines() if line.startswith("device="))
+    check("devices names every form", (done.returncode, forms), (0, ["form=move", "form=proof", "form=reset", "form=secret"]))
+
+    # The limit of attempts, straight from the loop (no X-Real-IP).
+    tries = [sign_in(owner="guess", secret=f"wrong{i}") for i in range(12)]
+    check("ten failed attempts, then 429", ([s for s, _, _ in tries], "retry-after" in tries[-1][1]),
+          ([401] * 10 + [429] * 2, True))
+    # The passwords themselves never travel; the log must not know them either.
+    return t.seen | {password, third}
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 1:
+        print("usage: geheimnisprobe.py <build>", file=sys.stderr)
+        return 2
+    missed = calibrate()
+    if missed:
+        print(f"NOT MEASURED: the derivation of this probe misses the vector '{missed}'")
+        return 2
+
+    lines, bad = 0, 0
+
+    def check(what, got, want):
+        nonlocal lines, bad
+        lines, bad = lines + 1, bad + (got != want)
+        print(f"same      | {what} | {got!r}" if got == want else f"DEVIATION | {what} | {got!r} instead of {want!r}")
+
+    with tempfile.TemporaryDirectory(prefix="geheimnisprobe-") as place:
+        try:
+            run(os.path.abspath(argv[0]), place, check)
+        except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError) as error:
+            print(f"NOT MEASURED: {type(error).__name__}: {error}")
+            return 2
+    print(f"{lines} lines, {bad} deviations")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

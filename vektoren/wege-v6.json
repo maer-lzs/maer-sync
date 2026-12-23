@@ -1,0 +1,17 @@
+{
+ "what": "The cases of wege.json that contract version 6 answers otherwise, with the answer that holds now. wege.json stays as it was recorded.",
+ "moved": [
+  {"name": "Schluessel ohne Kennung", "table": "faelle", "status": 404, "reason": "no such path", "why": "CONTRACT.md: /v1/key answers 404 in version 6, on purpose"},
+  {"name": "Schluessel mit Kennung", "table": "faelle", "status": 404, "reason": "no such path", "why": "CONTRACT.md: /v1/key answers 404 in version 6, on purpose"},
+  {"name": "Schluessel mit falscher Methode", "table": "faelle", "status": 404, "reason": "no such path", "why": "CONTRACT.md: /v1/key answers 404 in version 6, on purpose"},
+  {"name": "Schluessel auch bei geschlossenen Wegen", "table": "faelle", "status": 404, "reason": "no such path", "why": "CONTRACT.md: /v1/key answers 404 in version 6, on purpose"},
+  {"name": "Zeichen mit falscher Methode", "table": "faelle", "status": 426, "reason": "the sign-in paths speak only inside a session", "why": "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says"},
+  {"name": "Zeichen ohne JSON", "table": "faelle", "status": 426, "reason": "the sign-in paths speak only inside a session", "why": "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says"},
+  {"name": "Zeichen ohne Geheimnis", "table": "faelle", "status": 426, "reason": "the sign-in paths speak only inside a session", "why": "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says"},
+  {"name": "Zeichen, falsches Geheimnis", "table": "faelle", "status": 426, "reason": "the sign-in paths speak only inside a session", "why": "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says"},
+  {"name": "Zeichen, Konto gibt es nicht", "table": "faelle", "status": 426, "reason": "the sign-in paths speak only inside a session", "why": "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says"},
+  {"name": "Zeichen, richtig", "table": "faelle", "status": 426, "reason": "the sign-in paths speak only inside a session", "why": "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says"},
+  {"name": "geschlossen: das Zeichen selbst ist hinter dem Tor", "table": "faelle", "status": 426, "reason": "the sign-in paths speak only inside a session", "why": "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says"},
+  {"name": "innen: der Schluessel wird innen nicht beantwortet", "table": "tunnel", "status": 200, "inner_status": 404, "reason": "no such path", "why": "CONTRACT.md: inside, only /v1/session and /v2/key are not answered; /v1/key is no path in version 6 and answers the 404 of an unknown path, sealed"}
+ ]
+}

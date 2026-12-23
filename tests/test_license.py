@@ -110,6 +110,8 @@ EXEMPT = {
     "vektoren/horcher.json": "close codes and deliveries measured off the running socket, "
                              "and JSON has no comment to put a header in; how it was "
                              "produced is stated in the README beside it",
+    "vektoren/wege-v6.json": "the cases of wege.json that contract version 6 answers otherwise, each with its reason; "
+        "JSON has no comment to put a header in, the LICENSE file covers it",
     "vektoren/wege.json": "answers measured off the running application, and JSON has no "
                           "comment to put a header in; how it was produced, and what it "
                           "pins, is stated in the README beside it",

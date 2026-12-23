@@ -23,11 +23,10 @@ had all along. Giving the device a static key as well would be a second
 identity beside the token, and one identity is the point.
 
 **The building blocks are borrowed, the pattern is written down, and the
-result is held against SOMEBODY ELSE'S numbers:** the suite runs the two
-published vectors for this exact protocol, from two independent
-implementations that do not know each other. Passing your own round trip
-proves that a construction agrees with itself; only a foreign vector proves
-it is the protocol.
+result is held against SOMEBODY ELSE'S numbers:** tests/test_probes.py runs
+the published vectors of vektoren/noise-nk.json, from two independent
+implementations that do not know each other, against this file. It needs the
+package `cryptography`, as the probes do, and skips where that is missing.
 
 What this does NOT do, said here so nobody reads more into it:
 
@@ -50,10 +49,6 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 PROTOCOL_NAME = b"Noise_NK_25519_ChaChaPoly_SHA256"
 HASHLEN = 32
 KEYLEN = 32
-TAGLEN = 16
-#: The largest Noise message. The framework fixes it; a longer payload has to
-#: be split by the caller, and the service's own body limit is far below it.
-MAX_MESSAGE = 65535
 
 
 def _hash(data):
@@ -166,7 +161,7 @@ class HandshakeState:
         self.symmetric.mix_hash(prologue)
         self.static_private = static_private
         self.remote_static = remote_static
-        # Injectable ONLY so the published vectors can be replayed. Every
+        # Injectable ONLY so tests/test_probes.py can replay the vectors. Every
         # other caller leaves it alone and gets a fresh key; a handshake that
         # reuses an ephemeral is not a handshake.
         self.ephemeral_private = ephemeral_private

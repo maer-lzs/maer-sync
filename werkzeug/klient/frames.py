@@ -28,9 +28,6 @@ import json
 LENGTH_BYTES = 2
 LONGEST_HEAD = (1 << (8 * LENGTH_BYTES)) - 1
 
-#: The methods a sealed request may carry: what the contract's paths take.
-METHODS = ("GET", "PUT", "POST")
-
 
 class NotAFrame(ValueError):
     """The bytes are not a frame, or the head is not the head of a request
@@ -62,41 +59,3 @@ def unpack(frame):
     if not isinstance(head, dict):
         raise NotAFrame("the head is not a head")
     return head, bytes(frame[end:])
-
-
-def _headers_of(head):
-    headers = head.get("headers", {})
-    if not isinstance(headers, dict):
-        raise NotAFrame("the headers are not headers")
-    out = {}
-    for key, value in headers.items():
-        if not isinstance(key, str) or not isinstance(value, str):
-            raise NotAFrame("a header is not a pair of strings")
-        out[key.lower()] = value
-    return out
-
-
-def request_of(head):
-    """`(method, path, query, headers)` out of a request head.
-
-    The target is split at its first `?` the way a server splits a request
-    line; the query comes back as BYTES, which is the shape the rest of the
-    service reads it in. Header names come back lowercased, as they do off
-    the wire.
-    """
-    method = head.get("method")
-    target = head.get("target")
-    if method not in METHODS:
-        raise NotAFrame("not a method this service takes")
-    if not isinstance(target, str) or not target.startswith("/"):
-        raise NotAFrame("not a target")
-    path, _, query = target.partition("?")
-    return method, path, query.encode("utf-8"), _headers_of(head)
-
-
-def reply_of(head):
-    """`(status, headers)` out of a reply head."""
-    status = head.get("status")
-    if not isinstance(status, int) or isinstance(status, bool) or not 100 <= status <= 599:
-        raise NotAFrame("not a status")
-    return status, _headers_of(head)
