@@ -11,6 +11,9 @@
 //! never made by asking for a copy of it, and "could not be read" is not
 //! "there is nothing".
 
+mod common;
+
+use common::{FIRST, SECOND};
 use maer_sync::befehle::rehearsal_folder;
 use maer_sync::store::{Store, DEFAULT_KEEP};
 use std::io::Write;
@@ -393,5 +396,64 @@ fn a_store_that_breaks_under_a_command_is_said_in_words_too() {
         let o = child.wait_with_output().unwrap();
         assert!(!o.status.success(), "{words:?}: {}", said(&o));
         assert!(!said(&o).contains("Sql") && !said(&o).contains(" { "), "{words:?}: {}", said(&o));
+    }
+}
+
+/// Raising the form of the store is up to the service: once it is raised, the
+/// older service the operator may want to go back to does not open it.
+#[test]
+fn a_question_leaves_an_older_store_byte_for_byte_as_it_is() {
+    use maer_sync::{identity, kennung};
+    let key = [7u8; 32];
+    let print = identity::fingerprint(&identity::public_of(&key)).unwrap();
+    for (form, tables) in [("1", FIRST.to_string()), ("2", format!("{FIRST}{SECOND}\n\
+        INSERT INTO accounts VALUES ('anna', 'scrypt$2$1$1$00$00', 1.0);"))] {
+        let p = Place::new();
+        kennung::write_key(&p.0.join("identity.key"), &key).unwrap();
+        let old = rusqlite::Connection::open(p.store()).unwrap();
+        old.execute_batch(&tables).unwrap();
+        old.execute("INSERT INTO meta VALUES ('static_key', ?1)", [&print]).unwrap();
+        drop(old);
+        let before = std::fs::read(p.store()).unwrap();
+        for (words, answer) in [
+            (vec!["key"], format!("this store expects: {print}")),
+            (vec!["devices", "anna"], if form == "1" { "no account named 'anna'".to_string() }
+                                      else { "account anna: form=secret set-by-operator=no moved-at=not yet\nno device".to_string() }),
+            (vec!["backup", "copies/copy.sqlite"], "fits: ".to_string()),
+        ] {
+            let o = p.run(&words);
+            assert!(said(&o).contains(&answer), "form {form}, {words:?}: {}", said(&o));
+            assert!(std::fs::read(p.store()).unwrap() == before, "form {form}: {words:?} changed the store");
+        }
+        let copy = rusqlite::Connection::open(p.copy()).unwrap();
+        let held: String = copy.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).unwrap();
+        assert_eq!(held, form, "the copy can go back to where the store came from");
+    }
+}
+
+#[test]
+fn a_question_is_answered_beside_a_running_service_and_finds_what_it_wrote_last() {
+    let p = Place::new();
+    p.account("anna");
+    let running = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    running.db.execute("INSERT INTO sign_ins (owner, device, form, at) VALUES ('anna', 'phone', 'proof', 5.0)", []).unwrap();
+    running.db.execute("INSERT INTO meta VALUES ('static_key', 'WHO-IT-WAS')", []).unwrap();
+    let before = std::fs::read(p.store()).unwrap();
+    assert!(said(&p.run(&["devices", "anna"])).contains("device=phone form=proof at=5"));
+    assert!(said(&p.run(&["key"])).contains("this store expects: WHO-IT-WAS"));
+    assert!(std::fs::read(p.store()).unwrap() == before, "a question moved the log into the store");
+}
+
+#[test]
+fn a_file_that_holds_no_store_and_one_of_a_newer_service_are_named() {
+    for (tables, sentence) in [("", "holds no store"), ("CREATE TABLE other (x)", "holds no store"),
+                               ("CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('schema', '99')", "does not migrate backwards")] {
+        let p = Place::new();
+        rusqlite::Connection::open(p.store()).unwrap().execute_batch(tables).unwrap();
+        std::fs::OpenOptions::new().create(true).append(true).open(p.store()).unwrap();
+        for words in [vec!["key"], vec!["devices", "anna"], vec!["backup", "copy.sqlite"]] {
+            let o = p.run(&words);
+            assert!(!o.status.success() && said(&o).contains(sentence), "{tables:?} {words:?}: {}", said(&o));
+        }
     }
 }

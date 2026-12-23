@@ -20,6 +20,38 @@ use serde_json::{json, Value};
 pub const SECRET: &str = "a long enough secret";
 pub const HERE: &str = "203.0.113.7:40000";
 
+/// The tables as the first two versions of the store laid them down, word for
+/// word. The first one had documents and no accounts.
+pub const FIRST: &str = "
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE documents (
+        owner      TEXT    NOT NULL,
+        kind       TEXT    NOT NULL,
+        scope      TEXT    NOT NULL DEFAULT '',
+        version    INTEGER NOT NULL,
+        body       BLOB    NOT NULL,
+        format     INTEGER NOT NULL,
+        written_at REAL    NOT NULL,
+        PRIMARY KEY (owner, kind, scope, version)
+    );
+    INSERT INTO documents VALUES ('anna', 'stands', '', 1, x'7b7d', 1, 5.0);
+    INSERT INTO documents VALUES ('anna', 'stands', '', 2, x'7b2261223a317d', 1, 6.0);
+    INSERT INTO meta VALUES ('schema', '1');";
+pub const SECOND: &str = "
+    CREATE TABLE accounts (
+        owner  TEXT PRIMARY KEY,
+        secret TEXT NOT NULL,
+        made_at REAL NOT NULL
+    );
+    CREATE TABLE tokens (
+        digest  TEXT PRIMARY KEY,
+        owner   TEXT NOT NULL,
+        device  TEXT NOT NULL DEFAULT '',
+        made_at REAL NOT NULL,
+        FOREIGN KEY (owner) REFERENCES accounts(owner) ON DELETE CASCADE
+    );
+    UPDATE meta SET value='2' WHERE key='schema';";
+
 pub struct Host {
     pub app: App,
     pub key: [u8; 32],

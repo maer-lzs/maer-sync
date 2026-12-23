@@ -223,6 +223,33 @@ fn no_statement_that_logs_names_a_token_a_secret_or_a_body() {
     }
 }
 
+/// What may stand in a line by its name alone: numbers, an address the service
+/// has read itself, and words of the service.
+const PLAIN: [&str; 8] = ["von", "status", "sekunden", "angekuendigt", "art", "what", "doing", "e"];
+
+/// The first value a statement puts into its line by name that is not one of
+/// `PLAIN`. A value goes through `field`, and then it has no name there.
+fn raw(statement: &str) -> Option<&str> {
+    statement.split('{').skip(1).filter_map(|s| s.split_once('}')).map(|(name, _)| name)
+        .find(|n| !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || c == '_') && !PLAIN.contains(n))
+}
+
+#[test]
+fn no_value_of_a_caller_or_an_account_stands_raw_in_a_line() {
+    let mut read = 0;
+    for e in std::fs::read_dir("src").expect("src/") {
+        let p = e.unwrap().path();
+        if p.ends_with("src/protokoll.rs") { continue; }
+        for a in statements(&std::fs::read_to_string(&p).unwrap()) {
+            read += 1;
+            assert_eq!(raw(&a), None, "{}: {a}", p.display());
+        }
+    }
+    assert!(read >= 30, "only {read} statements were read");
+    assert_eq!(raw(r#"Zeile::warnung(format!("x from={von} owner={owner}"))"#), Some("owner"));
+    assert_eq!(raw(r#"Zeile::warnung(format!("x from={von} owner={}", field(owner)))"#), None);
+}
+
 #[test]
 fn the_fence_tears_at_a_value_and_lets_a_number_pass() {
     for (line, value) in [

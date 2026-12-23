@@ -63,6 +63,39 @@ fn a_value_of_the_caller_stays_one_value_of_one_line() {
     }
 }
 
+/// An operator may give an account any name, and what is refused of its writes
+/// names it.
+#[test]
+fn a_refused_write_names_its_owner_as_one_value() {
+    let mut h = Host::new();
+    h.app.max_body_bytes = 100;
+    for f in FOREIGN {
+        let owner = format!("a{f}b status=1");
+        h.app.store.create_account(&owner, SECRET).unwrap();
+        let token = h.app.store.issue_token(&owner, SECRET, "d").unwrap().unwrap();
+        let write = |body: &[u8], length: usize| {
+            let mut a = Anfrage::neu("PUT", "/v1/doc/stands").mit_frage("scope=g1").mit_kopf("x-maer-format", "1")
+                .mit_kopf("authorization", &format!("Bearer {token}"))
+                .mit_kopf("content-length", &length.to_string()).mit_koerper(body);
+            a.client = Some(HERE.into());
+            a
+        };
+        assert_eq!(h.app.http(&write(b"{}", 2)).status, 200);
+        h.lines();
+        for (start, body, length, status) in [
+            ("write too large from=", &[b' '; 101][..], 101, 413), ("incomplete write from=", b"{}", 3, 400),
+            ("unreadable write from=", b"{", 1, 400), ("refused from=", b"{}", 2, 412),
+        ] {
+            assert_eq!(h.app.http(&write(body, length)).status, status, "{start}");
+            let (_, other) = h.lines();
+            let [line] = other.as_slice() else { panic!("{start}: {other:?}") };
+            assert!(line.starts_with(start) && !carries_a_control(line), "{line:?}");
+            let shown = format!(" owner={} kind=stands scope=g1 ", maer_sync::protokoll::field(&owner));
+            assert!(line.contains(&shown), "{line:?}");
+        }
+    }
+}
+
 #[test]
 fn a_line_is_one_line_whatever_became_part_of_it() {
     for f in FOREIGN {
