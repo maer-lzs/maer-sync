@@ -82,8 +82,10 @@ pub fn admit(
                 "shrink to {} accepted, the client declared it ({stored} to {incoming_bytes} bytes)",
                 prozent(share)))
         } else {
+            // Rounding must not write the share as the floor it is below.
+            let near = if prozent(share) == prozent(shrink_floor) { "just under " } else { "" };
             Verdict::nein(format!(
-                "state shrank to {}, below the {} floor ({stored} to {incoming_bytes} bytes)",
+                "state shrank to {near}{}, below the {} floor ({stored} to {incoming_bytes} bytes)",
                 prozent(share), prozent(shrink_floor)))
         });
     }
