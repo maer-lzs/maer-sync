@@ -133,7 +133,6 @@ fn a_moment() { std::thread::sleep(std::time::Duration::from_millis(10)); }
 pub struct CopyBeside {
     beside: String,
     target: String,
-    placed: bool,
     /// How a file gets a second name, which fails when that name is taken. A
     /// field for witnesses: some file systems cannot do it.
     pub link: fn(&str, &str) -> std::io::Result<()>,
@@ -145,14 +144,14 @@ impl CopyBeside {
     /// Take the place of what lies at the target, in one step: until then the old
     /// file is whole. For a copy that came back fitting, over the backup before it,
     /// and for nothing else.
-    pub fn put_in_place(mut self) -> Result<(), StoreError> {
+    pub fn put_in_place(self) -> Result<(), StoreError> {
         self.put(|c| std::fs::rename(&c.beside, &c.target))
             .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))
     }
 
     /// The same, but never over anything. False when something lies there: then
     /// nothing was changed, and the copy is gone.
-    pub fn put_where_nothing_lies(mut self) -> Result<bool, StoreError> {
+    pub fn put_where_nothing_lies(self) -> Result<bool, StoreError> {
         match self.put(|c| c.name_it(&c.target)) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
@@ -162,20 +161,19 @@ impl CopyBeside {
 
     /// Never over anything either: a name that is taken is counted up. Gives back
     /// the name it got.
-    pub fn put_at_a_new_name(mut self) -> Result<String, StoreError> {
+    pub fn put_at_a_new_name(self) -> Result<String, StoreError> {
         self.put(|c| free_name(&c.target, ".sqlite", |name| c.name_it(name)))
             .map(|(name, ())| name).map_err(|e| no_second_name(&e))
     }
 
     /// The bytes are on the disk before the name: a name that survives a power
     /// cut its content did not survive would trade a good backup for an empty one.
-    fn put<T>(&mut self, step: impl FnOnce(&Self) -> std::io::Result<T>) -> std::io::Result<T> {
+    fn put<T>(&self, step: impl FnOnce(&Self) -> std::io::Result<T>) -> std::io::Result<T> {
         let folder = std::path::Path::new(&self.target).parent()
             .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
         std::fs::File::open(&self.beside)?.sync_all()?;
         let got = step(self)?;
         std::fs::File::open(folder)?.sync_all()?;
-        self.placed = true;
         Ok(got)
     }
 
@@ -218,9 +216,8 @@ fn free_name<T>(path: &str, end: &str, take: impl Fn(&str) -> std::io::Result<T>
 
 impl Drop for CopyBeside {
     fn drop(&mut self) {
-        if !self.placed {
-            let _ = std::fs::remove_file(&self.beside);
-        }
+        // Once the copy has its name there is nothing left here.
+        let _ = std::fs::remove_file(&self.beside);
     }
 }
 
@@ -665,7 +662,7 @@ impl Store {
                 // them to a file that is not there any more.
                 StoreError::Refused(e.to_string().replace(&daneben, pfad))
             })?;
-        let copy = CopyBeside { beside: daneben, target: pfad.to_string(), placed: false,
+        let copy = CopyBeside { beside: daneben, target: pfad.to_string(),
                                 link: |file, name| std::fs::hard_link(file, name) };
         // Whoever may read the store may read its copy, and nobody else.
         if let Some(store) = self.db.path().filter(|p| !p.is_empty()) {
