@@ -234,6 +234,6 @@ fn text_that_is_no_comment_is_left_alone() {
 fn codes_and_dates_are_told_from_other_words() {
     assert_eq!(code_tokens("// K3a-4 and K3c, not K3add or XK3"), vec!["K3a-4", "K3c"]);
     assert_eq!(code_tokens("// see K10"), vec!["K10"]);
-    assert!(code_tokens("// Kotlin 3 and K-pop").is_empty());
+    assert!(code_tokens("// Kotlin 3, K-pop and K8s").is_empty());
     assert!(has_date("decision of 25.11.2026") && has_date("2026-11-25") && !has_date("version 6.2"));
 }

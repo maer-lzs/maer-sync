@@ -593,7 +593,7 @@ export BREAK=none
 printf 'one\n' > docs/s47.md; "$GIT" add -A
 "$GIT" commit -q -m "Add a page"; add_line src/contract.rs "$L_DIGEST" "Hold the contract to its digest"; note green
 verdict accepted "$(gate_alone)" "S47 the lever: with whole tools the push goes through"
-for BREAK in 'git for-each-ref*' 'git rev-list*' 'git log*%an*' 'git log*%cn*' 'git log*%B*' 'git cat-file commit*' 'git cat-file blob*:docs*' \
+for BREAK in 'git for-each-ref*' 'git rev-list*' 'git rev-parse --is-shallow*' 'sed */^author*' 'sed */^committer*' 'sed 1,/*' 'git cat-file commit*' 'git cat-file blob*:docs*' \
     'git cat-file blob*:src*' 'git *--name-status*' 'git *--text*' 'git ls-tree*' 'awk */^@@/*' 'awk *header-names*' 'tr *' 'wc *' \
     'grep *access*/lines' 'grep *access*/message' 'grep *access*/header.*' 'grep *co-authored-by*' 'grep -vxE*lines' 'mv *' 'cat '; do
     verdict refused "$(gate_alone)" "S47 a failing tool: $BREAK"
@@ -670,6 +670,123 @@ verdict "refused:an access value" "$(LC_ALL=C.UTF-8 direct "$S50")" "S50 a value
 fresh; add_line ":value.txt" "$L_TOKEN"; note green
 verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S50 a value in a file whose name reads like a pattern"
 verdict refused "$(rules_verdict)" "S50 rules.py: a value in a file whose name reads like a pattern"
+
+# S51: the gate reads the objects the push brings, whatever else the
+# repository holds that would show git something different in their place.
+alone() {
+    direct "$old $("$GIT" rev-parse "${1:-HEAD}") refs/heads/dev
+0 $("$GIT" rev-parse refs/notes/lauf) refs/notes/lauf"
+}
+fresh; "$GIT" checkout -q -B main origin/main
+add_line docs/s51.txt "$L_TOKEN"; S51="$("$GIT" rev-parse HEAD)"
+"$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" "$S51:refs/pull/51/head"
+STAND_IN="$("$GIT" --git-dir="$ORIGIN" -c user.name="$AUTHOR_NAME" -c user.email="$AUTHOR_MAIL" commit-tree -p "$S51~" -m "A stand in" "$S51~^{tree}")"
+"$GIT" --git-dir="$ORIGIN" update-ref "refs/replace/$S51" "$STAND_IN"
+verdict "refused:an access value" "$(push_result origin main)" "S51 a commit for which the server holds a replacement"
+"$GIT" --git-dir="$ORIGIN" update-ref -d "refs/replace/$S51"
+echo "$S51" > "$ORIGIN/info/grafts"
+add_line docs/s51.md "a clean line"
+verdict "refused:an access value" "$(push_result origin main)" "S51 a commit whose child the server ties elsewhere"
+echo "$("$GIT" rev-parse HEAD)" > "$ORIGIN/info/grafts"
+verdict "refused:an access value" "$(push_result origin main)" "S51 a parent the server leaves out"
+rm -f "$ORIGIN/info/grafts"
+got="$(GIT_DIFF_OPTS=--unified=30 direct "$old $S51 refs/heads/main")"
+verdict "refused:an access value" "$got" "S51 the lever: the commit is refused with settings of the caller too"
+"$GIT" rev-parse HEAD > "$WORK/cut"
+verdict "refused:an access value" "$(GIT_SHALLOW_FILE="$WORK/cut" direct "0 $("$GIT" rev-parse HEAD) refs/heads/main")" "S51 a history the caller cuts short"
+"$GIT" rev-parse HEAD~2 > "$ORIGIN/shallow"
+verdict "refused:not measurable" "$(direct "0 $("$GIT" rev-parse HEAD) refs/heads/main")" "S51 a server whose own history is cut short"
+rm -f "$ORIGIN/shallow"
+"$GIT" --git-dir="$ORIGIN" update-ref -d refs/pull/51/head
+fresh
+verdict "refused:a replacement" "$(push_result origin "HEAD:refs/replace/$old")" "S51 a replacement of an object"
+"$GIT" --git-dir="$ORIGIN" update-ref "refs/replace/$old" "$("$GIT" --git-dir="$ORIGIN" rev-parse dev~)"
+verdict accepted "$(push_result origin ":refs/replace/$old")" "S51 the deletion of a replacement"
+S51="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add a commit" "encoding UTF-7" "$("$GIT" rev-parse HEAD)")"
+"$GIT" reset -q --hard "$S51"; note green
+verdict "refused:not readable" "$(push_result origin dev refs/notes/lauf)" "S51 a commit whose message is in another encoding"
+verdict refused "$(rules_verdict)" "S51 rules.py: a commit whose message is in another encoding"
+
+# S52: a path is compared as a whole. Neither one with a line break, of which
+# one line is an exempt file, nor one that lists files is that file.
+named() {
+    local want="$1" path="$2" line="$3" name="$4" branch="named-$cases"
+    fresh; "$GIT" checkout -q -b "$branch"
+    mkdir -p "$(dirname "$path")"; printf '%s\n' "$line" > "$path"
+    "$GIT" add -A && "$GIT" commit -q -m "Add a file"; note green
+    verdict "$want" "$(push_result origin "$branch" refs/notes/lauf)" "S52 $name"
+    verdict "${want%%:*}" "$(rules_verdict)" "S52 rules.py: $name"
+    "$GIT" checkout -q -f dev
+}
+named "refused:a path with a control character" "$(printf 'docs/a\ntests/role-names.txt')" "$L_TOKEN" "a path of two lines"
+named "refused:a path with a control character" "$(printf 'docs/a\rb.md')" "a clean line" "a path with a carriage return"
+named "refused:an access value" "Cargo.lock,abruf/Cargo.lock" "$L_LOCK" "a path that reads like a list of files"
+named accepted "docs/märchen, zwei.md" "a clean line" "a path with an umlaut, a comma and a space"
+
+# S53: files no commit may carry. Both gates read the one list of patterns.
+for path in .env.local docs/service.env docs/id_ed25519 id_rsa docs/a.p12 docs/a.pfx server.pem maer-sync.sqlite identity.key.old; do
+    named "refused:a file that is never committed" "$path" "a clean line" "a file named $path"
+done
+for path in .env.example docs/id_ed25519.pub docs/environment.md src/env.rs; do
+    named accepted "$path" "a clean line" "a file named $path"
+done
+"$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" "+$(fresh; echo x > .env; "$GIT" add -A; "$GIT" commit -q -m "Add a file"; "$GIT" rev-parse HEAD):refs/heads/with-env"
+"$GIT" rm -q .env; "$GIT" commit -q -m "Drop the file"; note green
+verdict accepted "$(push_result origin HEAD:refs/heads/with-env refs/notes/lauf)" "S53 the commit that drops such a file"
+
+# S54: forms of access values, and what only looks like one. Both gates agree.
+form() { named "$1" docs/form.txt "$2" "$3"; }
+# Written in two pieces, since these lines are held to the rules themselves.
+WORD=password; SETTING="playback-position-v1"
+DASHES="$(printf -- '-%.0s' 1 2 3 4 5)"
+for kind in "" "RSA " "OPENSSH " "ENCRYPTED "; do
+    form "refused:an access value" "${DASHES}BEGIN ${kind}PRIVATE KEY$DASHES" "the head of a private key, ${kind:-plain}"
+done
+form "refused:an access value" "${DASHES}BEGIN PGP PRIVATE KEY BLOCK$DASHES" "the head of a private key, PGP"
+form accepted "${DASHES}BEGIN PUBLIC KEY$DASHES" "the head of a public key"
+form "refused:an access value" "SERVICE_TOKEN=$TOKVAL" "a variable without quotes"
+form "refused:an access value" "    auth_token: $TOKVAL" "a field of YAML without quotes"
+form "refused:an access value" "X-Api-Key: $TOKVAL" "a header with a key"
+form "refused:an access value" "signing_key = \"$TOKVAL\"" "a key in quotes"
+form accepted "$WORD: \"\${MAER_SYNC_PASSWORD}\"" "a reference to a variable in quotes"
+form accepted 'SERVICE_TOKEN=${SERVICE_TOKEN:-unset_by_default}' "a reference to a variable without quotes"
+form accepted "key = \"$SETTING\"" "the name of a setting"
+form accepted "    token: the one of the service" "a sentence behind a field"
+form accepted 'X-Api-Key: <value>' "a place for a key"
+
+# S55: what an exempt file or an exception let through is read anew when the
+# file moves to another name.
+fresh; "$GIT" checkout -q -b exempt-moves
+{ printf '%s\n' "$L_TOKEN"; seq 20; } >> tests/role-names-allowed.txt; "$GIT" add -A; "$GIT" commit -q -m "Fill the exempt file"; note green
+verdict accepted "$(push_result origin exempt-moves refs/notes/lauf)" "S55 the lever: the exempt file may hold the line"
+cp tests/role-names-allowed.txt "$WORK/allowed"; "$GIT" mv tests/role-names-allowed.txt docs/moved-list.txt; "$GIT" commit -q -m "Move the list"; note green
+verdict "refused:an access value" "$(push_result origin exempt-moves refs/notes/lauf)" "S55 an exempt file under another name"
+"$GIT" reset -q --hard HEAD~; "$GIT" push -q --no-verify origin :exempt-moves
+fresh; "$GIT" checkout -q -b lock-moves
+{ printf '%s\n' "$L_LOCK"; seq 20; } > Cargo.lock; "$GIT" add -A; "$GIT" commit -q -m "Pin the crates"; note green
+verdict accepted "$(push_result origin lock-moves refs/notes/lauf)" "S55 the lever: the lock file may hold a checksum"
+"$GIT" mv Cargo.lock docs/old.lock; "$GIT" commit -q -m "Move the lock file"; note green
+verdict "refused:an access value" "$(push_result origin lock-moves refs/notes/lauf)" "S55 a lock file under another name"
+verdict refused "$(rules_verdict)" "S55 rules.py: a lock file under another name"
+"$GIT" checkout -q -f dev
+
+# S56: git that ends well and says nothing is no answer. A push of main, which
+# needs no note, shows it.
+fresh; add_line docs/s56.txt "$L_TOKEN"
+S56="$old $("$GIT" rev-parse HEAD) refs/heads/main"
+verdict "refused:an access value" "$(direct "$S56")" "S56 the lever: with whole answers the value is found"
+BREAK_WITH=0
+for BREAK in 'git rev-list*' 'git cat-file commit*' 'git cat-file blob*' 'git *--name-status*' 'git *--text*'; do
+    verdict "refused:not measurable" "$(direct "$S56")" "S56 no answer: $BREAK"
+done
+BREAK=none; BREAK_WITH=2
+fresh
+verdict accepted "$(direct "0 $old refs/heads/another-name-for-main
+0 $("$GIT" rev-parse refs/notes/lauf) refs/notes/lauf")" "S56 a branch at a commit the server holds brings none"
+"$GIT" commit -q --allow-empty -m "A commit that changes nothing"; note green
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S56 a commit without a change"
+fresh; : > docs/empty.md; "$GIT" add -A; "$GIT" commit -q -m "Add an empty page"; chmod 755 docs/base.md; "$GIT" commit -qam "Change a mode"; note green
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S56 an empty file and a change of mode"
 
 # S49: the server has the tools of BusyBox, whose grep differs from the one a
 # clone has. The rules hold with them too.

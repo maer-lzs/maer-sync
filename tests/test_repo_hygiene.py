@@ -32,10 +32,11 @@ APP_TEST_FIXTURES = {
 # scrypt hashes of account secrets and digests of live tokens, a key file the
 # private key of the service.
 NEVER = ("maer-sync.sqlite", "maer-sync.sqlite-wal", "maer-sync.sqlite-shm", "maer-sync.sqlite-journal",
-         "identity.key", "backup/identity.key", "identity.key.old", "identity.key~", "server.pem", "server.key", ".env",
+         "identity.key", "backup/identity.key", "identity.key.old", "identity.key~", "server.pem", "server.key", "a.p12", "a.pfx",
+         "id_rsa", "id_ed25519", "id_ecdsa_sk", ".env", ".env.local", ".env.production.local", "service.env",
          "tests/__pycache__/a.cpython-313.pyc", "tests/__pycache__/a.tmp", "a.pyc")
 KEPT = ("src/kennung.rs", "src/identity.rs", "vektoren/kopf-und-schluessel.json", "docs/setup.md", "src/environment.rs",
-        "docs/about-sqlite", "docs/key", ".gitignore")
+        "docs/about-sqlite", "docs/key", "docs/id_ed25519.pub", ".env.example", ".gitignore")
 
 
 def blob_id(path):
@@ -67,7 +68,9 @@ class RepoHygieneTests(unittest.TestCase):
     def test_every_crate_in_the_lock_files_is_approved(self):
         # The hook checks a change of a lock file; this checks the stock, so a
         # crate that came in while the hook did not run shows here.
-        for lock in ("Cargo.lock", "abruf/Cargo.lock"):
+        locks = [path for path in gitquery.tracked() if path.split("/")[-1] == "Cargo.lock"]
+        self.assertGreaterEqual(set(locks), {"Cargo.lock", "abruf/Cargo.lock"})
+        for lock in locks:
             with self.subTest(lock=lock):
                 missing = unapproved((ROOT / lock).read_text(encoding="utf-8"), approved_crates())
                 self.assertEqual(missing, [], f"{lock} holds crates that are not on werkzeug/haken/crates.txt")

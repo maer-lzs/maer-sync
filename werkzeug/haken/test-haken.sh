@@ -103,7 +103,7 @@ expect "refuse:names a role" "M2 message names a role before a digit" docs/a.md 
 expect pass   "M2 message with a name after an umlaut" docs/a.md "eleven" "Keep ü${ROLE} as it is"
 expect pass   "M2 message with a name before an umlaut" docs/a.md "twelve" "Keep ${ROLE}ä as it is"
 expect "refuse:attribution trailer" "M3 message carries a trailer"        docs/b.md "one" $'Adds a line\n\nCo-Authored-By: Someone <a@b.c>'
-expect "refuse:attribution trailer" "M3 message says generated with"      docs/b.md "two" $'Adds a line\n\nGenerated with a tool'
+expect "refuse:attribution trailer" "M3 message says generated with"      docs/b.md "two" $'Adds a line\n\nGenerated with [Some Tool](https://example.org)'
 expect "refuse:channel code or a hash" "M4 message names a channel code"     docs/b.md "three" "Builds K-EQ-13 in the sheet"
 expect "refuse:channel code or a hash" "M4 message names a hash"             docs/b.md "four" "Follows the order as in a2caecfd"
 expect "refuse:cites a decision" "M5 message cites a decision"         docs/c.md "one" "Entscheid A is built"
@@ -129,6 +129,32 @@ expect pass   "M8 message names a header of the protocol" docs/c.md "fifteen" "S
 expect pass   "M8 message names a compound of an acronym" docs/c.md "sixteen" "Mark the cookie HTTP-only and the text JSON-free"
 expect pass   "M8 message names a KEM, a licence and an advisory" docs/c.md "seventeen" "Take ML-KEM-768 under GPL-3.0 past CVE-2026-1234"
 expect "refuse:channel code" "M4 message names a code without a digit" docs/b.md "nine" "Builds K-EQ in the sheet"
+# says <refuse:reason|pass> <name> <message>: the message alone.
+says() {
+    local got
+    printf '%s\n' "$3" > "$WORK/said"
+    if GIT_EDITOR=: python3 -I "$HAKEN/rules.py" msg "$WORK/said" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+    verdict "$1" "$got" "$2"
+}
+for name in "(AC3)" "(AV1)" "(ES256)" "(RS256)" "(VP9)" "(E-AC-3)" "(EC2)" "(H2)" "(V8)" K8s ISO-639-2 ISO-8859-15 EBU-R128 UTF-16LE CP-1252 \
+    REST-401 BT-709 EN-301 H-264 P-256 X-509 "DSD-64" "SHA-512/256" "TLS-1.3" "MPEG-4" "R128"; do
+    says pass "M8 message names the standard $name" "Reads the stream as $name says"
+done
+for code in K-EQ-13 K-EQ F-12-abs S8-11 SY-7 SY-102 "(D4)" "(S8)" "(F12)" K3a-4 D4 AB-CD-12; do
+    says "refuse:channel code" "M4 message names the code $code" "Closes the point $code in the reader"
+done
+says pass "M8 a sentence about how a file was made" $'Move the table\n\nGenerated with a fixed seed, so every run gives the same rows.'
+says pass "M8 a sentence about a session" $'Move the table\n\nClaude Debussy keeps two entries.'
+for trailer in "Generated with [Claude Code](https://claude.com/claude-code)" "🤖 Generated with [Claude Code](https://claude.com/claude-code)" \
+    "Generated with Claude Code" "Generated with https://example.org/tool" "Claude-Session: https://example.org" "Signed-off-by: Claude <a@b.c>" \
+    "co-authored-by: Somebody <a@b.c>"; do
+    says "refuse:attribution trailer" "M3 the trailer ${trailer%%[:(]*}" "$(printf 'Move the table\n\n%s' "$trailer")"
+done
+printf 'Move a table \374\n' > "$WORK/said"
+if GIT_EDITOR=: python3 -I "$HAKEN/rules.py" msg "$WORK/said" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict "refuse:cannot be read as text" "$got" "M10 a message that is no UTF-8"
+if python3 -I "$HAKEN/rules.py" msg "$WORK/nowhere" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict "refuse:cannot be read" "$got" "M10 a message that is not there"
 expect "refuse:channel code" "M4 message names a numbered finding" docs/b.md "ten" "Closes SY-102 in the fence"
 expect "refuse:channel code" "M4 message names a code that ends in letters" docs/b.md "eleven" "Follows F-12-abs in the reader"
 
@@ -374,6 +400,49 @@ if "$GIT" commit -q -m "Moves a dependency to its next version" >/dev/null 2>"$W
 verdict pass "$got" "I16 a listed crate in another version"
 "$GIT" reset -q --hard origin/dev
 
+# I25: every package of the tree is held to the list, wherever it lies and in
+# whatever table it names a crate.
+crate() {
+    local want="$1" name="$2" path="$3" content="$4" got
+    mkdir -p "$(dirname "$path")"; printf "$content" > "$path"; "$GIT" add "$path"
+    if "$GIT" commit -q -m "Name a crate" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+    verdict "$want" "$got" "I25 $name"
+    "$GIT" reset -q --hard origin/dev
+}
+NEW='some-unlisted-crate = "0.1"\n'
+crate "refuse:a crate without approval in tools/probe/: some-unlisted-crate" "the lock file of a third package" tools/probe/Cargo.lock '[[package]]\nname = "some-unlisted-crate"\n'
+crate "refuse:a crate without approval in tools/probe/: some-unlisted-crate" "the table of a third package" tools/probe/Cargo.toml "[package]\nname = \"probe\"\n[dependencies]\n$NEW"
+for table in dependencies dev-dependencies build-dependencies "target.'cfg(unix)'.dependencies" "target.x86_64-unknown-linux-musl.dev-dependencies" \
+    workspace.dependencies patch.crates-io; do
+    crate "refuse:a crate without approval in the root : some-unlisted-crate" "the table [$table]" Cargo.toml "[package]\nname = \"maer-sync\"\n[$table]\n$NEW"
+done
+crate "refuse:a crate without approval in the root : some-unlisted-crate" "a table of its own for one crate" Cargo.toml '[target."cfg(unix)".dependencies.some-unlisted-crate]\nversion = "0.1"\n'
+crate "refuse:a crate without approval in the root : some-unlisted-crate" "a crate under the name of another" Cargo.toml '[dependencies]\nserde = { package = "some-unlisted-crate", version = "0.1" }\n'
+crate "refuse:a crate without approval in the root : serde from elsewhere" "a listed name from another source" Cargo.toml '[dependencies]\nserde = { git = "https://example.org/serde" }\n'
+crate "refuse:a crate without approval in the root : one from git+https://example.org/serde" "a lock file with another source" Cargo.lock '[[package]]\nname = "serde"\nsource = "git+https://example.org/serde"\n'
+crate pass "a package that names itself in its lock file" tools/probe/Cargo.toml '[package]\nname = "probe"\n'
+crate pass "listed crates in every table" Cargo.toml "[package]\nname = \"maer-sync\"\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n[target.'cfg(unix)'.dependencies]\nserde = \"1\"\n[features]\nmore = []\n[profile.release]\nlto = true\n"
+crate "refuse:cannot be read as TOML: Cargo.toml" "a table nobody can read" Cargo.toml '[dependencies\n'
+crate "refuse:cannot be read as TOML: Cargo.toml" "a table given as a word" Cargo.toml 'dependencies = "serde"\n'
+
+# I26: the lines a refusal names and the lines it reads do not depend on the
+# settings of whoever commits.
+seq 30 > docs/numbers.txt; "$GIT" add -A; "$GIT" commit -q -m "Add the numbers" --no-verify
+sed '3s/$/ more/;9s/.*/'"$L_TOKEN"'/' docs/numbers.txt > "$WORK/numbers"; cp "$WORK/numbers" docs/numbers.txt; "$GIT" add -A
+setting() {
+    local name="$1" got; shift
+    if "$@" "$GIT" commit -q -m "Change the numbers" >/dev/null 2>"$WORK/err"; then got=pass; "$GIT" reset -q --hard HEAD~; cp "$WORK/numbers" docs/numbers.txt; "$GIT" add -A; else got=refuse; fi
+    verdict "refuse:an access value: docs/numbers.txt:9" "$got" "I26 $name"
+}
+setting "the lever: no setting" env
+for pair in diff.interHunkContext=9 diff.context=7 diff.noprefix=true diff.mnemonicPrefix=true diff.orderFile=/nowhere color.ui=always diff.algorithm=patience; do
+    "$GIT" config "${pair%%=*}" "${pair#*=}"; setting "the setting ${pair%%=*}" env; "$GIT" config --unset "${pair%%=*}"
+done
+setting "GIT_DIFF_OPTS in the environment" env GIT_DIFF_OPTS=--unified=9
+setting "GIT_EXTERNAL_DIFF in the environment" env GIT_EXTERNAL_DIFF=true
+setting "GIT_GLOB_PATHSPECS in the environment" env GIT_GLOB_PATHSPECS=1
+"$GIT" reset -q --hard origin/dev
+
 # I15b and I16b: the crates of the fetch program, its own package with its own lock file.
 mkdir -p abruf && printf '[[package]]\nname = "serde"\nversion = "1.0.0"\n' > abruf/Cargo.lock
 "$GIT" add abruf/Cargo.lock && "$GIT" commit -q -m "The lock file of the fetch program" --no-verify
@@ -607,8 +676,9 @@ unanswered() {
     rm -f "$DUMB"; "$GIT" reset -q --hard origin/dev
 }
 unanswered "changed during the run" 'none' "$green; echo more >> docs/base.md" "the lever: the other git answers as well"
-touch "$DUMB"; unanswered "cannot be asked" 'status*' "$green" "push.sh cannot ask what changed before the run"
-unanswered "cannot be asked" 'status*' "touch $DUMB; $green" "push.sh cannot ask what changed after the run"
+touch "$DUMB"; unanswered "cannot be compared" '*ls-tree*' "$green" "push.sh cannot ask what changed before the run"
+unanswered "cannot be compared" '*ls-tree*' "touch $DUMB; $green" "push.sh cannot ask what changed after the run"
+touch "$DUMB"; unanswered "cannot be compared" '*ls-files*' "$green" "push.sh cannot ask which files are not tracked"
 touch "$DUMB"; unanswered "cannot be listed" 'rev-list*' "$green" "push.sh cannot list the commits it pushes"
 touch "$DUMB"; unanswered "origin does not answer" 'ls-remote*heads*' "$green" "push.sh cannot ask origin for the branch"
 touch "$DUMB"; unanswered "origin does not answer" 'ls-remote*notes*' "$green" "push.sh cannot ask origin for the notes"
@@ -648,12 +718,10 @@ while IFS='|' read -r broken reason; do
     verdict "refuse:$reason" "$(rules_ask "$broken" commit HEAD)" "P33 rules.py without an answer: $broken"
 done <<'QUESTIONS'
 *rev-parse --show-toplevel*|not inside a repository
-*log*%B*|no commit HEAD
-*log*%an*|the author is not the agreed one
 *--name-status*|the staged paths cannot be read
 *cat-file blob*|cannot be read as text
 *--text*|the staged change of docs/a.md cannot be read
-*cat-file commit*|the headers of HEAD cannot be read
+*cat-file commit*|the commit HEAD cannot be read
 QUESTIONS
 rm -f "$DUMB"
 for list in tests/role-names.txt tests/role-names-allowed.txt; do
@@ -662,6 +730,77 @@ for list in tests/role-names.txt tests/role-names-allowed.txt; do
     mv "$WORK/list" "$list"
 done
 "$GIT" reset -q --hard origin/dev
+
+# P34: what the hooks read is what a push sends, whatever else this clone
+# holds that would show git something different in its place.
+clean="$("$GIT" rev-parse HEAD)"
+echo "$L_TOKEN" > docs/p34.md; "$GIT" add -A; "$GIT" commit -q --no-verify -m "Add a page"
+P34="$("$GIT" rev-parse HEAD)"
+ask_all() {
+    verdict "refuse:an access value" "$(run_push "$green")" "P34 push.sh: $1"
+    "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=$(GIT_NO_REPLACE_OBJECTS=1 "$GIT" rev-parse "HEAD^{tree}")" "$(GIT_NO_REPLACE_OBJECTS=1 "$GIT" rev-parse HEAD)"
+    verdict "refuse:an access value" "$(handed refs/heads/dev refs/heads/dev)" "P34 the push hook: $1"
+}
+ask_all "the lever: the commit alone"
+"$GIT" replace "$P34" "$("$GIT" commit-tree -p "$clean" -m "A stand in" "$clean^{tree}")"
+if python3 -I "$HAKEN/rules.py" commit "$P34" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict "refuse:an access value" "$got" "P34 rules.py: a replacement in this clone"
+GIT_NO_REPLACE_OBJECTS=1 "$GIT" reset -q --hard "$P34"
+ask_all "a replacement in this clone"
+"$GIT" replace -d "$P34" >/dev/null
+echo "a clean line" > docs/p34b.md; "$GIT" add -A; "$GIT" commit -q --no-verify -m "Add another page"
+"$GIT" rev-parse HEAD > "$("$GIT" rev-parse --git-path info/grafts)"
+ask_all "a parent this clone leaves out"
+rm -f "$("$GIT" rev-parse --git-path info/grafts)"
+"$GIT" rev-parse HEAD > "$WORK/cut"; export GIT_SHALLOW_FILE="$WORK/cut"
+ask_all "a history the caller cuts short"
+unset GIT_SHALLOW_FILE
+"$GIT" rev-parse HEAD > "$("$GIT" rev-parse --git-path shallow)"
+verdict "refuse:the history of this clone is cut short" "$(run_push "$green")" "P34 push.sh in a clone whose history is cut short"
+verdict "refuse:the history of this clone is cut short" "$(handed refs/heads/dev refs/heads/dev)" "P34 the push hook in a clone whose history is cut short"
+rm -f "$("$GIT" rev-parse --git-path shallow)"
+"$GIT" reset -q --hard origin/dev
+verdict "refuse:only branches" "$(handed refs/heads/dev "refs/replace/$P34")" "P34 a replacement is not pushed"
+
+# P35: the checkout is compared with the commit byte for byte, so nothing that
+# git was told not to look at was measured in place of the commit.
+beside() {
+    local name="$1" undo="$2"
+    verdict "refuse:not committed" "$(run_push "$green")" "P35 $name"
+    eval "$undo"; "$GIT" checkout -q -f dev; "$GIT" clean -qf docs
+}
+"$GIT" commit -q --allow-empty -m "A commit that is measured"
+"$GIT" update-index --assume-unchanged docs/base.md; echo more >> docs/base.md
+beside "a file git was told to take as unchanged" '"$GIT" update-index --no-assume-unchanged docs/base.md'
+"$GIT" update-index --skip-worktree docs/base.md; echo more >> docs/base.md
+beside "a file git was told to skip" '"$GIT" update-index --no-skip-worktree docs/base.md'
+echo docs/hidden.md > "$("$GIT" rev-parse --git-path info/exclude)"; echo one > docs/hidden.md
+beside "a new file only this clone leaves out" 'rm -f "$("$GIT" rev-parse --git-path info/exclude)"'
+"$GIT" config core.excludesFile "$WORK/excludes"; echo hidden.md > "$WORK/excludes"; echo one > docs/hidden.md
+beside "a new file only this user leaves out" '"$GIT" config --unset core.excludesFile'
+"$GIT" config core.fileMode false; chmod 755 docs/base.md
+beside "another mode" '"$GIT" config --unset core.fileMode; chmod 644 docs/base.md'
+rm docs/base.md
+beside "a file that is gone" true
+rm docs/base.md; ln -s nowhere docs/base.md
+beside "a link in the place of a file" true
+mkdir -p ziel; echo one > ziel/output
+verdict pass "$(run_push "$green")" "P35 build output the repository leaves out is no difference"
+"$GIT" fetch -q origin; "$GIT" reset -q --hard origin/dev
+
+# P36: origin gets a time to answer in. The case stops long before the git
+# here does.
+printf '#!/bin/bash\ncase "$*" in $SLOW) exec sleep 60 ;; esac\nexec %s "$@"\n' "$GIT" > "$WORK/dumb/git"
+for SLOW in 'ls-remote*heads*' 'ls-remote*notes*' 'fetch*' 'push*'; do
+    "$GIT" commit -q --allow-empty -m "A commit nobody takes"
+    begin=$SECONDS; seconds=1; [ "$SLOW" = 'push*' ] && seconds=5
+    verdict "refuse:origin did not answer within $seconds s" "$(PATH="$WORK/dumb:$PATH" SLOW="$SLOW" ORIGIN_LIMIT=1 run_push "$green")" "P36 no end: git $SLOW"
+    [ $((SECONDS - begin)) -lt 30 ] && got=soon || got=late
+    verdict soon "$got" "P36 the limit holds: git $SLOW"
+    "$GIT" reset -q --hard origin/dev
+done
+unset SLOW
+"$GIT" fetch -q origin "+refs/notes/lauf:refs/notes/lauf"
 
 # P12: the notes only move forward. Without notes on the remote there is
 # nothing to move, and the case counts as not measured.

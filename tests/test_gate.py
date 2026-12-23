@@ -11,6 +11,7 @@ programs.
 """
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -29,7 +30,7 @@ case "$r" in
   ok*) echo "running ${r#ok } tests"; echo "test result: ok. ${r#ok } passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"; exit 0 ;;
   broken) echo "error[E0425]: cannot find value"; exit 101 ;;
   away) echo "error: failed to download from https://static.crates.io/crates/x"; exit 101 ;;
-  touches) echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored"; echo changed >> Cargo.toml; exit 0 ;;
+  does*) echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored"; eval "${r#does }"; exit 0 ;;
 esac
 exit 0
 """
@@ -56,8 +57,9 @@ class BeforeTheCommit(unittest.TestCase):
             (self.tree / path).parent.mkdir(parents=True, exist_ok=True)
             (self.tree / path).write_text(text, encoding="utf-8")
             (self.tree / path).chmod(0o755)
-        for name in ("tor.sh", "vor-dem-commit.sh"):
-            shutil.copy(ROOT / "werkzeug" / name, self.tree / "werkzeug" / name)
+        for name in ("werkzeug/tor.sh", "werkzeug/vor-dem-commit.sh", "werkzeug/haken/rules.py", "werkzeug/haken/muster.txt",
+                     "tests/role-names.txt", "tests/role-names-allowed.txt"):
+            shutil.copy(ROOT / name, self.tree / name)
         self.git("init", "-q")
 
     def git(self, *args):
@@ -86,9 +88,36 @@ class BeforeTheCommit(unittest.TestCase):
                 self.assertNotIn("clear to commit", out)
 
     def test_a_tree_that_changed_during_the_run_holds_the_commit(self):
-        code, out = self.gate(SERVICE="touches")
-        self.assertEqual(code, 1, out)
-        self.assertIn("Cargo.toml", out)
+        for what, does, named in (("a line more", "echo changed >> Cargo.toml", "Cargo.toml"),
+                                  ("a new file", "echo new > beside.txt", "beside.txt"),
+                                  ("a new file in a new folder", "mkdir beside; echo new > beside/one.txt", "beside/one.txt"),
+                                  ("a file gone", "rm Cargo.toml", "Cargo.toml"),
+                                  ("another mode", "chmod 644 Cargo.toml", "Cargo.toml"),
+                                  ("a line added and staged", "echo changed >> Cargo.toml; git add -A", "Cargo.toml"),
+                                  ("only the index", "echo x >> Cargo.toml; git add -A; : > Cargo.toml", "the index")):
+            with self.subTest(what=what):
+                for path in ("beside.txt", "beside"):
+                    shutil.rmtree(self.tree / path) if (self.tree / path).is_dir() else (self.tree / path).unlink(missing_ok=True)
+                (self.tree / "Cargo.toml").write_text("", encoding="utf-8")
+                (self.tree / "Cargo.toml").chmod(0o755)
+                code, out = self.gate(SERVICE="does " + does)
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, f"(?m)^HOLD: the tree changed during the run(.|\n)*{re.escape(named)}")
+                self.assertNotIn("clear to commit", out)
+
+    def test_a_question_git_does_not_answer_holds_the_commit(self):
+        real = shutil.which("git")
+        (self.tree / "ziel" / "bin").mkdir(parents=True)
+        fake = self.tree / "ziel" / "bin" / "git"
+        fake.write_text(f'#!/bin/sh\ncase " $* " in *" $BREAK "*) exit 128 ;; esac\nexec {real} "$@"\n', encoding="utf-8")
+        fake.chmod(0o755)
+        path = f"{fake.parent}:{os.environ['PATH']}"
+        self.assertEqual(self.gate(PATH=path, BREAK="none")[0], 0)
+        for question in ("add", "write-tree", "ls-tree", "ls-files", "rev-parse"):
+            with self.subTest(question=question):
+                code, out = self.gate(PATH=path, BREAK=question)
+                self.assertNotEqual(code, 0, out)
+                self.assertNotIn("clear to commit", out)
 
     def test_the_log_of_a_red_run_is_kept_and_named(self):
         _, out = self.gate(SERVICE="broken")

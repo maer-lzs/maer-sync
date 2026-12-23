@@ -15,6 +15,8 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import socket
+import socket
 import socketserver
 import subprocess
 import sys
@@ -88,6 +90,8 @@ class Answers(socketserver.BaseRequestHandler):
         self.request.sendall(f"HTTP/1.1 101 X\r\nSec-WebSocket-Accept: {proof}\r\n\r\n".encode())
         if service.fault == "closes the second" and service.upgrades == 2:
             return
+        if service.fault == "sends half a frame" and service.upgrades == 2:
+            self.request.sendall(b"\x81")
         if service.fault == "hands on what was before" and service.said:
             self.request.sendall(service.said[-1])
         if service.fault != "forgets the second" or service.upgrades != 2:
@@ -158,9 +162,21 @@ class TheSocketProbe(unittest.TestCase):
                 code, out = probe("horchprobe", service, "--frist", "0.5")
                 self.assertEqual(code, 0, f"run {run}: {out}")
 
+    def test_a_listener_that_left_does_not_cost_another_its_answer(self):
+        # The probe closes a line and writes right after it, so the small
+        # service can meet a socket whose other end is gone.
+        ask = load("klient.http").ask
+        left = socket.socket()
+        left.close()
+        with Service() as service:
+            service.listeners.append(left)
+            status, _, _ = ask(service.base + "/v1/doc/playback?scope=a", "PUT", {"Authorization": f"Bearer {TOKEN}"}, b"{}")
+        self.assertEqual(status, 200)
+
     def test_each_fault_is_a_deviation(self):
         for fault, says in (("refuses the second", "the new upgrade is accepted"),
-                            ("closes the second", "nothing is handed on later"),
+                            ("closes the second", "nothing is handed on later: 'gone'"),
+                            ("sends half a frame", "nothing is handed on later: 'torn'"),
                             ("hands on what was before", "nothing is handed on later"),
                             ("tells nobody", "the announcement comes as text"),
                             ("forgets the second", "the same line hears it"),
