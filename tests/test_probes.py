@@ -11,11 +11,11 @@ each: a probe that stays green over a fault, or that cannot get through on a
 sound service, is the fault these cases are for.
 """
 import base64
+import concurrent.futures
 import hashlib
 import importlib.util
 import json
 import pathlib
-import socket
 import socket
 import socketserver
 import subprocess
@@ -96,10 +96,12 @@ class Answers(socketserver.BaseRequestHandler):
             self.request.sendall(service.said[-1])
         if service.fault != "forgets the second" or service.upgrades != 2:
             service.listeners.append(self.request)
-        while self.request.recv(65536):
-            pass
-        if self.request in service.listeners:
-            service.listeners.remove(self.request)
+        try:
+            while self.request.recv(65536):
+                pass
+        finally:
+            if self.request in service.listeners:
+                service.listeners.remove(self.request)
 
 
 class Service(socketserver.ThreadingTCPServer):
@@ -144,7 +146,10 @@ class Service(socketserver.ThreadingTCPServer):
             word = json.dumps({"kind": "playback", "scope": scope, "version": "1"}).encode()
             self.said.append((b"\x82" if self.fault == "tells in bytes" else b"\x81") + bytes([len(word)]) + word)
             for listener in [] if self.fault == "tells nobody" else list(self.listeners):
-                listener.sendall(self.said[-1])
+                try:
+                    listener.sendall(self.said[-1])
+                except OSError:
+                    pass  # it left, and that is no reason to leave the writer without an answer
             return 200, b"{}"
         return 404, b"{}"
 
@@ -159,7 +164,7 @@ class TheSocketProbe(unittest.TestCase):
     def test_a_sound_service_passes_again_and_again(self):
         with Service() as service:
             for run in (1, 2):
-                code, out = probe("horchprobe", service, "--frist", "0.5")
+                code, out = probe("horchprobe", service, "--frist", "2")
                 self.assertEqual(code, 0, f"run {run}: {out}")
 
     def test_a_listener_that_left_does_not_cost_another_its_answer(self):
@@ -174,23 +179,31 @@ class TheSocketProbe(unittest.TestCase):
         self.assertEqual(status, 200)
 
     def test_each_fault_is_a_deviation(self):
-        for fault, says in (("refuses the second", "the new upgrade is accepted"),
-                            ("closes the second", "nothing is handed on later: 'gone'"),
-                            ("sends half a frame", "nothing is handed on later: 'torn'"),
-                            ("hands on what was before", "nothing is handed on later"),
-                            ("tells nobody", "the announcement comes as text"),
-                            ("forgets the second", "the same line hears it"),
-                            ("proves another key", "it proves the key of this upgrade"),
-                            ("names another scope", "it names kind, scope and version"),
-                            ("tells in bytes", "the announcement comes as text"),
-                            ("takes no write 1", "the write is taken"),
-                            ("takes no write 2", "the write without a listener is taken"),
-                            ("takes no write 3", "the next write is taken"),
-                            ("refuses the first", "the upgrade is accepted"),
-                            ("refuses otherwise", "status"),
-                            ("body in a later piece", "bytes of the body")):
-            with self.subTest(fault=fault), Service(fault) as service:
-                code, out = probe("horchprobe", service, "--frist", "0.5")
+        faults = (("refuses the second", "the new upgrade is accepted"),
+                  ("closes the second", "nothing is handed on later: 'gone'"),
+                  ("sends half a frame", "nothing is handed on later: 'torn'"),
+                  ("hands on what was before", "nothing is handed on later"),
+                  ("tells nobody", "the announcement comes as text"),
+                  ("forgets the second", "the same line hears it"),
+                  ("proves another key", "it proves the key of this upgrade"),
+                  ("names another scope", "it names kind, scope and version"),
+                  ("tells in bytes", "the announcement comes as text"),
+                  ("takes no write 1", "the write is taken"),
+                  ("takes no write 2", "the write without a listener is taken"),
+                  ("takes no write 3", "the next write is taken"),
+                  ("refuses the first", "the upgrade is accepted"),
+                  ("refuses otherwise", "status"),
+                  ("body in a later piece", "bytes of the body"))
+        # Side by side, since a probe waits its time out for what must not come;
+        # and long enough that a busy host does not pass for a silent service.
+        def ask(fault):
+            with Service(fault) as service:
+                return probe("horchprobe", service, "--frist", "2")
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            answers = dict(zip((fault for fault, _ in faults), pool.map(ask, [fault for fault, _ in faults])))
+        for fault, says in faults:
+            with self.subTest(fault=fault):
+                code, out = answers[fault]
                 self.assertEqual(code, 1, out)
                 self.assertRegex(out, f"DEVIATION .*{says}")
 
