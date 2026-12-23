@@ -123,6 +123,13 @@ expect pass   "M8 message quotes a German sentence" docs/c.md "six" 'The reply s
 expect "refuse:an access value" "M9 message carries an access value"  docs/c.md "thirteen" "$(printf 'Rotate a key\n\n%s' "$L_TOKEN")"
 expect pass   "M9 message names the token without a value" docs/c.md "fourteen" "Rotate the token of the service"
 
+expect pass   "M8 message names a header of the protocol" docs/c.md "fifteen" "Send X-Maer-Format and X-Real-IP with every reply"
+expect pass   "M8 message names a compound of an acronym" docs/c.md "sixteen" "Mark the cookie HTTP-only and the text JSON-free"
+expect pass   "M8 message names a KEM, a licence and an advisory" docs/c.md "seventeen" "Take ML-KEM-768 under GPL-3.0 past CVE-2026-1234"
+expect "refuse:channel code" "M4 message names a code without a digit" docs/b.md "nine" "Builds K-EQ in the sheet"
+expect "refuse:channel code" "M4 message names a numbered finding" docs/b.md "ten" "Closes SY-102 in the fence"
+expect "refuse:channel code" "M4 message names a code that ends in letters" docs/b.md "eleven" "Follows F-12-abs in the reader"
+
 # M10 to M17: the rules read the message git stores. Without an editor
 # (-m, -F) git keeps its comment lines, so the rules read them; in the
 # editor git drops them, and with -v everything below the scissors line.
@@ -278,6 +285,62 @@ verdict pass "$got" "I21 type change to a plain link"
 expect "refuse:never committed" "I22 the key file of the service"     identity.key "one" "Add a file"
 expect "refuse:never committed" "I22 a store in a folder"             data/maer-sync.sqlite "one" "Add a file"
 expect pass   "I22 a source file named after a key" src/key.rs "fn a() {}" "Add a file"
+
+# I23: a comment is read wherever its kind of file can carry one.
+GERMAN="Die Sitzung wird nicht mehr gehalten"
+expect "refuse:not English" "I23 comment behind code"          src/n.rs "let a = 1; // $GERMAN" "Add a line"
+expect "refuse:not English" "I23 comment behind a string with slashes" src/n.rs "let a = \"https://a.b\"; // $GERMAN" "Add a line"
+expect "refuse:not English" "I23 comment behind a quote character" src/n.rs "let a = '\"'; // $GERMAN" "Add a line"
+expect "refuse:not English" "I23 inner line of a block comment" src/n.rs "$(printf '/* The session\n%s\n*/' "$GERMAN")" "Add a line"
+expect pass   "I23 German behind slashes in a string"           src/n.rs "let a = \"https://$GERMAN\";" "Add a line"
+expect pass   "I23 German behind slashes in a raw string"       src/n.rs "$(printf 'let a = r#"one " two\n// %s"#;' "$GERMAN")" "Add a line"
+expect "refuse:a comment carries a dash" "I23 dash in a comment behind code" src/n.rs "let a = 1; // one – two" "Add a line"
+expect "refuse:names a role" "I23 role in a comment behind code" src/n.rs "let a = 1; // $ROLE_CAPITAL asked" "Add a line"
+for file in a.yml a.yaml a.service a.timer a.sh a.toml a.py werkzeug/haken/pre-commit werkzeug/haken/pre-push werkzeug/haken/commit-msg .gitignore Dockerfile; do
+    expect "refuse:not English" "I23 comment line in $file" "$file" "# $GERMAN" "Add a line"
+done
+for file in a.yml a.yaml a.sh a.toml a.py werkzeug/haken/pre-push; do
+    expect "refuse:not English" "I23 comment behind a value in $file" "$file" "a = 'x' # $GERMAN" "Add a line"
+    expect pass "I23 German behind a hash in a string in $file" "$file" "a = 'x # $GERMAN'" "Add a line"
+done
+expect "refuse:not English" "I23 comment behind an apostrophe"  b.yml "run: echo don't # $GERMAN" "Add a line"
+expect "refuse:not English" "I23 docstring"                     b.py "$(printf 'def a():\n    \"\"\"One line.\n\n    %s\n    \"\"\"' "$GERMAN")" "Add a line"
+expect pass   "I23 German in a string of the program"           b.py "$(printf 'A = \"\"\"\n%s\n\"\"\"' "$GERMAN")" "Add a line"
+expect "refuse:cannot be read as Python" "I23 a program nobody can read" b.py "$(printf 'A = \"\"\"\n# %s' "$GERMAN")" "Add a line"
+# Only what is added counts, and where it stands is read from the whole file.
+printf 'def a():\n    """%s.\n\n    More.\n    """\n' "$GERMAN" > c.py
+"$GIT" add c.py && "$GIT" commit -q -m "An older file" --no-verify
+printf 'A = 1\n' >> c.py && "$GIT" add c.py
+if "$GIT" commit -q -m "Add a line" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict pass "$got" "I23 an unchanged older docstring does not refuse"
+sed "s/More/$GERMAN/" c.py > c.new && mv c.new c.py && "$GIT" add c.py
+if "$GIT" commit -q -m "Change a line" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict "refuse:c.py:4" "$got" "I23 a German line inside an older docstring, named by its line"
+"$GIT" reset -q --hard origin/dev
+
+# I24: every byte of an added line is read, or the file is refused.
+bytes() {
+    local want="$1" name="$2" file="$3" got
+    printf "$4" > "$file"; "$GIT" add -A
+    if "$GIT" commit -q -m "Add a file" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+    verdict "$want" "$got" "$name"
+    "$GIT" reset -q --hard origin/dev
+}
+bytes "refuse:cannot be read as text" "I24 a file with a NUL byte" docs/a.txt "a\\0b\n$L_TOKEN\n"
+bytes "refuse:cannot be read as text" "I24 a NUL byte far behind the start" docs/a.txt "$(printf 'x%.0s' $(seq 9000))\n\\0$L_TOKEN\n"
+bytes "refuse:cannot be read as text" "I24 a file in two bytes a letter" docs/a.txt '\377\376a\0p\0i\0'
+bytes "refuse:cannot be read as text" "I24 a file in another encoding" docs/a.txt 'f\374r\n'
+bytes "refuse:an access value" "I24 a value behind a lone carriage return" docs/a.txt "one\r$L_TOKEN\n"
+bytes "refuse:not English" "I24 a comment behind a lone carriage return" src/a.rs "// one\r// $GERMAN\n"
+bytes pass "I24 a file with carriage returns at its line ends" docs/a.txt 'one\r\ntwo\r\n'
+printf 'docs/a.txt -diff\n' > .gitattributes
+bytes "refuse:an access value" "I24 a value in a file whose attribute hides its difference" docs/a.txt "$L_TOKEN\n"
+printf '%s\n' "$L_TOKEN" > "docs/a*.txt"; "$GIT" add -A
+if "$GIT" commit -q -m "Add a file" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict "refuse:an access value" "$got" "I24 a value in a file whose name reads as a pattern"
+if grep -qF "$(printf 'q%.0s' $(seq 20))" "$WORK/err"; then got=shown; else got=hidden; fi
+verdict hidden "$got" "I24 the refusal names the place and never the value"
+"$GIT" reset -q --hard origin/dev
 
 # I12: a tree in a temporary path without the mark is refused.
 "$GIT" rm -q .wegwerf && "$GIT" commit -q -m "Drop the mark" --no-verify
@@ -462,6 +525,45 @@ printf 'untracked\n' > docs/untracked.md && "$GIT" checkout -q docs/base.md
 verdict "refuse:not committed" "$(run_push "$green")" "P13 push from a tree with an untracked file"
 rm -f docs/untracked.md
 "$GIT" reset -q --hard origin/dev
+
+# P30: what a run measured is what lay in the tree while it ran, so a tree
+# or a branch that moved meanwhile gets no note and is not pushed.
+during() {
+    local what="$1" run="$2"
+    "$GIT" commit -q --allow-empty -m "A commit whose tree moves during the run"
+    local measured; measured="$("$GIT" rev-parse HEAD)"
+    verdict "refuse:changed during the run" "$(run_push "$run; $green")" "P30 $what"
+    if "$GIT" notes --ref=lauf show "$measured" >/dev/null 2>&1; then got=noted; else got=none; fi
+    verdict none "$got" "P30 $what leaves no note of a green run"
+    "$GIT" reset -q --hard origin/dev; "$GIT" clean -qf docs
+}
+during "a file that changed during the run" 'echo later >> docs/base.md'
+during "a file that came during the run" 'echo later > docs/later.md'
+during "a branch that moved during the run" 'git commit -q --allow-empty --no-verify -m "A commit during the run"'
+
+# P31: the notes of the runs are one history for every clone. A clone that
+# holds none of them, one that is behind and one that measured the same commit
+# itself all push, and no note of another clone is lost.
+SECOND="$WORK/second"
+"$GIT" clone -q -b dev "$ORIGIN" "$SECOND"
+clone_push() {
+    (
+        cd "$1" || exit 2
+        "$GIT" config user.name "$AUTHOR_NAME"; "$GIT" config user.email "$AUTHOR_MAIL"
+        "$GIT" config core.hooksPath "$HAKEN"
+        "$GIT" fetch -q origin && "$GIT" reset -q --hard origin/dev
+        [ -z "${2:-}" ] || "$GIT" notes --ref=lauf add -f -m "$2" HEAD
+        "$GIT" commit -q --allow-empty -m "A commit of one clone"
+        run_push "$green"
+    )
+}
+notes_there() { "$GIT" --git-dir="$ORIGIN" notes --ref=lauf list | wc -l | tr -d ' '; }
+before="$(notes_there)"
+verdict pass "$(clone_push "$SECOND")" "P31 a clone without the notes pushes"
+verdict pass "$(clone_push "$REPO")" "P31 a clone whose notes are behind pushes"
+verdict pass "$(clone_push "$SECOND" "kind=final result=green cases=9 tree=other")" "P31 a clone with a note of its own for the same commit pushes"
+verdict "$((before + 3))" "$(notes_there)" "P31 origin holds the note of every push"
+"$GIT" fetch -q origin; "$GIT" reset -q --hard origin/dev
 
 # P12: the notes only move forward. Without notes on the remote there is
 # nothing to move, and the case counts as not measured.

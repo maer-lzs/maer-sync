@@ -43,6 +43,8 @@ mkdir -p tests werkzeug/haken src docs
 cp "$SOURCE/tests/role-names.txt" "$SOURCE/tests/role-names-allowed.txt" tests/
 cp "$HAKEN/crates.txt" "$HAKEN/muster.txt" werkzeug/haken/
 echo "base" > docs/base.md
+# A page that carried a value before there was a gate; a case moves it.
+{ printf 'api_key = "%s"\n' "$(printf 'q%.0s' $(seq 20))"; seq 20; } > docs/older.txt
 "$GIT" add -A && "$GIT" commit -q -m "Base of the witness repository"
 # The base goes up before the gate is in place, and so does a branch that a
 # case deletes later.
@@ -85,9 +87,12 @@ HEX64_UPPER="$(printf 'D%.0s' $(seq 64))"
 L_DIGEST_UPPER="$(printf 'pub const DIGEST: &str = "%s";' "$HEX64_UPPER")"
 L_LOCK_UPPER="$(printf 'checksum = "%s"' "$HEX64_UPPER")"
 
-# What rules.py says of the head commit of the witness clone.
+# What rules.py says of the head commit of the witness clone. It refuses with
+# a sentence of its own; an end without one is no refusal but a crash.
 rules_verdict() {
-    if python3 -I "$HAKEN/rules.py" commit HEAD > /dev/null 2>"$WORK/rules"; then echo accepted; else echo refused; fi
+    if python3 -I "$HAKEN/rules.py" commit HEAD > /dev/null 2>"$WORK/rules"; then echo accepted
+    elif grep -q "^refused: " "$WORK/rules" && ! grep -q "^Traceback" "$WORK/rules"; then echo refused
+    else echo crashed; fi
 }
 
 failures=0
@@ -248,7 +253,8 @@ same() {
     local gate clone
     gate="$(push_result origin "$branch" refs/notes/lauf)"
     gate="${gate%%:*}"
-    if python3 -I "$HAKEN/rules.py" commit HEAD > /dev/null 2>"$WORK/rules"; then clone=accepted; else clone=refused; fi
+    clone="$(rules_verdict)"
+    [ "$clone" != crashed ] || { cp "$WORK/rules" "$WORK/out"; gate="$gate, and rules.py crashed"; }
     verdict "$clone" "$gate" "S10 rules.py $clone, the gate alike: $name"
     "$GIT" checkout -q dev
 }
@@ -260,6 +266,8 @@ same src/d.rs "$L_DIGEST" "the digest line elsewhere"
 same Cargo.lock "$L_LOCK" "a checksum in the lock file"
 same docs/e.toml "$L_LOCK" "a checksum elsewhere"
 same docs/f.txt "$L_SHORT" "a short value"
+same docs/i.txt "$(printf 'one\r%s' "$L_TOKEN")" "a value behind a lone carriage return"
+same Cargo.lock "$(printf '%s\r' "$L_LOCK")" "a checksum with something behind it that does not show"
 same werkzeug/haken/test-haken.sh "$L_TOKEN" "a value in a file the patterns exempt"
 
 # S11: both read their patterns from the one file. A line no pattern knows
@@ -276,7 +284,7 @@ fresh; "$GIT" checkout -q -b lever
 add_line docs/h.txt "$LEVER" "Add a witness line"
 note green
 gate="$(push_result origin lever refs/notes/lauf)"
-if python3 -I "$HAKEN/rules.py" commit HEAD > /dev/null 2>"$WORK/rules"; then clone=accepted; else clone=refused; fi
+clone="$(rules_verdict)"
 verdict refused "$clone" "S11 rules.py reads the pattern the file was taught"
 verdict "refused:an access value" "$gate" "S11 the gate reads the pattern the file was taught"
 
@@ -496,6 +504,127 @@ S41B="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add another commit with a 
 [ -n "$S41B" ] || { echo "not measured: the lever commit of S41 cannot be written"; exit 2; }
 "$GIT" reset -q --hard "$S41B"; note green
 verdict accepted "$(push_result origin dev refs/notes/lauf)" "S41 the lever: with the patterns the gate held before, the same header goes through"
+
+# S42: a renamed file is read against its source, and as a new file when its
+# kind changes. The page carried a value before the gate was there.
+moved() {
+    local want="$1" to="$2" line="$3" name="$4" branch="moved-$cases"
+    fresh; "$GIT" checkout -q -b "$branch"
+    "$GIT" mv docs/older.txt "$to"
+    [ -z "$line" ] || printf '%s\n' "$line" >> "$to"
+    "$GIT" add -A && "$GIT" commit -q -m "Move a page"; note green
+    verdict R "$("$GIT" diff --name-status -M HEAD~ HEAD | cut -c1)" "S42 the lever: git sees $name as a rename"
+    verdict "$want" "$(push_result origin "$branch" refs/notes/lauf)" "S42 $name"
+    verdict "${want%%:*}" "$(rules_verdict)" "S42 rules.py: $name"
+    "$GIT" checkout -q dev
+}
+moved accepted docs/moved.txt "" "a page that only moved"
+moved accepted docs/moved.txt "a clean line" "a page that moved and gained a clean line"
+moved "refused:an access value" docs/moved.txt "$L_AUTH" "a page that moved and gained a value"
+moved "refused:an access value" docs/moved.cfg "" "a page that moved to another kind"
+
+# S43: what cannot be read is not clean. A NUL byte hides what stands behind
+# it from the tools here, and an attribute of the same push could ask git to
+# show no difference at all.
+bytes() {
+    local want="$1" clone="$2" name="$3" branch="bytes-$cases"
+    fresh; "$GIT" checkout -q -b "$branch"
+    printf "$4" > docs/bytes.txt
+    [ -z "${5:-}" ] || printf '%s\n' "$5" > .gitattributes
+    "$GIT" add -A && "$GIT" commit -q -m "Add a page"; note green
+    verdict "$want" "$(push_result origin "$branch" refs/notes/lauf)" "S43 $name"
+    verdict "$clone" "$(rules_verdict)" "S43 rules.py: $name"
+    "$GIT" checkout -q dev
+}
+bytes "refused:not readable" refused "a page with a NUL byte" "a\\0b\n$L_TOKEN\n"
+bytes "refused:not readable" refused "a NUL byte far behind the start" "$(printf 'x%.0s' $(seq 9000))\n\\0$L_TOKEN\n"
+bytes "refused:an access value" refused "an attribute that hides the difference" "$L_TOKEN\n" "docs/bytes.txt -diff"
+bytes "refused:an access value" refused "a value behind bytes that are no UTF-8" "\\374 $L_TOKEN\n"
+fresh; printf 'a\\0b\n' > docs/gone.txt; "$GIT" add -A; "$GIT" commit -q -m "Add a page"
+"$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" HEAD:refs/heads/with-nul
+"$GIT" rm -q docs/gone.txt; "$GIT" commit -q -m "Drop the page"; note green
+verdict accepted "$(push_result origin HEAD:refs/heads/with-nul refs/notes/lauf)" "S43 the commit that drops such a page"
+"$GIT" checkout -q -f dev
+
+# S45: all that makes a note green stands on one line of it.
+fresh; add_line docs/s45.md "a line whose note mixes two runs"
+"$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=3 tree=$("$GIT" rev-parse "HEAD^^{tree}")
+kind=final result=red cases=3 tree=$("$GIT" rev-parse "HEAD^{tree}")" HEAD
+verdict "refused:no note of a green run" "$(push_result origin dev refs/notes/lauf)" "S45 a green line for another tree beside a red one for this"
+note green; "$GIT" notes --ref=lauf append -m "kind=final result=red cases=3 tree=other" HEAD
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S45 a green line for this tree beside a red one for another"
+
+# S46: a pattern the tools cannot read finds nothing, so no push goes through.
+fresh; add_line docs/s46.md "a clean line"; note green
+cp "$ORIGIN/hooks/pre-receive.muster" "$WORK/muster.whole"
+cp "$TRACKED" "$WORK/tracked.whole"
+for broken in "access (token" "except docs/s46.md (token"; do
+    { cat "$WORK/muster.whole"; echo "$broken"; } > "$ORIGIN/hooks/pre-receive.muster"
+    verdict "refused:no patterns" "$(push_result origin dev refs/notes/lauf)" "S46 the gate with a pattern nobody can read: ${broken%% *}"
+    { cat "$WORK/tracked.whole"; echo "$broken"; } > "$TRACKED"
+    verdict refused "$(rules_reason "cannot be read")" "S46 rules.py with a pattern nobody can read: ${broken%% *}"
+done
+cp "$WORK/muster.whole" "$ORIGIN/hooks/pre-receive.muster"; cp "$WORK/tracked.whole" "$TRACKED"
+
+# S47: every step whose tool fails refuses the push. The gate is called
+# directly, with the objects of the clone beside those of the server and with
+# one tool that fails when its arguments hold a given text. The first call has
+# no broken tool and passes, so every refusal below comes from the tool.
+mkdir "$WORK/broken"
+for tool in git grep awk sed tr wc cat mv; do
+    printf '#!/bin/bash\ncase "%s $*" in $BREAK) exit "${BREAK_WITH:-2}" ;; esac\nexec %s "$@"\n' "$tool" "$(command -v "$tool")" > "$WORK/broken/$tool"
+    chmod 755 "$WORK/broken/$tool"
+done
+old="$("$GIT" rev-parse origin/dev)"
+gate_alone() {
+    local new; new="$("$GIT" rev-parse HEAD)"
+    printf '%s %s refs/heads/dev\n%s %s refs/notes/lauf' "$old" "$new" 0 "$("$GIT" rev-parse refs/notes/lauf)" \
+        | PATH="$WORK/broken:$PATH" GIT_DIR="$ORIGIN" GIT_ALTERNATE_OBJECT_DIRECTORIES="$REPO/.git/objects" \
+          "$ORIGIN/hooks/pre-receive" > "$WORK/out" 2>&1
+    if [ $? -eq 0 ]; then echo accepted; elif grep -q "tor: refused: " "$WORK/out"; then echo refused; else echo "unknown"; fi
+}
+export BREAK=none
+printf 'one\n' > docs/s47.md; "$GIT" add -A
+"$GIT" commit -q -m "Add a page"; add_line src/contract.rs "$L_DIGEST" "Hold the contract to its digest"; note green
+verdict accepted "$(gate_alone)" "S47 the lever: with whole tools the push goes through"
+for BREAK in 'git for-each-ref*' 'git rev-list*' 'git log*%an*' 'git log*%cn*' 'git log*%B*' 'git cat-file commit*' 'git cat-file blob*:docs*' \
+    'git cat-file blob*:src*' 'git *--name-status*' 'git *--text*' 'git ls-tree*' 'awk */^@@/*' 'awk *header-names*' 'tr *' 'wc *' \
+    'grep *access*/lines' 'grep *access*/message' 'grep *access*/header.*' 'grep *co-authored-by*' 'grep -vxE*lines' 'mv *' 'cat '; do
+    verdict refused "$(gate_alone)" "S47 a failing tool: $BREAK"
+done
+BREAK=none
+"$GIT" tag -a -m "A release" s47 HEAD
+tag_alone() {
+    printf '%s %s refs/tags/s47\n' 0 "$("$GIT" rev-parse s47)" \
+        | PATH="$WORK/broken:$PATH" GIT_DIR="$ORIGIN" GIT_ALTERNATE_OBJECT_DIRECTORIES="$REPO/.git/objects" \
+          "$ORIGIN/hooks/pre-receive" > "$WORK/out" 2>&1
+    if [ $? -eq 0 ]; then echo accepted; elif grep -q "tor: refused: " "$WORK/out"; then echo refused; else echo "unknown"; fi
+}
+verdict accepted "$(tag_alone)" "S47 the lever: with whole tools the tag goes through"
+for BREAK in 'git cat-file tag*' 'sed *tagger*' 'sed *1,/*' 'sed *object*' 'git cat-file -t*'; do
+    verdict refused "$(tag_alone)" "S47 a failing tool under a tag: $BREAK"
+done
+BREAK=none
+
+# S44: a message git shows only up to a NUL byte. The server of the witnesses
+# refuses such a commit before the gate sees it, so the gate is called directly.
+fresh
+S44="$(printf 'tree %s\nparent %s\nauthor %s <%s> %s +0000\ncommitter %s <%s> %s +0000\n\nAdd a line\0\n%s\n' \
+    "$("$GIT" rev-parse "HEAD^{tree}")" "$("$GIT" rev-parse HEAD)" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$(date +%s)" \
+    "$AUTHOR_NAME" "$AUTHOR_MAIL" "$(date +%s)" "$L_TOKEN" | "$GIT" hash-object -t commit -w --stdin --literally)"
+[ -n "$S44" ] || { echo "not measured: the commit of S44 cannot be written"; exit 2; }
+"$GIT" reset -q --hard "$S44"; note green
+verdict 0 "$("$GIT" log -1 --format=%B HEAD | grep -c api_key)" "S44 the lever: git does not show what stands behind it"
+got="$(gate_alone)"
+grep -q "tor: refused: not readable" "$WORK/out" && got="$got:not readable"
+verdict "refused:not readable" "$got" "S44 a commit with a NUL byte in its message"
+verdict refused "$(rules_verdict)" "S44 rules.py: a commit with a NUL byte in its message"
+
+# S48: a call without a ref checks nothing and says so. The last line of the
+# updates counts without its line end as well (S47 leaves it out).
+got="$(GIT_DIR="$ORIGIN" "$ORIGIN/hooks/pre-receive" 2>&1 < /dev/null)" && got="accepted: $got"
+case "$got" in "tor: refused: not measurable"*) got="refused:not measurable" ;; esac
+verdict "refused:not measurable" "$got" "S48 a call without any ref"
 
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]
