@@ -238,6 +238,38 @@ class Tables(unittest.TestCase):
             self.assertEqual(rules.check_crates({"a/Cargo.lock"}, None), ["a crate without approval in a/: zz-new"])
             self.assertEqual(rules.check_crates({"a/xCargo.lock", "Cargo.lock.md"}, None), [])
 
+    def test_what_a_checkout_holds_as_git_would_store_it(self):
+        with tempfile.TemporaryDirectory() as work:
+            at = lambda name: os.path.join(work, name)
+            for name, mode in (("plain", 0o644), ("run", 0o755), ("others", 0o645)):
+                with open(at(name), "w", encoding="utf-8"):
+                    pass
+                os.chmod(at(name), mode)
+            with open(at("text"), "w", encoding="utf-8") as handle:
+                handle.write("plain")
+            os.symlink("plain", at("link"))
+            os.symlink("nowhere", at("dangling"))
+            stored = {name: self.rules.stored(at(name)) for name in ("plain", "run", "others", "text", "link", "dangling", "missing")}
+        self.assertEqual([stored[name][0] for name in ("plain", "run", "others", "link", "dangling")],
+                         ["100644", "100755", "100644", "120000", "120000"])
+        self.assertIsNone(stored["missing"])
+        self.assertTrue(stored["plain"][1].startswith("e69de29bb2d1"))
+        self.assertEqual(stored["link"][1], stored["text"][1])
+
+    def test_a_checkout_that_cannot_be_listed_ends_the_run(self):
+        entry = "100644 blob a\tb\0"
+        for tree, files in (((1, entry), (0, "")), ((0, ""), (0, "")), ((0, entry), (1, ""))):
+            with self.subTest(tree=tree, files=files), \
+                    mock.patch.object(self.rules, "git", lambda name, *_: {"ls-tree": tree, "ls-files": files}.get(name, (0, ""))), \
+                    self.assertRaisesRegex(SystemExit, "cannot be compared"):
+                self.rules.check_checkout("a")
+
+    def test_a_file_that_gains_no_line_is_not_read_as_a_program(self):
+        for lines, found in (([], []), ([(1, "a = (")], ["cannot be read as Python: a.py"])):
+            with self.subTest(lines=lines), mock.patch.object(self.rules, "text_of", lambda *_: "a = ("), \
+                    mock.patch.object(self.rules, "added_lines", lambda *_: lines):
+                self.assertEqual(self.rules.check_file("a.py", None, []), found)
+
     def test_the_files_other_rules_hold_for(self):
         self.assertEqual([path for path in ("werkzeug/haken/test-haken.sh", "Cargo.lock", "src/contract.rs", "docs/a.md")
                           if self.rules.read_apart(path)], ["werkzeug/haken/test-haken.sh", "Cargo.lock", "src/contract.rs"])
