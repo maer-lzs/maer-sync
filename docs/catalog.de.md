@@ -87,9 +87,21 @@ Dass nur ein Lauf zur Zeit läuft, hält die Datei `katalog.db.lauf` neben dem K
 
 **Wenn die Seiten einer Quelle nicht enden.** Ein Durchlauf liest höchstens
 die Seiten, die seine Zählung verlangt, und zwei weitere, dazu die eine, die
-abgewiesen wird. Eine Quelle, die darüber hinaus antwortet oder einen Cursor
+abgewiesen wird; die vier per Scrape gelesenen Quellen dürfen das Zehnfache
+und zehn weitere brauchen. Keine Liste einer Quelle wird über tausendundeine
+Seiten hinaus gelesen (Musopen hat zwei Listen). Eine Quelle, die darüber hinaus antwortet oder einen Cursor
 ein zweites Mal nennt, wird mit `grund=Seiten(...)` abgewiesen; nichts wird
 geschrieben, und der Lauf wird später erneut versucht.
+
+**Was ein Lauf auslässt.** Ein Gutenberg-Lauf nennt die ausgefallenen
+Datensätze mit Grund (`ausgefallen=2/1100 ausfallgrund=Status(500):2`); ein
+Werk mit ausgefallenem Datensatz bleibt, wie es war, ein neues kommt mit dem
+nächsten vollen Durchlauf. Der Lauf endet vorzeitig, wenn der Spiegel um
+späteres Wiederkommen bittet, nach zehn Datensätzen in Folge ohne Antwort oder
+wenn mehr als ein Zehntel ausfiel. Ein Radio-Browser-Lauf nennt einen
+übergangenen Server (`uebergangen=...`). Jeder Lauf endet nach vier Stunden
+(`grund=Holen(Frist)`). Ein vorzeitig beendeter Lauf schreibt nichts und wird
+erneut versucht.
 
 **Ausschalten:** `docker compose --profile katalog stop maer-sync-abruf`,
 `MAER_SYNC_KATALOG` entfernen und `docker compose up -d`; die Katalog-Pfade

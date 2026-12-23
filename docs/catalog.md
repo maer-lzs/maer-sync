@@ -80,9 +80,20 @@ run has ended.
 One run at a time holds the file `katalog.db.lauf` beside the catalog.
 
 **When the pages of a source do not end.** A pass reads at most the pages
-its count calls for and two more, and the one that is refused. A source that answers past that, or names
-a cursor a second time, is refused with `grund=Seiten(...)`; nothing is
-written, and the run is tried again later.
+its count calls for and two more, and the one that is refused; the four
+sources read by scrape may take ten times their pages and ten more. No list of
+a source is read past a thousand and one pages (Musopen has two lists). A
+source that answers past that, or names a cursor a second time, is refused
+with `grund=Seiten(...)`; nothing is written, and the run is tried again later.
+
+**What a run leaves out.** A Gutenberg run names the records that failed and
+why (`ausgefallen=2/1100 ausfallgrund=Status(500):2`); a work whose record
+failed stays as it was, a new one comes with the next full pass. The run ends
+early when the mirror asks to come back later, after ten records in a row
+without an answer, or when more than a tenth failed. A Radio Browser run names
+a server it went past (`uebergangen=...`). Every run ends after four hours
+(`grund=Holen(Frist)`). A run that ends early writes nothing and is tried
+again.
 
 **Switch it off:** `docker compose --profile katalog stop maer-sync-abruf`,
 unset `MAER_SYNC_KATALOG`, and `docker compose up -d`; the catalog paths
