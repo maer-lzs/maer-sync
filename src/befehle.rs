@@ -152,6 +152,20 @@ pub fn befehl_account(owner: Option<&str>) -> i32 {
     }
 }
 
+/// The name of an account as a piece of the name of a file. Letters, digits and
+/// a few marks stand as they are, every other byte as `%` and its number, so no
+/// name leads out of the folder and two names never read the same. One that is
+/// too long for a file is cut and closed with `%~` and its digest.
+fn name_in_file(owner: &str) -> String {
+    const MOST: usize = 96;
+    let whole: String = owner.bytes().map(|b| match b {
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'_' | b'@' | b'-' => char::from(b).to_string(),
+        b => format!("%{b:02X}"),
+    }).collect();
+    if whole.len() <= MOST { return whole; }
+    format!("{}%~{}", &whole[..MOST / 3], crate::authorization::token_digest(owner))
+}
+
 /// `account-remove <owner>`, but only after a dated backup that has rehearsed
 /// its own return: a slip in the name must not cost a history there is no way
 /// back to.
@@ -169,7 +183,7 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         return 2;
     };
     let db = db_pfad();
-    let kopie = format!("{db}.before-remove-{owner}-{}.sqlite", clock::mark());
+    let kopie = format!("{db}.before-remove-{}-{}.sqlite", name_in_file(owner), clock::mark());
     let mut laden = match Store::open_existing(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
