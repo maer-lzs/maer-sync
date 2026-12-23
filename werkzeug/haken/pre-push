@@ -40,8 +40,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     esac
     tree="$(git rev-parse "$local_sha^{tree}")"
     note="$(git notes --ref=lauf show "$local_sha" 2>/dev/null)"
-    cases="$(printf '%s\n' "$note" | sed -n 's/.*cases=\([0-9][0-9]*\).*/\1/p' | head -1)"
-    printf '%s\n' "$note" | grep "kind=final" | grep "result=green" | grep -q "tree=$tree" && [ "${cases:-0}" -gt 0 ] \
+    # One line of the note says all of it: a note can hold more than one run.
+    printf '%s\n' "$note" | grep "kind=final" | grep "result=green" | grep "tree=$tree" | grep -q "cases=[1-9]" \
         || refuse "$remote_ref needs the note of a green run at $(git rev-parse --short "$local_sha")"
     if [ "$remote_sha" = "$zero" ]; then range=("$local_sha" --not --remotes=origin); else range=("$remote_sha..$local_sha"); fi
     commits="$(git rev-list "${range[@]}")" || refuse "the commits of $remote_ref cannot be listed"
