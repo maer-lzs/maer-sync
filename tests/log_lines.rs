@@ -63,6 +63,70 @@ fn a_value_of_the_caller_stays_one_value_of_one_line() {
     }
 }
 
+/// What stands for a person, in every place of a sign-in and of a change of
+/// password, through every answer both have. None of it stands in a line, as it
+/// came or taken apart.
+#[test]
+fn no_answer_to_a_sign_in_leaves_what_was_offered_in_the_log() {
+    use maer_sync::wege::base64;
+    let marks = |n: u8| (format!("offered-secret-{n}"), [n; 32]);
+    let ((secret, proof), (_, new)) = (marks(201), marks(202));
+    let salt = [203u8; 16];
+    let (b, bn, bs) = (base64(&proof), base64(&new), base64(&salt));
+    let goal = |proof: &str, salt: &str| json!({ "proof": proof, "salt": salt, "kdf": "pbkdf2-hmac-sha256", "rounds": 600_000 });
+    let long = "x".repeat(maer_sync::load::SIGN_IN_BODY);
+    // The account in one of its states, what is sent, and the answers of both paths.
+    let current = |v: serde_json::Value| json!({ "owner": "anna", "current": v, "new": goal(&bn, &bs) }).to_string();
+    let token = |mut v: serde_json::Value| { v["owner"] = json!("anna"); v.to_string() };
+    let cases: Vec<(&str, &str, String, u16)> = vec![
+        ("", "/v1/token", format!("{{\"secret\": \"{secret}\", "), 400),
+        ("", "/v1/token", json!({ "secret": secret, "proof": b }).to_string(), 400),
+        ("", "/v1/token", token(json!({ "proof": secret })), 400),
+        ("", "/v1/token", token(json!({ "proof": base64(&proof[..31]) })), 400),
+        ("", "/v1/token", token(json!({ "secret": secret })), 401),
+        ("", "/v1/token", token(json!({ "proof": b })), 401),
+        ("", "/v1/token", token(json!({ "secret": secret, "fill": long })), 413),
+        ("reset", "/v1/token", String::new(), 428),
+        ("locked", "/v1/token", token(json!({ "secret": secret, "proof": b })), 429),
+        ("", "/v1/password", format!("{{\"current\": {{\"secret\": \"{secret}\"}}, "), 400),
+        ("", "/v1/password", current(json!({ "secret": secret, "proof": b })), 400),
+        ("", "/v1/password", current(json!({ "proof": secret })), 400),
+        ("", "/v1/password", json!({ "owner": "anna", "current": { "secret": secret }, "new": goal(&secret, &bs) }).to_string(), 400),
+        ("", "/v1/password", json!({ "owner": "anna", "current": { "secret": secret }, "new": goal(&bn, &secret) }).to_string(), 400),
+        ("", "/v1/password", current(json!({ "secret": secret })), 401),
+        ("", "/v1/password", current(json!({ "proof": b })), 401),
+        ("", "/v1/password", current(json!({ "secret": format!("{secret}{long}") })), 413),
+        ("locked", "/v1/password", current(json!({ "secret": secret })), 429),
+        ("", "/v1/password", current(json!({ "secret": SECRET })), 200),
+    ];
+    for (state, path, body, status) in cases {
+        let mut h = Host::new();
+        let mut s = h.session();
+        let (mut body, mut held) = (body, vec![secret.clone(), SECRET.to_string()]);
+        match state {
+            "reset" => {
+                let once = h.app.store.zuruecksetzen("anna").unwrap().unwrap();
+                body = json!({ "owner": "anna", "secret": once }).to_string();
+                held.push(once);
+            }
+            "locked" => for _ in 0..maer_sync::versuche::GRENZE {
+                h.ask(&mut s, "POST", "/v1/token", None, sign_in("anna", "wrong").to_string().as_bytes());
+            },
+            _ => {}
+        }
+        for bytes in [&proof[..], &new, &salt] {
+            held.extend([base64(bytes), maer_sync::authorization::hex(&bytes[..8]), format!("{:?}", &bytes[..8]).trim_end_matches(']').to_string()]);
+        }
+        h.lines();
+        assert_eq!(h.ask(&mut s, "POST", path, None, body.as_bytes()).0, status, "{path} {state}: {}", &body[..body.len().min(200)]);
+        let (access, other) = h.lines();
+        assert_eq!(access.len(), 1);
+        for line in access.iter().chain(&other) {
+            for value in &held { assert!(!line.contains(value), "{path} {status}: {line}"); }
+        }
+    }
+}
+
 /// An operator may give an account any name, and what is refused of its writes
 /// names it.
 #[test]
