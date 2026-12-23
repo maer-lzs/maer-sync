@@ -633,3 +633,36 @@ fn many_new_keys_at_once_lose_none() {
     (held.sort(), made.sort());
     assert_eq!(held, made);
 }
+
+/// The account goes only when a new file lies there and has been rehearsed.
+#[test]
+fn a_removal_whose_backup_fails_removes_nothing_and_leaves_what_lies_there() {
+    let whole = |p: &Place, db: &Path| {
+        let s = Store::open(db.to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        assert_eq!(accounts_in(db), ["anna", "bodo"]);
+        assert_eq!(s.current("anna", "stands", "g1").unwrap().unwrap().body, b"abcdefgh");
+        assert!(p.holding("im-entstehen").is_empty());
+    };
+    // The rehearsal has nowhere to open the copy.
+    let p = Place::with_two();
+    assert_eq!(p.run(&["account-remove", "bodo"]).status.code(), Some(0));
+    p.account("bodo");
+    let kept = p.holding(".before-remove-");
+    let blocked = p.0.join("no-directory");
+    std::fs::write(&blocked, b"").unwrap();
+    let o = p.command(&p.store(), &blocked, &["account-remove", "anna"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("did not open as a store") && said(&o).contains("nothing removed"), "{}", said(&o));
+    assert!(p.holding(".before-remove-") == kept, "neither a new file nor a changed one");
+    whole(&p, &p.store());
+
+    // The copy cannot be made: its name would be longer than a file may have.
+    let long = p.0.join(format!("{}.sqlite", "s".repeat(230)));
+    let o = p.command(&p.store(), &p.0.join("tmp"), &["backup", long.to_str().unwrap()]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    std::fs::copy(p.store(), &long).unwrap();
+    let o = p.command(&long, &p.0.join("tmp"), &["account-remove", "anna"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("did not get written") && said(&o).contains("nothing removed"), "{}", said(&o));
+    whole(&p, &long);
+}

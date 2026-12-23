@@ -117,12 +117,47 @@ impl CopyBeside {
     /// Take the place of what lies at the target. The bytes are on the disk
     /// first: a rename that survives a power cut its content did not survive
     /// would trade a good backup for an empty one.
-    pub fn put_in_place(mut self) -> Result<(), StoreError> {
+    pub fn put_in_place(mut self) -> Result<(), StoreError> { self.place() }
+
+    fn place(&mut self) -> Result<(), StoreError> {
+        let folder = std::path::Path::new(&self.target).parent()
+            .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
         std::fs::File::open(&self.beside).and_then(|f| f.sync_all())
             .and_then(|()| std::fs::rename(&self.beside, &self.target))
+            .and_then(|()| std::fs::File::open(folder)?.sync_all())
             .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))?;
         self.placed = true;
         Ok(())
+    }
+
+    /// The same, but never over anything: a name that is taken is counted up.
+    /// Gives back the name it got.
+    pub fn put_at_a_new_name(mut self) -> Result<String, StoreError> {
+        self.target = new_file(&self.target, ".sqlite")
+            .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))?.0;
+        // The name is ours, and empty until the copy takes it.
+        if let Err(e) = self.place() {
+            let _ = std::fs::remove_file(&self.target);
+            return Err(e);
+        }
+        Ok(self.target.clone())
+    }
+}
+
+/// Make a file nobody has yet, readable for its owner alone: `path`, or with
+/// `-2`, `-3` and so on before `end`. Making it is what tells whether the name
+/// is free; looking first would let two find the same one.
+pub fn new_file(path: &str, end: &str) -> std::io::Result<(String, std::fs::File)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let (stem, end) = path.strip_suffix(end).map_or((path, ""), |s| (s, end));
+    let mut name = path.to_string();
+    let mut n = 2;
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&name) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => name = format!("{stem}-{n}{end}"),
+            made => return made.map(|f| (name, f)),
+        }
+        n += 1;
     }
 }
 
@@ -215,7 +250,18 @@ impl Store {
         Ok(s)
     }
 
+    /// A new store or an older one is laid out by one at a time, and in one step.
     fn lay_out(&self) -> Result<(), StoreError> {
+        if Self::form_of(&self.db).is_ok_and(|f| f == Some(SCHEMA)) {
+            return self.lay_out_what_is_missing();
+        }
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        let done = self.lay_out_what_is_missing().and_then(|()| Ok(self.db.execute_batch("COMMIT")?));
+        if done.is_err() { let _ = self.db.execute_batch("ROLLBACK"); }
+        done
+    }
+
+    fn lay_out_what_is_missing(&self) -> Result<(), StoreError> {
         self.db.execute_batch(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")?;
         let found = Self::form_of(&self.db)?;
@@ -467,9 +513,10 @@ impl Store {
         // `VACUUM INTO` refuses a target that is there. An operator who backs up to
         // the SAME path every day needs the second day to work as well, so the copy is
         // written beside it and renamed. The old backup stays whole until the new one
-        // is.
-        let daneben = format!("{pfad}.im-entstehen-{}", std::process::id());
-        let _ = std::fs::remove_file(&daneben);
+        // is. Its name is drawn: the number of this program is the same in two
+        // containers, and each would take the working file of the other.
+        let drawn = crate::authorization::zufall(8).map_err(StoreError::Refused)?;
+        let daneben = format!("{pfad}.im-entstehen-{}", crate::authorization::hex(&drawn));
         // The working file exists before anything is in it, and belongs to this
         // user alone. SQLite takes an empty one. Where it cannot be made, SQLite
         // fails at the same place and says it in its own words.
@@ -534,6 +581,12 @@ impl Store {
         self.db.execute("INSERT INTO accounts (owner, secret, made_at) VALUES (?1, ?2, ?3)",
                         params![owner, form, crate::clock::seconds()])?;
         Ok(())
+    }
+
+    /// Whether there is an account of this name, or documents under it.
+    pub fn knows(&self, owner: &str) -> Result<bool, StoreError> {
+        Ok(self.db.query_row("SELECT EXISTS (SELECT 1 FROM accounts WHERE owner=?1) \
+OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0))?)
     }
 
     /// Take away an account and everything under it: the documents, then the

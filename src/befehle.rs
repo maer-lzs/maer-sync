@@ -48,8 +48,22 @@ pub fn backup_and_rehearse(lebend: &Store, kopie: &str) -> RestoreVerdict {
 /// The same, with something that happens between the sizes and the copy. For
 /// witnesses: that is where a device writes.
 pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
+    rehearsed(lebend, &Target::Over(kopie), between).0
+}
+
+/// Where a copy goes.
+enum Target<'a> {
+    /// To this place, over the backup of yesterday: a schedule names one place
+    /// for every day.
+    Over(&'a str),
+    /// To this name or one counted up, never over anything.
+    New(&'a str),
+}
+
+/// The verdict, and the place the copy got if it got one.
+fn rehearsed(lebend: &Store, kopie: &Target, between: &mut dyn FnMut()) -> (RestoreVerdict, Option<String>) {
     let first = one_backup(lebend, kopie, between);
-    if first.outcome != crate::restore::DIFFERS {
+    if first.0.outcome != crate::restore::DIFFERS {
         return first;
     }
     // A device may have written between the sizes and the copy: then the copy is
@@ -69,25 +83,24 @@ pub fn rehearsal_folder(parent: &Path) -> std::io::Result<std::path::PathBuf> {
     Ok(folder)
 }
 
-fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
+fn one_backup(lebend: &Store, target: &Target, between: &mut dyn FnMut()) -> (RestoreVerdict, Option<String>) {
+    let (Target::Over(kopie) | Target::New(kopie)) = *target;
+    let none = |held: Option<&BTreeMap<String, i64>>, why: String| (restore_verdict(held, None, Some(&why)), None);
     let gesichert: BTreeMap<String, i64> = match lebend.sizes() {
         Ok(g) => g,
-        Err(e) => return restore_verdict(None, None,
-            Some(&format!("the copy did not get written: {e}"))),
+        Err(e) => return none(None, format!("the copy did not get written: {e}")),
     };
     between();
     let beside = match lebend.copy_beside(kopie) {
         Ok(c) => c,
-        Err(e) => return restore_verdict(None, None,
-            Some(&format!("the copy did not get written: {e}"))),
+        Err(e) => return none(None, format!("the copy did not get written: {e}")),
     };
 
     // Opened in a folder of its own, the way a return would open it, and through
     // the same check of its form as every store.
     let wegwerf = match rehearsal_folder(&std::env::temp_dir()) {
         Ok(w) => w,
-        Err(e) => return restore_verdict(Some(&gesichert), None,
-            Some(&format!("the copy did not open as a store: {e}"))),
+        Err(e) => return none(Some(&gesichert), format!("the copy did not open as a store: {e}")),
     };
     let zurueck = wegwerf.join("restored.sqlite");
     let ergebnis = (|| -> Result<BTreeMap<String, i64>, String> {
@@ -99,19 +112,21 @@ fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> Restore
     let _ = std::fs::remove_dir_all(&wegwerf);
 
     let gelesen = match ergebnis {
-        Err(e) => return restore_verdict(Some(&gesichert), None,
-            Some(&format!("the copy did not open as a store: {e}"))),
+        Err(e) => return none(Some(&gesichert), format!("the copy did not open as a store: {e}")),
         Ok(g) => g,
     };
     let urteil = restore_verdict(Some(&gesichert), Some(&gelesen), None);
     let empty = gesichert.is_empty() && gelesen.is_empty();
-    if urteil.passed() || (empty && !Path::new(kopie).exists()) {
-        if let Err(e) = beside.put_in_place() {
-            return restore_verdict(None, None,
-                Some(&format!("the copy did not get written: {e}")));
-        }
+    let placed = match target {
+        Target::Over(_) if urteil.passed() || (empty && !Path::new(kopie).exists()) =>
+            beside.put_in_place().map(|()| kopie.to_string()),
+        Target::New(_) if urteil.passed() || empty => beside.put_at_a_new_name(),
+        _ => return (urteil, None),
+    };
+    match placed {
+        Ok(name) => (urteil, Some(name)),
+        Err(e) => none(None, format!("the copy did not get written: {e}")),
     }
-    urteil
 }
 
 /// `backup <kopie.sqlite>`
@@ -195,6 +210,13 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
+    // Asked before the backup: without the account there is nothing to guard, and
+    // a copy without it would only stand beside the one that has it.
+    match laden.knows(owner) {
+        Ok(true) => {}
+        Ok(false) => { println!("no account named '{owner}', nothing removed"); return 0; }
+        Err(e) => { eprintln!("refused: the store could not be read ({e}); nothing removed"); return 1; }
+    }
     let hatte_dokumente = match laden.sizes() {
         Ok(s) => !s.is_empty(),
         Err(e) => {
@@ -202,15 +224,20 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
             return 1;
         }
     };
-    let urteil = backup_and_rehearse(&laden, &kopie);
-    if !urteil.passed() && (hatte_dokumente || !Path::new(&kopie).exists()) {
+    let (urteil, kept) = rehearsed(&laden, &Target::New(&kopie), &mut || ());
+    let Some(kopie) = kept.filter(|_| urteil.passed() || !hatte_dokumente) else {
         eprintln!("refused: the safety backup did not verify ({}); nothing removed",
                   urteil.reason);
         return 1;
-    }
+    };
     match laden.remove_account(owner) {
         Err(e) => { eprintln!("refused: {e}"); 1 }
-        Ok((0, _)) => { println!("no account named '{owner}' (backup at {kopie} kept)"); 0 }
+        // Another removal was faster, and has a backup of its own.
+        Ok((0, 0)) => { println!("no account named '{owner}' (backup at {kopie} kept)"); 0 }
+        Ok((0, dokumente)) => {
+            println!("no account named '{owner}', but documents under that name dropped: {dokumente}; backup at {kopie}");
+            0
+        }
         Ok((_, dokumente)) => {
             println!("account {owner} removed, documents dropped: {dokumente} \
 (its tokens fell with it); backup at {kopie}");

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use crate::authorization::{hex, zufall};
 use crate::clock;
 use crate::identity::{decide, fingerprint, public_of, refused_beside, Standing};
-use crate::store::Store;
+use crate::store::{new_file, Store};
 use crate::wege::{base64, base64_lesen};
 
 pub const KEY_NAME: &str = "identity.key";
@@ -144,8 +144,22 @@ fn kept_beside(place: &Path, fingerprint_of: &str) -> Option<String> {
 
 fn file_name(place: &Path) -> &str { place.file_name().and_then(|n| n.to_str()).unwrap_or(KEY_NAME) }
 
+/// One at a time: whoever changes who this service is holds the store until the
+/// file and the memory of the store say the same.
+fn alone<T>(laden: &mut Store, work: impl FnOnce(&mut Store) -> Result<T, RefusedToServe>) -> Result<T, RefusedToServe> {
+    let failed = |e| RefusedToServe(format!("the store cannot be written ({e})"));
+    laden.db.execute_batch("BEGIN IMMEDIATE").map_err(failed)?;
+    let done = work(laden).and_then(|v| laden.db.execute_batch("COMMIT").map(|()| v).map_err(failed));
+    if done.is_err() { let _ = laden.db.execute_batch("ROLLBACK"); }
+    done
+}
+
 /// The key this service answers with, or a refusal.
-pub fn open_identity(laden: &mut Store, pfad: &Path)
+pub fn open_identity(laden: &mut Store, pfad: &Path) -> Result<([u8; 32], String), RefusedToServe> {
+    alone(laden, |laden| identity_of(laden, pfad))
+}
+
+fn identity_of(laden: &mut Store, pfad: &Path)
     -> Result<([u8; 32], String), RefusedToServe>
 {
     let privat = read_key(pfad)?;
@@ -205,10 +219,16 @@ device will have to accept again, run `key --new`.", pfad.display())));
 
 /// Make a new identity, on purpose.
 ///
-/// **The old key file is KEPT**, with a date in its name: a slip can then be
-/// taken back. A second time within the same second would meet the same name and
-/// is counted up.
+/// **The old key file is KEPT** as a copy with a date in its name: a slip can
+/// then be taken back. A name that is taken is counted up. The old key stays at
+/// its place until the new one takes it, so there is always one.
 pub fn make_new(laden: &mut Store, pfad: &Path)
+    -> Result<(String, Option<String>, Option<String>), RefusedToServe>
+{
+    alone(laden, |laden| new_identity(laden, pfad))
+}
+
+fn new_identity(laden: &mut Store, pfad: &Path)
     -> Result<(String, Option<String>, Option<String>), RefusedToServe>
 {
     let war = laden.remembered_key()
@@ -216,23 +236,21 @@ pub fn make_new(laden: &mut Store, pfad: &Path)
     let mut neu = [0u8; 32];
     neu.copy_from_slice(&zufall(32).map_err(RefusedToServe)?);
     let gefunden = fingerprint(&public_of(&neu)).map_err(RefusedToServe)?;
-    // The new key is on the disk before the old one moves aside.
+    // Both are on the disk before the new one takes the place.
     let fresh = lay_beside(pfad, &neu)?;
     let mut behalten = None;
     if pfad.try_exists().map_err(|e| RefusedToServe(format!(
         "whether there is a key file at {} cannot be told ({e})", pfad.display())))? {
-        let marke = clock::mark();
-        let name = file_name(pfad);
-        let mut ziel = pfad.with_file_name(format!("{name}.was-{marke}"));
-        let mut n = 2;
-        while ziel.exists() {
-            ziel = pfad.with_file_name(format!("{name}.was-{marke}-{n}"));
-            n += 1;
-        }
-        std::fs::rename(pfad, &ziel).map_err(|e| RefusedToServe(format!(
-            "the previous key at {} could not be kept ({e}); nothing was replaced",
-            pfad.display())))?;
-        behalten = Some(ziel.display().to_string());
+        let failed = |e: std::io::Error| RefusedToServe(format!(
+            "the previous key at {} could not be kept ({e}); nothing was replaced", pfad.display()));
+        let old = std::fs::read(pfad).map_err(failed)?;
+        let name = pfad.with_file_name(format!("{}.was-{}", file_name(pfad), clock::mark()));
+        let (ziel, mut file) = new_file(&name.display().to_string(), "").map_err(failed)?;
+        file.write_all(&old).and_then(|()| file.sync_all()).map_err(|e| {
+            let _ = std::fs::remove_file(&ziel);
+            failed(e)
+        })?;
+        behalten = Some(ziel);
     }
     fresh.put_in_place()?;
     laden.remember_key(&gefunden)

@@ -274,6 +274,11 @@ VALUES ('anna', 'stands', '', 1, ?1, 1, 0)", [&b"{\"a\": 1}"[..]]).unwrap();
             continue;
         }
         assert_eq!(out.status.code().map(i64::from), wanted["ausgang"].as_i64(), "{name}: {said:?}");
+        // And a removal asks for the account before it makes a backup.
+        if name == "account-remove auf eines, das es nicht gibt" {
+            assert_eq!((out.status.code(), said[0].as_str()), (Some(0), "no account named 'niemand', nothing removed"), "{name}");
+            continue;
+        }
         // Its own words where the table has those of another reader of arguments.
         if wanted.get("satz_von").is_some() {
             assert!(said[1].starts_with(&format!("usage: maer-sync {}", words[0])), "{name}: {said:?}");
