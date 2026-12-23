@@ -102,31 +102,6 @@ fn many_names_from_one_address_meet_a_limit_and_another_address_does_not() {
     assert_eq!(v.begin("another", "a", maer_sync::versuche::FENSTER_S + 1.0), Entry::Open, "the window runs out");
 }
 
-/// The request inside a session counts for the address its envelope came from.
-/// What the inner request says of an address is written by the caller.
-#[test]
-fn a_sealed_sign_in_counts_for_the_address_behind_the_proxy() {
-    let mut h = Host::new();
-    h.app.vertraute_proxys = vec!["10.89.12.1".parse().unwrap()];
-    let sign_in = |h: &mut Host, real: &str, inner: Option<&str>, secret: &str| {
-        let mut s = h.session();
-        let mut headers = json!({});
-        if let Some(i) = inner { headers["x-real-ip"] = json!(i); }
-        let body = json!({ "owner": "anna", "secret": secret }).to_string();
-        let frame = maer_sync::frames::pack(&json!({ "method": "POST", "target": "/v1/token", "headers": headers }), body.as_bytes()).unwrap();
-        let mut a = outer(&s.send.encrypt_with_ad(b"", &frame).unwrap(), Some(&s.name)).mit_kopf("x-real-ip", real);
-        a.client = Some("10.89.12.1:60870".into());
-        let answer = match h.app.begin(a) { Step::Done(a) => a, Step::Derive(p) => h.derive(p) };
-        open(&mut s, &answer).0
-    };
-    for n in 0..GRENZE {
-        let inner = format!("203.0.113.{n}");
-        assert_eq!(sign_in(&mut h, "198.51.100.1", Some(&inner), "wrong"), 401, "attempt {n}");
-    }
-    assert_eq!(sign_in(&mut h, "198.51.100.1", Some("203.0.113.200"), SECRET), 429, "a name of its own changes nothing");
-    assert_eq!(sign_in(&mut h, "198.51.100.2", Some("198.51.100.1"), SECRET), 200, "another address is free");
-}
-
 #[test]
 fn a_success_does_not_clear_the_count_of_the_address() {
     let mut v = Versuche::neu();

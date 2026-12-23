@@ -18,6 +18,8 @@ use maer_sync::handshake::{CipherState, HandshakeState};
 use maer_sync::identity::public_of;
 use maer_sync::load::{CONNECTIONS, DERIVATIONS, FIRST_LINE_WAIT, HEAD_WAIT, PACE, PACE_UNPROVEN, PER_ADDRESS, PIECE,
                       POT_BYTES, SMALL_BODY};
+use maer_sync::katalog::Katalog;
+use maer_sync::versuche::GRENZE;
 use maer_sync::wege::App;
 use maer_sync::wire::Dienst;
 use serde_json::{json, Value};
@@ -38,7 +40,7 @@ fn block<F: std::future::Future>(f: F) -> F::Output {
         .expect("the witness waits for something that does not come")
 }
 
-struct Service { wire: Arc<Dienst>, key: [u8; 32], token: String, log: Arc<Mutex<String>>, _files: Files }
+struct Service { wire: Arc<Dienst>, key: [u8; 32], token: String, log: Arc<Mutex<String>>, files: Files }
 
 impl Service {
     fn new() -> Self { Self::with(|_| {}) }
@@ -51,7 +53,7 @@ impl Service {
         let log = Arc::new(Mutex::new(String::new()));
         let into = Arc::clone(&log);
         let wire = Dienst::new(h.app, Box::new(move |l| { let mut s = into.lock().unwrap(); s.push_str(l); s.push('\n'); }));
-        Service { wire: wire.unwrap_or_else(|e| panic!("{e}")), key: h.key, token, log, _files: h.files }
+        Service { wire: wire.unwrap_or_else(|e| panic!("{e}")), key: h.key, token, log, files: h.files }
     }
     fn connect(&self, peer: &str) -> Caller {
         let (here, there) = tokio::io::duplex(64 * 1024);
@@ -62,6 +64,10 @@ impl Service {
     fn bearer(&self) -> String {
         let token = &self.token;
         header("authorization", &format!("Bearer {token}")) + &header("x-maer-format", "1")
+    }
+    /// Something at the store, beside the service.
+    fn at_the_store(&self, what: &str) {
+        rusqlite::Connection::open(&self.files.0).unwrap().execute_batch(what).unwrap();
     }
     async fn session(&self, peer: &str) -> Device {
         let mut wire = self.connect(peer);
@@ -123,17 +129,50 @@ impl Device {
     fn seal(&mut self, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> Vec<u8> {
         let mut headers = json!({ "x-maer-format": "1" });
         if let Some(t) = token { headers["authorization"] = json!(format!("Bearer {t}")); }
+        self.seal_with(method, target, headers, body)
+    }
+    fn seal_with(&mut self, method: &str, target: &str, headers: Value, body: &[u8]) -> Vec<u8> {
         self.send.encrypt_with_ad(b"", &pack(&json!({ "method": method, "target": target, "headers": headers }), body).unwrap()).unwrap()
     }
     fn open(&mut self, r: &Reply) -> (u16, Value) {
+        let inner = self.open_whole(r);
+        (inner.status, serde_json::from_slice(&inner.body).unwrap_or(Value::Null))
+    }
+    /// The answer inside, in the form one in the clear has.
+    fn open_whole(&mut self, r: &Reply) -> Reply {
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         let (head, body) = unpack(&self.receive.decrypt_with_ad(b"", &r.body).unwrap()).unwrap();
-        (head["status"].as_u64().unwrap() as u16, serde_json::from_slice(&body).unwrap_or(Value::Null))
+        let lines = head["headers"].as_object().unwrap().iter().map(|(k, v)| format!("{}: {}\n", k.to_lowercase(), v.as_str().unwrap()));
+        Reply { status: head["status"].as_u64().unwrap() as u16, head: lines.collect(), body }
     }
     async fn ask(&mut self, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> (u16, Value) {
         let sealed = self.seal(method, target, token, body);
         let r = self.wire.ask("POST", "/v1/session", &self.envelope(), &sealed).await.unwrap();
         self.open(&r)
+    }
+}
+
+/// A caller in the clear, or one inside a session, that asks the same.
+enum Way { Clear(Caller), Sealed(Box<Device>) }
+
+impl Way {
+    async fn both(s: &Service) -> [(&'static str, Way); 2] {
+        [("in the clear", Way::Clear(s.connect("198.51.100.1:1000"))),
+         ("inside a session", Way::Sealed(Box::new(s.session("198.51.100.1:1001").await)))]
+    }
+    async fn ask(&mut self, method: &str, target: &str, headers: &[(&str, &str)], body: &[u8]) -> Reply {
+        match self {
+            Way::Clear(c) => {
+                let lines: String = headers.iter().map(|(k, v)| header(k, v)).collect();
+                c.ask(method, target, &lines, body).await.unwrap()
+            }
+            Way::Sealed(d) => {
+                let map: serde_json::Map<String, Value> = headers.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+                let sealed = d.seal_with(method, target, Value::Object(map), body);
+                let r = d.wire.ask("POST", "/v1/session", &d.envelope(), &sealed).await.unwrap();
+                d.open_whole(&r)
+            }
+        }
     }
 }
 
@@ -146,6 +185,125 @@ fn document(size: usize) -> Vec<u8> {
 
 /// Until everything that can go on without the clock has.
 async fn settle() { for _ in 0..2000 { tokio::task::yield_now().await; } }
+
+// ------------------------------------------------ From the wire to the rules and back
+
+/// What a rule decides by has to reach it, and what it says has to reach the
+/// caller, on both ways: method, path, query, each header, the body.
+#[test]
+fn every_part_of_a_request_reaches_its_rule_and_every_part_of_an_answer_its_caller() {
+    block(async {
+        let s = Service::new();
+        let token = s.token.clone();
+        let holder = format!("Bearer {token}");
+        for (way, mut w) in Way::both(&s).await {
+            let scope = if way == "in the clear" { "a%3A1" } else { "b%3A1" };
+            let target = format!("/v1/doc/stands?scope={scope}");
+            let auth = ("Authorization", holder.as_str());
+            let put: Vec<(Vec<(&str, &str)>, Vec<u8>, u16, Option<&str>)> = vec![
+                (vec![], document(1000), 401, None),
+                (vec![auth], document(1000), 400, None),
+                (vec![auth, ("X-Maer-Format", "0")], document(1000), 400, None),
+                (vec![auth, ("X-Maer-Format", "3")], b"no document".to_vec(), 400, None),
+                (vec![auth, ("X-Maer-Format", "3")], document(1000), 200, Some("1")),
+                (vec![auth, ("X-Maer-Format", "3")], document(1000), 412, Some("1")),
+                (vec![auth, ("X-Maer-Format", "3"), ("If-Match", "7")], document(1000), 412, Some("1")),
+                (vec![auth, ("X-Maer-Format", "2"), ("If-Match", "1")], document(1000), 409, Some("1")),
+                (vec![auth, ("X-Maer-Format", "3"), ("If-Match", "1")], document(499), 409, Some("1")),
+                (vec![auth, ("X-Maer-Format", "3"), ("If-Match", "1"), ("X-Maer-Declared-Shrink", "0")], document(9), 409, Some("1")),
+                (vec![auth, ("X-Maer-Format", "3"), ("If-Match", "1"), ("X-Maer-Declared-Shrink", "1")], document(9), 200, Some("2")),
+            ];
+            for (n, (headers, body, status, etag)) in put.iter().enumerate() {
+                let r = w.ask("PUT", &target, headers, body).await;
+                assert_eq!((r.status, r.header("etag").as_deref()), (*status, *etag), "{way}, write {n}: {}", String::from_utf8_lossy(&r.body));
+            }
+            let r = w.ask("GET", &target, &[auth], b"").await;
+            assert_eq!((r.status, r.body.as_slice()), (200, &document(9)[..]), "{way}");
+            assert_eq!((r.header("etag").as_deref(), r.header("x-maer-format").as_deref()), (Some("2"), Some("3")), "{way}");
+            assert_eq!(r.header("content-type").as_deref(), Some("application/octet-stream"), "{way}");
+            assert_eq!(w.ask("GET", "/v1/doc/stands?scope=other", &[auth], b"").await.status, 404, "{way}");
+            assert_eq!(w.ask("DELETE", &target, &[auth], b"").await.status, 405, "{way}");
+            let r = w.ask("GET", "/v1/docs/stands", &[auth], b"").await;
+            let listed: Value = serde_json::from_slice(&r.body).unwrap();
+            assert!(listed["documents"].as_array().unwrap().iter().any(|d| d["scope"] == scope.replace("%3A", ":") && d["version"] == "2"), "{way}: {listed}");
+        }
+    });
+}
+
+/// What the store could not do is said as that on both ways, and never as
+/// "there is nothing" or "you may not".
+#[test]
+fn a_store_that_does_not_answer_reaches_the_caller_as_that() {
+    for (damage, others, tokens_hold) in [("ALTER TABLE tokens RENAME TO gone", 500, false), ("ALTER TABLE documents RENAME TO gone", 500, true)] {
+        block(async {
+            let s = Service::new();
+            let holder = format!("Bearer {}", s.token);
+            let ways = Way::both(&s).await;
+            s.at_the_store(damage);
+            for (way, mut w) in ways {
+                for (method, target) in [("GET", "/v1/doc/stands"), ("PUT", "/v1/doc/stands"), ("GET", "/v1/docs/stands")] {
+                    let r = w.ask(method, target, &[("authorization", &holder), ("x-maer-format", "1")], b"{}").await;
+                    assert_eq!((r.status, r.body.len()), (others, 0), "{way}: {method} {target}, {damage}");
+                    assert!(r.header("www-authenticate").is_none(), "{way}: {method} {target}");
+                }
+                assert_eq!(w.ask("GET", "/v1/unknown", &[("authorization", &holder)], b"").await.status,
+                           if tokens_hold { 404 } else { 500 }, "{way}");
+            }
+            assert!(s.log.lock().unwrap().contains("the store failed "));
+        });
+    }
+}
+
+#[test]
+fn a_catalog_that_cannot_be_read_reaches_the_caller_with_its_time() {
+    let h = Host::new();
+    let file = Files(h.path.with_extension("catalog"));
+    let path = file.0.to_str().unwrap().to_string();
+    Katalog::open(&path).unwrap().close_clean().unwrap();
+    block(async {
+        let s = Service::with(|app| app.katalog = Some(path.clone()));
+        let holder = format!("Bearer {}", s.token);
+        let ways = Way::both(&s).await;
+        for (way, mut w) in ways {
+            for query in ["", "?seit=0"] {
+                let target = format!("/v1/katalog/librivox{query}");
+                let r = w.ask("GET", &target, &[("authorization", &holder)], b"").await;
+                assert_ne!(r.status, 503, "{way}: whole, or this measures nothing");
+            }
+            let beside = rusqlite::Connection::open(&path).unwrap();
+            beside.execute_batch("ALTER TABLE stand RENAME TO gone").unwrap();
+            for query in ["", "?seit=0"] {
+                let target = format!("/v1/katalog/librivox{query}");
+                let r = w.ask("GET", &target, &[("authorization", &holder)], b"").await;
+                assert_eq!((r.status, r.header("retry-after").as_deref()), (503, Some("300")), "{way} {query}");
+            }
+            beside.execute_batch("ALTER TABLE gone RENAME TO stand").unwrap();
+        }
+    });
+}
+
+/// The attempts count for the address the envelope came from, through the whole
+/// wire, and the answer says how long to wait.
+#[test]
+fn sealed_attempts_through_a_proxy_count_for_the_address_it_names() {
+    block(async {
+        let s = Service::new();
+        let try_it = async |real: &str, inner: &str, secret: &str| {
+            let mut d = s.session(PROXY).await;
+            let sealed = d.seal_with("POST", "/v1/token", json!({ "x-real-ip": inner }), sign_in("anna", secret).to_string().as_bytes());
+            let r = d.wire.ask("POST", "/v1/session", &(d.envelope() + &header("x-real-ip", real)), &sealed).await.unwrap();
+            d.open_whole(&r)
+        };
+        for n in 0..GRENZE {
+            assert_eq!(try_it("198.51.100.1", &format!("203.0.113.{n}"), "wrong").await.status, 401, "attempt {n}");
+        }
+        let locked = try_it("198.51.100.1", "203.0.113.200", SECRET).await;
+        assert_eq!(locked.status, 429);
+        let wait: u64 = locked.header("retry-after").unwrap().parse().unwrap();
+        assert!((1..=900).contains(&wait), "{wait}");
+        assert_eq!(try_it("198.51.100.2", "198.51.100.1", SECRET).await.status, 200);
+    });
+}
 
 // ------------------------------------------------ Sockets
 

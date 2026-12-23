@@ -62,7 +62,7 @@ pub struct Host {
 }
 
 /// The files of a store, which go away with this.
-pub struct Files(std::path::PathBuf);
+pub struct Files(pub std::path::PathBuf);
 
 pub struct Session {
     pub name: String,

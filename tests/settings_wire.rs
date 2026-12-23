@@ -190,6 +190,54 @@ fn health_asks_the_service_at_the_address_it_was_told() {
     assert_eq!(ask("nowhere"), Some(1));
 }
 
+/// A change of the key is two steps on the disk. Stopped between them, or with
+/// the old key moved aside by hand, the right one still lies beside its place,
+/// and both the service and `key` name it.
+#[test]
+fn a_key_that_lies_beside_its_place_is_named_and_can_be_put_back() {
+    for (kept_name, present) in [("identity.key.was-20260101-000000", false), ("identity.key.was-20260101-000000", true)] {
+        let folder = Folder::new();
+        for _ in 0..3 { assert!(program(&folder.0, &["key", "--new"]).output().unwrap().status.success()); }
+        let (place, kept) = (folder.0.join("identity.key"), folder.0.join(kept_name));
+        std::fs::rename(&place, &kept).unwrap();
+        if present { maer_sync::kennung::write_key(&place, &[7u8; 32]).unwrap(); }
+        assert_eq!(files_like(&folder.0, ".was-"), 3, "two of earlier changes and the one that counts");
+
+        let o = program(&folder.0, &["key"]).output().unwrap();
+        let mut serve = program(&folder.0, &["serve"]);
+        serve.env("MAER_SYNC_BIND", "127.0.0.1:0");
+        let (said, code) = started(serve);
+        assert_eq!((o.status.code(), code), (Some(1), Some(3)), "{said}");
+        for said in [String::from_utf8_lossy(&o.stdout).into_owned(), said] {
+            assert!(said.contains(&format!("lies beside it as {kept_name}")), "{said}");
+            assert!(said.contains("put it back"), "{said}");
+            assert!(!said.contains("--new"), "nobody is asked to give the key up: {said}");
+            assert_eq!(said.contains("--adopt"), present, "{said}");
+            assert_eq!(said.matches(".was-").count(), 1, "the one the store remembers and no other: {said}");
+        }
+        std::fs::rename(&kept, &place).unwrap();
+        let mut serve = program(&folder.0, &["serve"]);
+        serve.env("MAER_SYNC_BIND", "127.0.0.1:0");
+        assert_eq!(started(serve).1, None, "put back, it serves");
+    }
+}
+
+#[test]
+fn a_kept_key_that_is_not_the_one_is_not_offered() {
+    let folder = Folder::new();
+    for _ in 0..2 { assert!(program(&folder.0, &["key", "--new"]).output().unwrap().status.success()); }
+    std::fs::remove_file(folder.0.join("identity.key")).unwrap();
+    std::fs::write(folder.0.join("identity.key.was-damaged"), "no key").unwrap();
+    let o = program(&folder.0, &["key"]).output().unwrap();
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{said}");
+    assert!(!said.contains(".was-") && said.contains("--new"), "{said}");
+}
+
+fn files_like(folder: &Path, piece: &str) -> usize {
+    std::fs::read_dir(folder).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains(piece)).count()
+}
+
 /// Every command with its exit code and its sentence, as they are recorded.
 /// Cases with one number follow each other in one folder.
 #[test]
