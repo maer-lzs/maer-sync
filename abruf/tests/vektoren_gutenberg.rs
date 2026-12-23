@@ -101,3 +101,57 @@ fn the_edges_of_art_music() {
     assert!(is_art_music(&s(&[]), Some("Liszt, Franz, 1811-1886 [Composer]")), "a composer who died before 1900, no heading");
     assert!(is_art_music(&s(&["Piano music"]), None), "a heading of the art list");
 }
+
+fn dump(zeile: &str) -> Vec<u8> {
+    format!("Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves\n{zeile}\n").into_bytes()
+}
+
+#[test]
+fn a_row_of_the_dump_field_by_field() {
+    let r = &rows_from_catalog(&dump(r#" 12 ,Sound,2003-01-01,Air, en ,"Bach, Johann Sebastian, 1685-1750 [Composer]; Doe, Jane [Performer]",Sonatas; Suites,M,Piano music"#)).unwrap()[0];
+    assert_eq!((r.id.as_str(), r.titel.as_deref(), r.urheber.as_deref(), r.sprache.as_deref()),
+               ("gut:12", Some("Air"), Some("Johann Sebastian Bach"), Some("en")));
+    // The dump states no rights: nothing is loaded on its word.
+    assert_eq!((r.rechte_kennung.as_str(), r.laden, r.jahr), ("unbekannt", false, None));
+    let tief: Value = serde_json::from_str(r.tief.as_deref().unwrap()).unwrap();
+    assert_eq!(tief, serde_json::json!({"musik": true, "kunstmusik": true, "komponist": "Johann Sebastian Bach", "interpret": "Jane Doe"}));
+    let leer = &rows_from_catalog(&dump("13,Sound,,,,,,,")).unwrap()[0];
+    assert_eq!((leer.titel.clone(), leer.urheber.clone(), leer.sprache.clone()), (None, None, None));
+    // The kind is `Sound` as it stands, and a shelf heading counts as a subject.
+    assert!(rows_from_catalog(&dump("14,sound,,T,en,A,,M,")).unwrap().is_empty());
+    let shelf = |s: &str| rows_from_catalog(&dump(&format!("15,Sound,,T,en,A,,M,{s}"))).unwrap()[0].tief.clone().unwrap().contains("\"kunstmusik\":true");
+    assert!(shelf("Masses") && !shelf("") && !shelf("Masses; Jazz"));
+}
+
+#[test]
+fn a_dump_with_a_broken_number_is_refused_whole() {
+    for n in ["", "12a", "-3", "1.5"] {
+        assert!(rows_from_catalog(&dump(&format!("1,Sound,,T,en,A,,M,\n{n},Sound,,T,en,A,,M,"))).is_err(), "{n:?}");
+    }
+    // A text is not read, so its number does not matter; shelves may lack.
+    assert_eq!(rows_from_catalog(&dump("x,Text,,T,en,A,,M,\n1,Sound,,T,en,A,,M,")).unwrap().len(), 1);
+    assert_eq!(rows_from_catalog(b"Text#,Type,Title,Language,Authors,Subjects,LoCC\n1,Sound,T,en,A,,M\n").unwrap().len(), 1);
+}
+
+#[test]
+fn a_composer_counts_as_old_up_to_1899() {
+    let kunst = |a: &str| is_art_music(&[], Some(a));
+    assert!(kunst("X, Y, 1820-1899 [Composer]"));
+    assert!(!kunst("X, Y, 1820-1900 [Composer]"));
+    assert!(!kunst("X, Y, 1820-1899 [Performer]"));
+    assert!(!kunst("X, Y, 1820- [Composer]"));
+    assert!(kunst("A, B, 1950- [Performer]; X, Y, 1820-1899 [Composer]"));
+}
+
+#[test]
+fn a_name_is_spoken_with_its_title_and_generation() {
+    let c = |a: &str| parts(Some(a)).composer;
+    assert_eq!(c("Sullivan, Arthur, Sir, 1842-1900").as_deref(), Some("Sir Arthur Sullivan"));
+    assert_eq!(c("King, Martin (Martin Luther), Jr., 1929-1968").as_deref(), Some("Martin King Jr."));
+    assert_eq!(c("Doe, Jane, active 1900").as_deref(), Some("Jane Doe"));
+    assert_eq!(c("Librivox").as_deref(), Some("Librivox"));
+    // No composer: the first performer leads, a mere writer only when alone.
+    assert_eq!(parts(Some("Roe, R. [Translator]; Doe, Jane [Conductor]; Poe, E.")),
+               Parts { composer: Some("Jane Doe".into()), performer: Some("E. Poe".into()) });
+    assert_eq!(parts(Some("Roe, R. [Translator]")), Parts { composer: Some("R. Roe".into()), performer: None });
+}

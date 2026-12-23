@@ -20,7 +20,7 @@ use maer_sync_abruf::lauf::{
     base_query, datum, keep_known_shelves, lauf, lauf_bestaetigt, regale_der_app, Einstellungen, LaufFehler,
 };
 use maer_sync_abruf::programm::{befehl, Befehl};
-use maer_sync_abruf::plan::{faellig, naechster, schlaf_s, wann, Art, Zustand, BACKOFF_S, DELTA_S, VOLL_S};
+use maer_sync_abruf::plan::{faellig, naechster, nicht_vor, schlaf_s, wann, Art, Zustand, BACKOFF_S, DELTA_S, VOLL_S};
 use serde_json::{json, Value};
 
 mod adresse;
@@ -165,6 +165,59 @@ fn next_wake_is_the_earliest_due_time() {
     assert_eq!(schlaf_s(T + DELTA_S - 300, &z), 300);
     assert_eq!(schlaf_s(T + DELTA_S - 5, &z), 60, "at least a minute");
     assert_eq!(schlaf_s(T + DELTA_S + 5, &z), 60);
+}
+
+#[test]
+fn every_failure_after_the_third_waits_the_longest_stage() {
+    for (fehler, s) in [(1, 900), (2, 3_600), (3, 21_600), (4, 21_600), (5, 21_600), (6, 21_600), (7, 21_600), (8, 21_600), (u32::MAX, 21_600)] {
+        let z = Zustand { fehler, letzter_fehler: Some(T), ..Default::default() };
+        assert_eq!((faellig(T + s - 1, &z), faellig(T + s, &z)), (None, Some(Art::Voll)), "{fehler}");
+        assert_eq!(wann(&z), T + s, "{fehler}");
+    }
+}
+
+#[test]
+fn the_later_of_backoff_and_wait_holds() {
+    let z = |fehler, nicht_vor| Zustand { fehler, letzter_fehler: Some(T), nicht_vor: Some(nicht_vor), ..Default::default() };
+    assert_eq!(wann(&z(3, T + 60)), T + 21_600);
+    assert_eq!(wann(&z(1, T + 7_200)), T + 7_200);
+    // It holds a source back also when it is due by its last run, and does
+    // not bring one forward.
+    let alt = Zustand { letzter_voll: Some(T - 2 * VOLL_S), ..z(1, T + 60) };
+    assert_eq!((faellig(T + 899, &alt), faellig(T + 900, &alt)), (None, Some(Art::Voll)));
+    let frisch = Zustand { letzter_voll: Some(T), ..z(1, T + 60) };
+    assert_eq!((faellig(T + 900, &frisch), wann(&frisch)), (None, T + DELTA_S));
+}
+
+#[test]
+fn a_wait_is_kept_up_to_a_week() {
+    assert_eq!(nicht_vor(T, 0), T);
+    assert_eq!(nicht_vor(T, 7_200), T + 7_200);
+    assert_eq!(nicht_vor(T, 7 * 86_400), T + 7 * 86_400);
+    assert_eq!(nicht_vor(T, 7 * 86_400 + 1), T + 7 * 86_400);
+    assert_eq!(nicht_vor(T, u64::MAX), T + 7 * 86_400);
+}
+
+#[test]
+fn a_delta_counts_from_the_last_run_of_either_kind() {
+    // The delta is older than the full pass: the full pass counts.
+    let z = Zustand { letzter_voll: Some(T), letzter_delta: Some(T - 3_600), ..Default::default() };
+    assert_eq!((faellig(T + DELTA_S - 1, &z), faellig(T + DELTA_S, &z), wann(&z)), (None, Some(Art::Delta), T + DELTA_S));
+    // And the week is up a week after the full pass, not after a delta.
+    let z = Zustand { letzter_voll: Some(T), letzter_delta: Some(T + VOLL_S - 10), ..Default::default() };
+    assert_eq!((faellig(T + VOLL_S - 1, &z), faellig(T + VOLL_S, &z), wann(&z)), (None, Some(Art::Voll), T + VOLL_S));
+}
+
+#[test]
+fn a_source_held_back_lets_the_next_one_run() {
+    let mut z = BTreeMap::new();
+    z.insert("librivox".to_string(), Zustand { fehler: 1, letzter_fehler: Some(T), ..Default::default() });
+    z.insert("otr".to_string(), Zustand { letzter_voll: Some(T - VOLL_S), ..Default::default() });
+    assert_eq!(naechster(T, &z), Some(("otr".into(), Art::Voll)));
+    z.get_mut("otr").unwrap().letzter_voll = Some(T);
+    assert_eq!(naechster(T, &z), None);
+    assert_eq!(schlaf_s(T, &z), 900, "until the backoff is over");
+    assert_eq!(schlaf_s(T, &BTreeMap::new()), 3_600);
 }
 
 #[test]
@@ -745,4 +798,83 @@ fn dates_are_utc_days() {
     assert_eq!(datum(0), "1970-01-01");
     assert_eq!(datum(1_764_000_000), "2025-11-24");
     assert_eq!(datum(951_782_400), "2000-02-29");
+    for (s, t) in [(-1, "1969-12-31"), (86_399, "1970-01-01"), (1_709_251_199, "2024-02-29"), (1_709_251_200, "2024-03-01"),
+                   (1_798_761_599, "2026-12-31"), (1_798_761_600, "2027-01-01"), (4_107_542_399, "2100-02-28"), (4_107_542_400, "2100-03-01")] {
+        assert_eq!(datum(s), t);
+    }
+}
+
+#[test]
+fn a_shellac_record_that_was_gone_comes_back_without_its_old_shelves() {
+    let one = |word: &str, id: &str| BTreeMap::from([(word.to_string(), vec![id.to_string()])]);
+    let (mut k, _) = katalog("shellac-back");
+    let lauf_mit = |k: &mut Katalog, shelves, art| {
+        let (mut n, _, _) = net(shelf_source(shelves));
+        let b = lauf(&mut n, k, "schellack", art, &settings());
+        assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    };
+    lauf_mit(&mut k, one("jazz", "78_a"), Art::Voll);
+    lauf_mit(&mut k, one("jazz", "78_b"), Art::Voll);
+    assert_eq!(live(&k, "schellack"), ["lva:78_b"]);
+    lauf_mit(&mut k, one("tango", "78_a"), Art::Delta);
+    let row = k.stored("schellack", "lva:78_a").unwrap().unwrap().row;
+    assert_eq!(row.reihen, ["shellac-tango"], "a deletion mark is no knowledge of a shelf");
+}
+
+#[test]
+fn a_delta_counts_its_day_from_the_last_delta_too() {
+    let (mut k, _) = delta_ready("delta-second", "otr", ids(3, "ot"));
+    let mut zeiten = vec![];
+    for tag in [3, 5] {
+        let (mut n, log, clock) = net(archive_source("oldtimeradio", ids(3, "ot"), 10));
+        *clock.0.borrow_mut() += tag * DELTA_S * 1000;
+        let voll = k.last_run("otr", "voll").unwrap();
+        assert_eq!(lauf(&mut n, &mut k, "otr", Art::Delta, &settings()).ausgang, Ok(()));
+        assert_eq!(k.last_run("otr", "voll").unwrap(), voll, "a delta is no full pass");
+        zeiten.push(decode_params(&log.borrow()[0].1.url).into_iter().find(|(k, _)| k == "q").unwrap().1);
+    }
+    // Full on 24.11., deltas on 27.11. and 29.11.: each asks from the day
+    // before the run before it.
+    assert!(zeiten[0].contains("[2025-11-23T"), "{zeiten:?}");
+    assert!(zeiten[1].contains("[2025-11-26T"), "{zeiten:?}");
+}
+
+#[test]
+fn a_delta_without_a_full_pass_asks_nothing() {
+    let (mut n, log, _) = net(archive_source("oldtimeradio", ids(3, "ot"), 10));
+    let (mut k, _) = katalog("delta-first");
+    let b = lauf(&mut n, &mut k, "otr", Art::Delta, &settings());
+    assert!(matches!(b.ausgang, Err(LaufFehler::Quelle(_))), "{}", b.zeile());
+    assert!(log.borrow().is_empty());
+    assert_eq!(k.last_run("otr", "delta").unwrap(), None);
+}
+
+#[test]
+fn a_shelf_of_the_bound_is_read_and_one_more_is_not() {
+    let b = |n: usize| {
+        let (mut net, _, _) = net(Box::new(move |_, p| ok(adv(&p["q"], n, vec![]))));
+        lauf(&mut net, &mut katalog(&format!("adv-{n}")).0, "schellack", Art::Voll, &settings()).ausgang
+    };
+    // The count is taken; that no record comes is what refuses it.
+    assert!(matches!(b(10_000), Err(LaufFehler::Zaehlung { erwartet: 10_000, gelesen: 0, .. })));
+    assert!(matches!(b(10_001), Err(LaufFehler::Quelle(_))));
+}
+
+#[test]
+fn the_line_names_time_versions_and_kind() {
+    let (mut k, _) = delta_ready("line-parts", "otr", ids(3, "ot"));
+    let (mut n, _, _) = net(archive_source("oldtimeradio", ids(4, "ot"), 10));
+    let b = lauf(&mut n, &mut k, "otr", Art::Delta, &settings());
+    assert_eq!(b.zeile(), "lauf quelle=otr art=delta gelesen=4 version=1->2 dauer_ms=50 ausgang=ok stufen_gewechselt=0");
+}
+
+#[test]
+fn an_empty_run_counts_every_live_row_of_a_large_source() {
+    // More rows than one page of the catalog holds.
+    let (mut k, _) = katalog("empty-large");
+    let n = MAX_PAGE + 3;
+    let (mut a, _, _) = net(archive_source("librivoxaudio", ids(n, "lv"), 10_000));
+    assert_eq!(lauf(&mut a, &mut k, "librivox", Art::Voll, &settings()).ausgang, Ok(()));
+    let b = librivox_with(&mut k, vec![]);
+    assert!(matches!(b.ausgang, Err(LaufFehler::Gesperrt { lebend, .. }) if lebend == n), "{}", b.zeile());
 }

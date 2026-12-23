@@ -437,3 +437,38 @@ fn the_program_shelves_are_the_vector_shelves() {
     assert_eq!(list(&program), list(&vector),
         "abruf/regale.json and vektoren/katalog/schellack/regale.json differ; the app is the source, bring the file behind it up to date");
 }
+
+#[test]
+fn a_record_is_read_field_by_field() {
+    let read = |extra: Value| {
+        let mut d = json!({"identifier": "a", "collection": "librivoxaudio"});
+        for (k, v) in extra.as_object().unwrap() { d[k] = v.clone(); }
+        rows_from_answer("librivox", json!({"items": [d]}).to_string().as_bytes(), 2026, None).unwrap().remove(0)
+    };
+    let r = read(json!({"title": 1984, "licenseurl": "  "}));
+    assert_eq!((r.titel.as_deref(), r.rechte_url.as_deref(), r.laden, r.jahr), (Some("1984"), None, false, None));
+    let r = read(json!({"title": "", "year": "", "date": "1999-05-01"}));
+    assert_eq!((r.titel.as_deref(), r.jahr), (None, None), "a year that is stated and empty is none");
+    for (date, jahr) in [("1925T00", Some(1925)), ("1925/03", None), ("192", None), ("circa 1925", None)] {
+        assert_eq!(read(json!({"date": date})).jahr, jahr, "{date}");
+    }
+    let r = read(json!({"licenseurl": "https://www.creativecommons.org/licenses/by-sa/4.0/"}));
+    assert_eq!((r.rechte_kennung.as_str(), r.laden), ("cc-by-sa", true));
+    // One record of another collection refuses the page, wherever it stands.
+    let zwei = json!({"items": [{"identifier": "a", "collection": ["librivoxaudio"]}, {"identifier": "b", "collection": ["other"]}]});
+    assert_eq!(rows_from_answer("librivox", zwei.to_string().as_bytes(), 2026, None),
+               Err(ReadError::ForeignAnswer("record 2 of 2 is not in librivoxaudio".into())));
+}
+
+#[test]
+fn shelves_merge_into_the_first_row_in_order() {
+    let r = |id: &str, titel: &str, reihe: &str| {
+        let a = json!({"items": [{"identifier": id, "title": titel, "collection": ["librivoxaudio"]}]});
+        let mut r = rows_from_answer("librivox", a.to_string().as_bytes(), 2026, None).unwrap().remove(0);
+        r.reihen = vec![reihe.into()];
+        r
+    };
+    let m = merge_shelves(vec![vec![r("b", "First", "z")], vec![r("a", "A", "m"), r("b", "Second", "c")], vec![r("b", "Third", "z")]]);
+    let got: Vec<(&str, &str, Vec<String>)> = m.iter().map(|r| (r.id.as_str(), r.titel.as_deref().unwrap(), r.reihen.clone())).collect();
+    assert_eq!(got, [("lva:b", "First", vec!["c".to_string(), "z".to_string()]), ("lva:a", "A", vec!["m".to_string()])]);
+}

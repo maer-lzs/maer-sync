@@ -263,6 +263,41 @@ fn m3_a_refusal_24_hours_after_the_first_leaves_one_message() {
 }
 
 #[test]
+fn m8_the_day_counts_from_the_first_refusal_and_to_the_second() {
+    for (warten, meldungen) in [(86_398, 0), (86_400, 1)] {
+        let mut a = aufbau(&format!("tag-{warten}"), Box::new(move |_, _| Ok(Antwort { status: 429, retry_after_s: Some(warten), ..Default::default() })));
+        // One source alone, so that no other moves the clock.
+        let mut k = Katalog::open(&a.path).unwrap();
+        for q in maer_sync_abruf::programm::QUELLEN.iter().filter(|q| **q != "otr") {
+            k.set_last_run(q, "voll", VOLL_MS / 1000 + 86_400).unwrap();
+        }
+        k.close_clean().unwrap();
+        let netz = Netz::new(Fake { clock: a.clock.clone(), log: Rc::new(RefCell::new(vec![])), handler: a.handler.clone() }, a.clock.clone());
+        a.programm = Programm::new(netz, &a.path).unwrap();
+        a.programm.schritt();
+        *a.clock.0.borrow_mut() += warten as i64 * 1000;
+        assert!(a.programm.schritt().0.is_some(), "{warten}: due after its wait");
+        assert_eq!(a.programm.meldungen().len(), meldungen, "{warten}");
+        assert!(a.programm.meldungen().is_empty(), "a message is handed over once");
+    }
+}
+
+#[test]
+fn m9_a_busy_catalog_neither_counts_nor_ends_a_row() {
+    let mut a = aufbau("belegt-reihe", status(503));
+    runde(&mut a);
+    warte(&a, BACKOFF_S[0]);
+    runde(&mut a);
+    warte(&a, BACKOFF_S[1]);
+    let sperre = Katalog::laufsperre(&a.path).unwrap();
+    assert_eq!(a.programm.schritt().0.unwrap().ausgang, Err(LaufFehler::Belegt));
+    drop(sperre);
+    warte(&a, 60);
+    runde(&mut a);
+    assert_eq!(a.programm.meldungen().len(), 8, "the third refusal of each source");
+}
+
+#[test]
 fn m4_the_message_names_source_and_reason_and_no_address_with_access() {
     let mut a = aufbau("text", Box::new(|_, _| Err(HolFehler::Verbindung("https://nutzer:geheim@archive.org/x".into()))));
     for s in [0, BACKOFF_S[0], BACKOFF_S[1]] { warte(&a, s); runde(&mut a); }

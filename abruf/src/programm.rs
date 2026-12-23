@@ -52,6 +52,11 @@ pub fn befehl(args: &[String]) -> Result<Befehl, String> {
     }
 }
 
+/// The catalog file: as `MAER_SYNC_KATALOG` names it, else the one of the image.
+pub fn katalog_pfad(variable: Option<String>) -> String {
+    variable.filter(|p| !p.is_empty()).unwrap_or_else(|| "/var/lib/maer-sync-katalog/katalog.db".into())
+}
+
 /// The sources that have a reader today, in the order of their names.
 pub const QUELLEN: &[&str] = &["archive-buch", "gutenberg", "librivox", "musopen", "netlabel", "otr", "radio", "schellack"];
 
@@ -258,5 +263,19 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
             }
         }
         (Some(bericht), schlaf_s(nach, &self.zustaende))
+    }
+    /// One round of the program: the step, a line for the run and one for each
+    /// message, then the sleep.
+    pub fn runde(&mut self, mut zeile: impl FnMut(&str)) {
+        let (bericht, schlaf) = self.schritt();
+        if let Some(b) = bericht {
+            zeile(&b.zeile());
+        }
+        // A source refused again and again: one line of its own, which the
+        // host forwards as a message.
+        for m in self.meldungen() {
+            zeile(&m.text());
+        }
+        self.netz.uhr.schlafe_ms(schlaf * 1000);
     }
 }

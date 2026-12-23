@@ -153,3 +153,43 @@ fn a_name_that_does_not_resolve_is_host_not_found() {
     let refused = io(std::io::ErrorKind::ConnectionRefused, "Connection refused (os error 111)");
     assert!(matches!(mapped(refused, 10), HolFehler::Verbindung(_)));
 }
+
+#[test]
+fn a_body_that_stops_runs_into_the_time_limit() {
+    // The head and half the body come at once, then nothing more.
+    let mut halb = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n".to_vec();
+    halb.extend_from_slice(&[b'x'; 50]);
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let _ = s.write_all(&halb);
+        // Held open until the client lets go of it.
+        let _ = std::io::copy(&mut s, &mut std::io::sink());
+    });
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || tx.send(UreqHoler::plain_http_for_witnesses().hole(&ask(&url, 1024, 1))));
+    let a = rx.recv_timeout(Duration::from_secs(30)).expect("the body has no end");
+    assert_eq!(a, Err(HolFehler::Zeit));
+}
+
+#[test]
+fn the_bound_counts_the_body_as_it_unfolds() {
+    let genau = |n: usize| {
+        let (url, _) = serve_once(answer("200 OK", &[], &vec![b'x'; n]));
+        UreqHoler::plain_http_for_witnesses().hole(&ask(&url, 1024, 5)).map(|a| a.koerper.len())
+    };
+    assert_eq!(genau(1024), Ok(1024));
+    assert_eq!(genau(1025), Err(HolFehler::ZuGross(1025)));
+    // 100 000 times `a`, 133 bytes on the way: gzip packs a run of one
+    // letter into zeros.
+    let mut gz = vec![31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 237, 193, 49, 1, 0, 0, 0, 194, 160, 172, 235, 95, 194, 26, 30, 64, 1];
+    gz.extend([0; 96]);
+    gz.extend([175, 6, 135, 250, 226, 27, 160, 134, 1, 0]);
+    let gepackt = |max: usize| {
+        let (url, _) = serve_once(answer("200 OK", &["Content-Encoding: gzip"], &gz));
+        UreqHoler::plain_http_for_witnesses().hole(&ask(&url, max, 5)).map(|a| a.koerper)
+    };
+    assert_eq!(gepackt(100_000), Ok(vec![b'a'; 100_000]));
+    assert_eq!(gepackt(99_999), Err(HolFehler::ZuGross(100_000)));
+}

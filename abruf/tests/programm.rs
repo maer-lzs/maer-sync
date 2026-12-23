@@ -17,7 +17,7 @@ use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::lauf::{lauf, Einstellungen, LaufFehler};
 use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::{Art, BACKOFF_S};
-use maer_sync_abruf::programm::Programm;
+use maer_sync_abruf::programm::{katalog_pfad, Programm};
 use serde_json::{json, Value};
 
 mod adresse;
@@ -566,5 +566,166 @@ fn the_program_does_not_start_beside_a_file_with_foreign_tables() {
     });
     let neu = Programm::new(netz_mit(archive(2, 1920)), &path);
     assert!(neu.is_err(), "the program took a foreign file as one without a catalog");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------- the clock of the plan
+
+/// Only `quelle` is due at `T0_MS`; every other source ran at `sonst_s`.
+fn nur(name: &str, quelle: &str, sonst_s: i64, h: Handler) -> Aufbau {
+    let a = aufbau(name, h, T0_MS);
+    let mut k = Katalog::open(&a.path).unwrap();
+    for q in maer_sync_abruf::programm::QUELLEN.iter().filter(|q| **q != quelle) {
+        k.set_last_run(q, "voll", sonst_s).unwrap();
+    }
+    k.close_clean().unwrap();
+    let netz = Netz::new(Fake { clock: a.clock.clone(), handler: a.handler.clone() }, a.clock.clone());
+    Aufbau { programm: Programm::new(netz, &a.path).unwrap(), ..a }
+}
+
+/// An answer that takes `s` seconds.
+fn nach_s(clock: &Rc<RefCell<Option<Clock>>>, s: i64, a: Antwort) -> Handler {
+    let clock = clock.clone();
+    Box::new(move |_, _| {
+        *clock.borrow().as_ref().unwrap().0.borrow_mut() += s * 1000;
+        Ok(a.clone())
+    })
+}
+
+#[test]
+fn a_wait_and_a_backoff_count_from_the_answer() {
+    // The dump of Gutenberg may take half an hour and more; what it says
+    // then holds from then on.
+    for (name, a, warten) in [("later", Antwort { status: 429, retry_after_s: Some(7_200), ..Default::default() }, 7_200),
+                              ("backoff", Antwort { status: 500, ..Default::default() }, BACKOFF_S[0])] {
+        let uhr = Rc::new(RefCell::new(None));
+        let mut p = nur(&format!("from-{name}"), "gutenberg", T0_MS / 1000 + 3_000, nach_s(&uhr, 3_000, a));
+        *uhr.borrow_mut() = Some(p.clock.clone());
+        let (b, schlaf) = p.programm.schritt();
+        assert_eq!(b.unwrap().quelle, "gutenberg");
+        assert_eq!(schlaf, warten.min(3_600), "{name}: the sleep counts from the answer too");
+        *p.clock.0.borrow_mut() = (T0_MS / 1000 + 3_000 + warten - 1) * 1000;
+        assert!(p.programm.schritt().0.is_none(), "{name}: asked before the wait was over");
+        *p.clock.0.borrow_mut() += 2_000;
+        assert_eq!(p.programm.schritt().0.expect("the wait is over").quelle, "gutenberg", "{name}");
+    }
+}
+
+#[test]
+fn a_success_starts_the_stages_again_and_clears_the_wait() {
+    let fehler: fn() -> Handler = || Box::new(|_, _| Ok(Antwort { status: 500, ..Default::default() }));
+    let mut a = nur("stages", "otr", T0_MS / 1000 + 30 * 86_400, fehler());
+    let warte = |a: &Aufbau, s: i64| *a.clock.0.borrow_mut() += s * 1000;
+    for stufe in [BACKOFF_S[0], BACKOFF_S[1]] {
+        assert!(a.programm.schritt().0.expect("due").ausgang.is_err());
+        warte(&a, stufe);
+    }
+    *a.handler.borrow_mut() = archive(2, 1920);
+    assert_eq!(a.programm.schritt().0.expect("due").ausgang, Ok(()));
+    *a.handler.borrow_mut() = fehler();
+    warte(&a, 86_400);
+    let b = a.programm.schritt().0.expect("a delta is due a day later");
+    assert_eq!((b.art, b.ausgang.is_err()), (Art::Delta, true));
+    warte(&a, BACKOFF_S[0]);
+    assert!(a.programm.schritt().0.is_some(), "the first stage after a success");
+}
+
+#[test]
+fn a_restart_reads_the_time_of_each_kind() {
+    let jetzt = T0_MS / 1000;
+    let art = |name: &str, voll: i64, delta: i64| {
+        let a = nur(name, "otr", jetzt, archive(2, 1920));
+        let mut k = Katalog::open(&a.path).unwrap();
+        k.set_last_run("otr", "voll", jetzt - voll).unwrap();
+        k.set_last_run("otr", "delta", jetzt - delta).unwrap();
+        k.close_clean().unwrap();
+        let netz = Netz::new(Fake { clock: a.clock.clone(), handler: a.handler.clone() }, a.clock.clone());
+        Programm::new(netz, &a.path).unwrap().schritt().0.map(|b| b.art)
+    };
+    assert_eq!(art("restart-none", 2 * 86_400, 3_600), None);
+    assert_eq!(art("restart-delta", 3 * 86_400, 86_400), Some(Art::Delta));
+    assert_eq!(art("restart-voll", 7 * 86_400, 3_600), Some(Art::Voll));
+}
+
+#[test]
+fn a_run_after_the_plan_keeps_its_kind_and_time() {
+    // Full, then a delta a day later, then nothing for a day.
+    let mut a = nur("kinds", "otr", T0_MS / 1000 + 30 * 86_400, archive(2, 1920));
+    let mut arten = vec![];
+    for _ in 0..9 {
+        let b = a.programm.schritt().0.expect("due every day");
+        assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+        arten.push(b.art);
+        assert!(a.programm.schritt().0.is_none(), "due twice on one day");
+        *a.clock.0.borrow_mut() += 86_400 * 1000;
+    }
+    use Art::*;
+    assert_eq!(arten, [Voll, Delta, Delta, Delta, Delta, Delta, Delta, Voll, Delta]);
+}
+
+#[test]
+fn a_failed_run_closes_clean_too() {
+    let mut a = aufbau("clean-failed", Box::new(|_, _| Err(HolFehler::Zeit)), T0_MS);
+    assert!(a.programm.schritt().0.unwrap().ausgang.is_err());
+    assert_eq!(side_files(&a.dir), Vec::<String>::new());
+}
+
+// ---------------------------------------------------------------- the binary
+
+#[test]
+fn a_round_writes_its_lines_and_sleeps() {
+    let mut a = nur("round", "otr", T0_MS / 1000 + 30 * 86_400, Box::new(|_, _| Ok(Antwort { status: 500, ..Default::default() })));
+    let runde = |a: &mut Aufbau| {
+        let (vorher, mut z) = (*a.clock.0.borrow(), vec![]);
+        a.programm.runde(|l| z.push(l.to_string()));
+        (z, (*a.clock.0.borrow() - vorher) / 1000)
+    };
+    let (z, s) = runde(&mut a);
+    assert!(z.len() == 1 && z[0].starts_with("lauf quelle=otr ") && z[0].contains("Status(500)"), "{z:?}");
+    assert_eq!(s, BACKOFF_S[0], "slept until the source is due again");
+    // Nothing is due at the start of an hour that is slept out in one.
+    assert_eq!(runde(&mut a).0.len(), 1);
+    let (mut z, mut s) = (vec![], 0);
+    while z.is_empty() { let r = runde(&mut a); z = r.0; s += r.1; assert!(s < 30_000, "never due again"); }
+    // The third refusal: its line, then the message on a line of its own.
+    assert_eq!(z.len(), 2, "{z:?}");
+    assert!(z[0].starts_with("lauf quelle=otr ") && z[1].starts_with("meldung quelle=otr wiederholt abgewiesen grund="), "{z:?}");
+}
+
+#[test]
+fn the_catalog_is_where_the_variable_says() {
+    assert_eq!(katalog_pfad(Some("/a/b.db".into())), "/a/b.db");
+    for v in [None, Some(String::new())] {
+        assert_eq!(katalog_pfad(v), "/var/lib/maer-sync-katalog/katalog.db");
+    }
+}
+
+/// The binary with `--bestaetigt librivox` on `path`: its exit code and what
+/// it wrote. The run lock is held meanwhile, so it asks no source.
+fn bestaetige_belegt(path: &str) -> (Option<i32>, String) {
+    let _sperre = Katalog::laufsperre(path).unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_maer-sync-abruf"))
+        .args(["--bestaetigt", "librivox"]).env("MAER_SYNC_KATALOG", path).output().unwrap();
+    (o.status.code(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+#[test]
+fn a_confirmed_run_that_failed_ends_with_1_and_its_line() {
+    let (path, dir) = vor_dem_start("ende-belegt", |p| Katalog::open(p).unwrap().close_clean().unwrap());
+    let (code, text) = bestaetige_belegt(&path);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("lauf quelle=librivox art=voll") && text.contains("grund=Belegt") && text.contains("bestaetigt=ja"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_catalog_that_cannot_be_opened_ends_the_program_with_1() {
+    let (path, dir) = vor_dem_start("ende-nutzer", |p| {
+        rusqlite::Connection::open(p).unwrap()
+            .execute_batch("CREATE TABLE documents (x); CREATE TABLE meta (key TEXT, value TEXT);").unwrap();
+    });
+    let (code, text) = bestaetige_belegt(&path);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("cannot be opened") && !text.contains("lauf quelle="), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }

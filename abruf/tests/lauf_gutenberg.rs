@@ -54,6 +54,8 @@ struct Spiegel {
     rdf: Rc<RefCell<BTreeMap<String, Option<(String, i64)>>>>,
     stoerung: Rc<RefCell<BTreeMap<String, Stoerung>>>,
     dauer_ms: Rc<RefCell<i64>>,
+    /// Every record ends with this error, when it is set.
+    tot: Option<HolFehler>,
 }
 
 impl Holer for Spiegel {
@@ -66,6 +68,7 @@ impl Holer for Spiegel {
         }
         let n = a.url.rsplit("/pg").next().unwrap().trim_end_matches(".rdf").to_string();
         assert_eq!(a.url, gutenberg_rdf_url(&n), "an address off the mirror");
+        if let Some(f) = &self.tot { return Err(f.clone()); }
         match self.stoerung.borrow().get(&n) {
             Some(Stoerung::Status(status, retry_after_s)) =>
                 return Ok(Antwort { status: *status, retry_after_s: *retry_after_s, ..Default::default() }),
@@ -123,7 +126,7 @@ fn aufbau(name: &str, werke: &[(u32, &str)], rdf: &[(u32, Option<(&str, i64)>)])
     let stoerung = Rc::new(RefCell::new(BTreeMap::new()));
     let dauer_ms = Rc::new(RefCell::new(50));
     let netz = Netz::new(Spiegel { clock: clock.clone(), log: log.clone(), csv: dump(werke), rdf: rdf.clone(),
-                                   stoerung: stoerung.clone(), dauer_ms: dauer_ms.clone() }, clock.clone());
+                                   stoerung: stoerung.clone(), dauer_ms: dauer_ms.clone(), tot: None }, clock.clone());
     let p = std::env::temp_dir().join(format!("maer-sync-gut-{name}-{}", std::process::id()));
     for s in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{s}", p.display())); }
     Aufbau { netz, log, rdf, stoerung, dauer_ms, clock, k: Katalog::open(p.to_str().unwrap()).unwrap() }
@@ -157,8 +160,18 @@ fn r2_the_records_of_the_app_are_copyrighted() {
 
 #[test]
 fn r3_another_text_of_rights() {
-    let r = rdf_lesen(record("7", "Some other statement.", 5).as_bytes(), "7").unwrap();
-    assert_eq!(r.rechte, Rechte::Andere);
+    // Only the one sentence of the USA is free, and a text about copyright
+    // is so only by its first word.
+    for t in ["Some other statement.", "Public domain in Australia.", "Public domain in the USA", "Not copyrighted in the USA.", ""] {
+        let r = rdf_lesen(record("7", t, 5).as_bytes(), "7").unwrap();
+        assert_eq!(r.rechte, Rechte::Andere, "{t}");
+    }
+    for (t, rechte) in [("\n Public domain in the USA. ", Rechte::Pd), (" Copyrighted.", Rechte::Copyrighted)] {
+        assert_eq!(rdf_lesen(record("7", t, 5).as_bytes(), "7").unwrap().rechte, rechte, "{t:?}");
+    }
+    // Without a number from 0 there is none, and 0 is one.
+    assert_eq!(rdf_lesen(record("7", PD, 0).as_bytes(), "7").unwrap().downloads, Some(0));
+    assert_eq!(rdf_lesen(record("7", PD, -1).as_bytes(), "7").unwrap().downloads, None);
 }
 
 #[test]
@@ -376,4 +389,66 @@ fn r19_a_dump_with_a_foreign_number_is_refused_without_its_text() {
     let b = lauf(&mut a.netz, &mut a.k, "gutenberg", Art::Voll, &e());
     assert!(matches!(b.ausgang, Err(LaufFehler::Lesen(_))), "{}", b.zeile());
     assert!(b.zeile().contains("a work without a number") && !b.zeile().contains("from-the-dump"), "{}", b.zeile());
+}
+
+#[test]
+fn r20_a_work_that_went_does_not_come_back_through_a_failed_record() {
+    let mut a = viele("r20", 40);
+    assert_eq!(a.voll().ausgang, Ok(()));
+    a.rdf.borrow_mut().insert("7".into(), Some((CR.into(), 5)));
+    assert_eq!(a.voll().ausgang, Ok(()));
+    assert!(!zeilen(&a.k).contains_key("gut:7"), "a copyrighted work stays out");
+    let vorher = a.k.version("gutenberg").unwrap();
+    a.stoere([7], Stoerung::Status(500, None));
+    let b = a.voll();
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert!(!zeilen(&a.k).contains_key("gut:7"), "a failed record brought it back");
+    assert_eq!(a.k.version("gutenberg").unwrap(), vorher);
+    // Its record brings it back, when it says so.
+    a.stoerung.borrow_mut().clear();
+    a.rdf.borrow_mut().insert("7".into(), Some((PD.into(), 5)));
+    assert_eq!(a.voll().ausgang, Ok(()));
+    assert_eq!(zeilen(&a.k)["gut:7"].0, "pd");
+}
+
+#[test]
+fn r21_a_kept_work_keeps_its_rights_whatever_they_were() {
+    let mut a = viele("r21", 40);
+    a.rdf.borrow_mut().insert("7".into(), Some(("Public domain in Australia.".into(), 9_993)));
+    assert_eq!(a.voll().ausgang, Ok(()));
+    let vorher = zeilen(&a.k)["gut:7"].clone();
+    assert_eq!((vorher.0.as_str(), vorher.1), ("unbekannt", false), "other rights name none and open no download");
+    a.stoere([7], Stoerung::Status(500, None));
+    assert_eq!(a.voll().ausgang, Ok(()));
+    assert_eq!(zeilen(&a.k)["gut:7"], vorher);
+}
+
+#[test]
+fn r22_the_cap_itself_is_read() {
+    let mut a = viele("r22", GUTENBERG_RDF_DECKEL as u32);
+    let b = a.voll();
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert_eq!((b.gelesen, a.gefragt()), (2000, 2000));
+}
+
+#[test]
+fn r23_no_connection_and_no_name_are_no_answer_either() {
+    for (name, f) in [("verbindung", HolFehler::Verbindung("refused".into())), ("name", HolFehler::WirtUnbekannt)] {
+        let mut a = viele(&format!("r23-{name}"), 400);
+        a.netz.holer.tot = Some(f.clone());
+        let b = a.voll();
+        assert_eq!(b.ausgang, Err(LaufFehler::Holen(f)), "{}", b.zeile());
+        assert_eq!(a.gefragt(), 10);
+    }
+}
+
+#[test]
+fn r24_a_run_that_ends_early_keeps_the_time_of_the_last_one() {
+    let mut a = viele("r24", 40);
+    assert_eq!(a.voll().ausgang, Ok(()));
+    let vorher = a.k.last_run("gutenberg", "voll").unwrap();
+    assert!(vorher.is_some());
+    a.stoere([1], Stoerung::Status(429, Some(60)));
+    assert!(a.voll().ausgang.is_err());
+    assert_eq!(a.k.last_run("gutenberg", "voll").unwrap(), vorher);
 }

@@ -15,8 +15,8 @@
 //! source that the operator confirmed, for a source the catalog refused
 //! because it would lose too many rows, and ends: 0 when it was written.
 
-use maer_sync_abruf::netz::{Netz, SystemUhr, Uhr};
-use maer_sync_abruf::programm::{befehl, Befehl, Programm};
+use maer_sync_abruf::netz::{Netz, SystemUhr};
+use maer_sync_abruf::programm::{befehl, katalog_pfad, Befehl, Programm};
 use maer_sync_abruf::ureq_holer::UreqHoler;
 
 fn main() -> std::process::ExitCode {
@@ -28,9 +28,7 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(2);
         }
     };
-    let path = std::env::var("MAER_SYNC_KATALOG")
-        .ok().filter(|p| !p.is_empty())
-        .unwrap_or_else(|| "/var/lib/maer-sync-katalog/katalog.db".into());
+    let path = katalog_pfad(std::env::var("MAER_SYNC_KATALOG").ok());
     let mut p = match Programm::new(Netz::new(UreqHoler::new(), SystemUhr), &path) {
         Ok(p) => p,
         Err(e) => {
@@ -46,15 +44,6 @@ fn main() -> std::process::ExitCode {
     }
     eprintln!("abruf: started, catalog {path}");
     loop {
-        let (bericht, schlaf) = p.schritt();
-        if let Some(b) = bericht {
-            eprintln!("{}", b.zeile());
-        }
-        // A source refused again and again: one line of its own, which the
-        // host forwards as a message.
-        for m in p.meldungen() {
-            eprintln!("{}", m.text());
-        }
-        p.netz.uhr.schlafe_ms(schlaf * 1000);
+        p.runde(|z| eprintln!("{z}"));
     }
 }

@@ -377,3 +377,104 @@ fn both_readers_trim_the_same_characters() {
     assert_eq!(trims(' '), (true, true));
     assert_eq!(trims('\n'), (false, false));
 }
+
+#[test]
+fn white_space_ends_at_a_line_break_as_in_swift() {
+    use maer_sync_abruf::text::{is_newline, trim_spaces};
+    for c in [' ', '\t', '\u{A0}', '\u{2003}', '\u{3000}'] {
+        assert_eq!((trim_spaces(&format!("{c}{c}a{c}b{c}")), is_newline(c)), (format!("a{c}b").as_str(), false), "{c:?}");
+    }
+    for c in ['\n', '\r', '\u{0B}', '\u{0C}', '\u{85}', '\u{2028}', '\u{2029}'] {
+        let t = format!("{c}a{c}");
+        assert_eq!((trim_spaces(&t), is_newline(c)), (t.as_str(), true), "{c:?}");
+    }
+}
+
+#[test]
+fn radio_votes_are_whole_numbers_from_zero() {
+    let page = json!([
+        {"stationuuid": "a", "votes": 12}, {"stationuuid": "b", "votes": 0}, {"stationuuid": "c", "votes": -1},
+        {"stationuuid": "d", "votes": 1.5}, {"stationuuid": "e", "votes": "7"}, {"stationuuid": "f"},
+        {"stationuuid": "", "votes": 5}, {"votes": 5}, {"stationuuid": "g", "votes": u64::MAX},
+    ]);
+    let got = radio::votes_from_page(page.to_string().as_bytes());
+    assert_eq!(got, [("radio:rb:a".to_string(), 12), ("radio:rb:b".to_string(), 0)].into_iter().collect());
+    assert!(radio::votes_from_page(b"<html>").is_empty() && radio::votes_from_page(b"{}").is_empty());
+}
+
+#[test]
+fn radio_a_row_carries_what_the_app_plays_and_orders_by() {
+    let page = json!([{
+        "stationuuid": "u", "name": "S", "url": " http://s.example/a ", "url_resolved": "http://s.example/b\t", "favicon": "  ", "homepage": "\n",
+        "countrycode": "DE", "tags": "jazz, x", "bitrate": 128, "codec": "MP3", "votes": 3, "languagecodes": " , de ,en", "state": "",
+        "clickcount": 9, "lastcheckok": 1, "changeuuid": "not carried"}]);
+    let s = radio::rows_from_page(page.to_string().as_bytes()).unwrap();
+    let r = &s.zeilen[0];
+    assert_eq!((r.id.as_str(), r.sprache.as_deref(), r.rechte_url.as_deref()), ("radio:rb:u", Some("de"), None));
+    let tief: Value = serde_json::from_str(r.tief.as_deref().unwrap()).unwrap();
+    assert_eq!(tief, json!({
+        "url": "http://s.example/a", "url_resolved": "http://s.example/b", "favicon": null, "homepage": null, "countrycode": "DE",
+        "tags": "jazz, x", "bitrate": 128, "codec": "MP3", "votes": 3, "languagecodes": " , de ,en", "state": null, "clickcount": 9}));
+    // Of a uuid twice in a page the first usable entry stands.
+    let zwei = json!([station("u", "First", "http://s/1", ""), station("u", "Second", "http://s/2", "")]);
+    assert_eq!(radio::rows_from_page(zwei.to_string().as_bytes()).unwrap().zeilen[0].titel.as_deref(), Some("First"));
+}
+
+#[test]
+fn musopen_parts_of_a_recording() {
+    let p = |author: Option<&str>, title: &str| {
+        let (c, w, i) = musopen::parts(author, title);
+        (c.unwrap_or_default(), w, i.unwrap_or_default())
+    };
+    let t = |c: &str, w: &str, i: &str| (c.to_string(), w.to_string(), i.to_string());
+    // The field names the composer: no performer. The title names them too.
+    assert_eq!(p(Some("Johann Sebastian Bach"), "Bach, J S - Goldberg Variations - 01. Aria"), t("Johann Sebastian Bach", "Goldberg Variations - 01. Aria", ""));
+    // The field names someone else: they perform.
+    assert_eq!(p(Some("Paul Pitman"), "Chopin - Nocturne"), t("Chopin", "Nocturne", "Paul Pitman"));
+    assert_eq!(p(Some(" Musopen Symphony Orchestra "), "Symphony"), t("", "Symphony", "Musopen Symphony Orchestra"));
+    // A family of the stock stands before a comma, any other does not.
+    assert_eq!(p(None, "Dvorak, Humoresque"), t("Dvorak", "Humoresque", ""));
+    assert_eq!(p(None, "Nobody, Humoresque"), t("", "Nobody, Humoresque", ""));
+    // The work of a known title keeps it, and nothing left keeps the title.
+    assert_eq!(p(None, "La Traviata - Libiamo"), t("Giuseppe Verdi", "La Traviata - Libiamo", ""));
+    assert_eq!(p(None, "Chopin -  "), t("Chopin", "Chopin -  ", ""));
+}
+
+#[test]
+fn musopen_movements_from_one_to_forty() {
+    for (t, n) in [("S - 1. A", Some(1)), ("S - 40. A", Some(40)), ("S - 41. A", None), ("S - 0. A", None), ("S - XL. A", Some(40)),
+                   ("S - XXIX. A", Some(29)), ("S - 3 A", None), ("S - 3.A", None), ("3. A", None)] {
+        assert_eq!(musopen::movement_number(t), n, "{t}");
+    }
+}
+
+#[test]
+fn musopen_a_title_that_is_the_identifier_is_none() {
+    let titel = |object: &str| {
+        let mut p = page(77, "File:x.ogg", "https://upload.wikimedia.org/x.ogg", "pd");
+        p["videoinfo"][0]["extmetadata"]["ObjectName"] = json!({"value": object});
+        musopen::rows_from_answer(json!({"query": {"pages": [p]}}).to_string().as_bytes()).unwrap().zeilen[0].titel.clone()
+    };
+    assert_eq!(titel("77"), None);
+    assert_eq!(titel(" 78 ").as_deref(), Some("78"));
+}
+
+#[test]
+fn musopen_a_lag_without_a_number_waits_five_seconds() {
+    let a = json!({"error": {"code": "maxlag"}});
+    assert_eq!(musopen::rows_from_answer(a.to_string().as_bytes()), Err(MusopenFehler::Maxlag(5)));
+    // Another error is no wait, and no empty page.
+    let a = json!({"error": {"code": "ratelimited", "lag": 7}});
+    assert!(matches!(musopen::rows_from_answer(a.to_string().as_bytes()), Err(MusopenFehler::Unreadable(_))));
+}
+
+#[test]
+fn musopen_artist_text_parts_and_names() {
+    let a = |t: &str| musopen::artist_text(Some(t));
+    assert_eq!(a("<p>One</p><p>Two<br />three<BR>One</p>").as_deref(), Some("One; Two; three"), "breaks part the names, each once");
+    assert_eq!(a("unknown AUTHOR; Someone").as_deref(), Some("Someone"));
+    assert_eq!(a("<div style='display:none'>x</div>A &amp;lt; B&nbsp;C").as_deref(), Some("A &lt; B C"));
+    // Only a link to a user of Commons goes with its name.
+    assert_eq!(a("<a href=\"/wiki/User:M\">M</a> and <a href=\"/wiki/Bach\">Bach</a>").as_deref(), Some("and Bach"));
+    assert_eq!((a(""), a(" ; ")), (None, None));
+}

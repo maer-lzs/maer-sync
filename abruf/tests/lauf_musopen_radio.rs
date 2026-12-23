@@ -574,3 +574,84 @@ fn radio_gathers_the_votes_of_every_page() {
         assert_eq!(s.row.beliebt_stufe, Some(1 + 10 * i / 7), "{}", s.row.id);
     }
 }
+
+#[test]
+fn radio_a_uuid_on_two_pages_passes_when_the_second_pass_is_clean() {
+    let mut v: Vec<Value> = (0..6).map(station).collect();
+    v[3] = station(2);
+    let st = Rc::new(RefCell::new(v));
+    let mut inner = radio_api(st.clone(), Rc::new(RefCell::new((6, 0))), vec![]);
+    let mut zaehlungen = 0;
+    let (mut n, _) = net(Box::new(move |a, p| {
+        if a.url.contains("/json/stats") {
+            zaehlungen += 1;
+            if zaehlungen == 2 { st.borrow_mut()[3] = station(3); }
+        }
+        inner(a, p)
+    }));
+    let mut k = katalog("radio-clean-again");
+    let b = lauf(&mut n, &mut k, "radio", Art::Voll, &e(3));
+    assert_eq!((b.ausgang.clone(), b.gelesen), (Ok(()), 6), "{}", b.zeile());
+    assert_eq!(live(&k, "radio").len(), 6);
+}
+
+#[test]
+fn radio_a_count_that_moved_is_asked_again() {
+    // The statistics say 9 before the pages and 7 after them.
+    let stats = Rc::new(RefCell::new((9, 0)));
+    let st = Rc::new(RefCell::new((0..7).map(station).collect::<Vec<_>>()));
+    let mut inner = radio_api(st, stats.clone(), vec![]);
+    let (mut n, _) = net(Box::new(move |a, p| {
+        if a.url.contains("/json/stations?") { *stats.borrow_mut() = (7, 0); }
+        inner(a, p)
+    }));
+    let b = lauf(&mut n, &mut katalog("radio-moved"), "radio", Art::Voll, &e(3));
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+}
+
+#[test]
+fn radio_pages_come_in_a_fixed_order_from_one_server() {
+    let st = Rc::new(RefCell::new((0..7).map(station).collect::<Vec<_>>()));
+    let (mut n, log) = net(radio_api(st, Rc::new(RefCell::new((7, 0))), vec![]));
+    assert_eq!(lauf(&mut n, &mut katalog("radio-order"), "radio", Art::Voll, &e(3)).ausgang, Ok(()));
+    let urls: Vec<String> = log.borrow().iter().map(|a| a.url.clone()).collect();
+    let seite = |o: usize| format!("https://de1.api.radio-browser.info/json/stations?offset={o}&limit=3&hidebroken=true&order=stationuuid");
+    assert_eq!(urls, ["https://de1.api.radio-browser.info/json/stats".to_string(), seite(0), seite(3), seite(6)]);
+}
+
+#[test]
+fn radio_a_server_lost_between_the_pages_refuses_the_run() {
+    // Pages of two servers do not make one list.
+    let st = Rc::new(RefCell::new((0..7).map(station).collect::<Vec<_>>()));
+    let mut inner = radio_api(st, Rc::new(RefCell::new((7, 0))), vec![]);
+    let (mut n, log) = net(Box::new(move |a, p| {
+        if a.url.contains("de1.") && a.url.contains("offset=3") { return Err(HolFehler::Zeit); }
+        inner(a, p)
+    }));
+    let mut k = katalog("radio-lost");
+    let b = lauf(&mut n, &mut k, "radio", Art::Voll, &e(3));
+    assert_eq!(b.ausgang, Err(LaufFehler::Holen(HolFehler::Zeit)), "{}", b.zeile());
+    assert!(log.borrow().iter().all(|a| a.url.contains("de1.")));
+    assert_eq!(k.version("radio").unwrap(), 0);
+}
+
+#[test]
+fn a_day_of_musopen_or_radio_is_kept_as_a_delta() {
+    // The run reads everything, and the week of the full pass still ends.
+    let (mut n, _) = net(commons(two(), BTreeMap::new()));
+    let mut k = katalog("mus-day");
+    assert_eq!(lauf(&mut n, &mut k, "musopen", Art::Delta, &e(3)).ausgang, Ok(()));
+    assert!(k.last_run("musopen", "delta").unwrap().is_some());
+    assert_eq!(k.last_run("musopen", "voll").unwrap(), None);
+}
+
+#[test]
+fn musopen_asks_at_most_fifty_files_a_page() {
+    let viele = BTreeMap::from([("Category:Musopen", (1..=51).collect::<Vec<i64>>()), ("Category:Set Chopin Free", vec![])]);
+    let (mut n, log) = net(commons(viele, BTreeMap::new()));
+    let b = lauf(&mut n, &mut katalog("mus-fifty"), "musopen", Art::Voll, &e(10_000));
+    assert_eq!((b.ausgang.clone(), b.gelesen), (Ok(()), 51), "{}", b.zeile());
+    let limits: Vec<String> = log.borrow().iter()
+        .filter_map(|a| decode_params(&a.url).into_iter().find(|(k, _)| k == "gcmlimit").map(|(_, v)| v)).collect();
+    assert_eq!(limits, ["50", "50", "50"]);
+}

@@ -97,3 +97,22 @@ fn z9_the_line_names_where_a_location_leads_and_not_what_it_carries() {
     let z = zeile_nach(&format!("http://archive.org/{}", "x".repeat(20_000)));
     assert!(z.len() < 1_000, "the line grows with the answer: {} bytes", z.len());
 }
+
+#[test]
+fn z10_an_at_sign_behind_the_host_shows_nothing_of_the_query() {
+    // Read as access up to the last `@`, the rest of the query would stand
+    // there as a host. Where the two readings part, the line names neither.
+    for l in ["http://archive.org/x?mail=a@b.example&signature=abcdef", "http://archive.org/x?mail=a@b.example/abcdef",
+              "http://archive.org/x#a@abcdef", "http://archive.org:80/x?mail=a@abcdef", "http://nutzer:geheim@archive.org/x?mail=a@abcdef",
+              "http://archive.org/a@abcdef", "x:y@z?u=http://abcdef"] {
+        let z = zeile_nach(l);
+        assert!(z.contains("UnsichereWeiterleitung"), "{z}");
+        for teil in ["abcdef", "b.example", "geheim"] {
+            assert!(!z.contains(teil), "{l}: {z}");
+        }
+    }
+    // Without a doubt the place still stands there.
+    assert!(zeile_nach("http://archive.org:8080/x?a=b").contains("\"http://archive.org:8080/x\""));
+    assert!(zeile_nach("http://nutzer:geheim@archive.org/x?a=b").contains("\"http://***@archive.org/x\""));
+    assert!(zeile_nach("ftp://archive.org/x").contains("\"ftp://archive.org/x\""));
+}
