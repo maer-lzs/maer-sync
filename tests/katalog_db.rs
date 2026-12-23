@@ -505,7 +505,7 @@ fn backup_of_the_user_store_carries_no_catalog() {
     let mut k = Katalog::open(&katalog_path).unwrap();
     k.write_run("librivox", &rows("librivox", 3), false).unwrap();
     let before = dump(&katalog_path);
-    store.backup(&copy).unwrap();
+    store.copy_beside(&copy).unwrap().put_in_place().unwrap();
     let t = tables(&copy);
     for name in ["eintrag", "stand", "cover"] {
         assert!(!t.contains(&name.to_string()), "{name} is in the user backup");

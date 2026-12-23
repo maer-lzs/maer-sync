@@ -134,53 +134,83 @@ pub struct CopyBeside {
     beside: String,
     target: String,
     placed: bool,
+    /// How a file gets a second name, which fails when that name is taken. A
+    /// field for witnesses: some file systems cannot do it.
+    pub link: fn(&str, &str) -> std::io::Result<()>,
 }
 
 impl CopyBeside {
     pub fn path(&self) -> &str { &self.beside }
 
-    /// Take the place of what lies at the target. The bytes are on the disk
-    /// first: a rename that survives a power cut its content did not survive
-    /// would trade a good backup for an empty one.
-    pub fn put_in_place(mut self) -> Result<(), StoreError> { self.place() }
-
-    fn place(&mut self) -> Result<(), StoreError> {
-        let folder = std::path::Path::new(&self.target).parent()
-            .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        std::fs::File::open(&self.beside).and_then(|f| f.sync_all())
-            .and_then(|()| std::fs::rename(&self.beside, &self.target))
-            .and_then(|()| std::fs::File::open(folder)?.sync_all())
-            .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))?;
-        self.placed = true;
-        Ok(())
+    /// Take the place of what lies at the target, in one step: until then the old
+    /// file is whole. For a copy that came back fitting, over the backup before it,
+    /// and for nothing else.
+    pub fn put_in_place(mut self) -> Result<(), StoreError> {
+        self.put(|c| std::fs::rename(&c.beside, &c.target))
+            .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))
     }
 
-    /// The same, but never over anything: a name that is taken is counted up.
-    /// Gives back the name it got.
-    pub fn put_at_a_new_name(mut self) -> Result<String, StoreError> {
-        self.target = new_file(&self.target, ".sqlite")
-            .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))?.0;
-        // The name is ours, and empty until the copy takes it.
-        if let Err(e) = self.place() {
-            let _ = std::fs::remove_file(&self.target);
-            return Err(e);
+    /// The same, but never over anything. False when something lies there: then
+    /// nothing was changed, and the copy is gone.
+    pub fn put_where_nothing_lies(mut self) -> Result<bool, StoreError> {
+        match self.put(|c| c.name_it(&c.target)) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(no_second_name(&e)),
         }
-        Ok(self.target.clone())
+    }
+
+    /// Never over anything either: a name that is taken is counted up. Gives back
+    /// the name it got.
+    pub fn put_at_a_new_name(mut self) -> Result<String, StoreError> {
+        self.put(|c| free_name(&c.target, ".sqlite", |name| c.name_it(name)))
+            .map(|(name, ())| name).map_err(|e| no_second_name(&e))
+    }
+
+    /// The bytes are on the disk before the name: a name that survives a power
+    /// cut its content did not survive would trade a good backup for an empty one.
+    fn put<T>(&mut self, step: impl FnOnce(&Self) -> std::io::Result<T>) -> std::io::Result<T> {
+        let folder = std::path::Path::new(&self.target).parent()
+            .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        std::fs::File::open(&self.beside)?.sync_all()?;
+        let got = step(self)?;
+        std::fs::File::open(folder)?.sync_all()?;
+        self.placed = true;
+        Ok(got)
+    }
+
+    /// A second name for the same file, then the first one goes. A rename would
+    /// replace what lies there, and looking before it would only make that rare.
+    fn name_it(&self, name: &str) -> std::io::Result<()> {
+        (self.link)(&self.beside, name)?;
+        std::fs::remove_file(&self.beside)
     }
 }
 
+/// There is no way around it on purpose: every other step could take the place
+/// of another backup.
+fn no_second_name(e: &std::io::Error) -> StoreError {
+    StoreError::Refused(format!("the copy could not be given its name with a hard link, the one step that never \
+replaces another file; does the file system know hard links? ({e})"))
+}
+
 /// Make a file nobody has yet, readable for its owner alone: `path`, or with
-/// `-2`, `-3` and so on before `end`. Making it is what tells whether the name
-/// is free; looking first would let two find the same one.
+/// `-2`, `-3` and so on before `end`.
 pub fn new_file(path: &str, end: &str) -> std::io::Result<(String, std::fs::File)> {
     use std::os::unix::fs::OpenOptionsExt;
+    free_name(path, end, |name| std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(name))
+}
+
+/// The first name that is free. Taking it is what tells whether it is; looking
+/// first would let two find the same one.
+fn free_name<T>(path: &str, end: &str, take: impl Fn(&str) -> std::io::Result<T>) -> std::io::Result<(String, T)> {
     let (stem, end) = path.strip_suffix(end).map_or((path, ""), |s| (s, end));
     let mut name = path.to_string();
     let mut n = 2;
     loop {
-        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&name) {
+        match take(&name) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => name = format!("{stem}-{n}{end}"),
-            made => return made.map(|f| (name, f)),
+            taken => return taken.map(|t| (name, t)),
         }
         n += 1;
     }
@@ -600,19 +630,14 @@ impl Store {
         Ok(aus)
     }
 
-    /// A copy of the whole store at `pfad` that is one moment in time.
+    /// A copy of the whole store that is one moment in time, still beside `pfad`.
+    /// What lies at `pfad` is not touched until the copy is put there, and a copy
+    /// that is dropped without it is gone: whoever rehearses it decides in between.
     ///
     /// With `VACUUM INTO`: the copy is also compacted, so the BYTES of the file
     /// differ from those of the store. The rehearsal compares the size of every
     /// DOCUMENT and not the file. The backup interface of SQLite would take another
     /// feature of `rusqlite`.
-    pub fn backup(&self, pfad: &str) -> Result<(), StoreError> {
-        self.copy_beside(pfad)?.put_in_place()
-    }
-
-    /// The copy, whole but still beside `pfad`. What lies at `pfad` is not
-    /// touched until `put_in_place`, and a copy that is dropped without it is
-    /// gone: whoever rehearses the copy decides in between.
     pub fn copy_beside(&self, pfad: &str) -> Result<CopyBeside, StoreError> {
         // `VACUUM INTO` refuses a target that is there. An operator who backs up to
         // the SAME path every day needs the second day to work as well, so the copy is
@@ -640,7 +665,8 @@ impl Store {
                 // them to a file that is not there any more.
                 StoreError::Refused(e.to_string().replace(&daneben, pfad))
             })?;
-        let copy = CopyBeside { beside: daneben, target: pfad.to_string(), placed: false };
+        let copy = CopyBeside { beside: daneben, target: pfad.to_string(), placed: false,
+                                link: |file, name| std::fs::hard_link(file, name) };
         // Whoever may read the store may read its copy, and nobody else.
         if let Some(store) = self.db.path().filter(|p| !p.is_empty()) {
             std::fs::metadata(store).and_then(|m| std::fs::set_permissions(copy.path(), m.permissions()))

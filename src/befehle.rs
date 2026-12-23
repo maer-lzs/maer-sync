@@ -71,11 +71,16 @@ pub fn rehearsal_folder(parent: &Path) -> std::io::Result<std::path::PathBuf> {
 
 fn one_backup(lebend: &Store, kopie: &str, at: &mut dyn FnMut(Moment)) -> RestoreVerdict {
     match rehearsed_copy(lebend, kopie, &mut || at(Moment::Counted)) {
-        (urteil, Some(beside)) if urteil.passed() || !Path::new(kopie).exists() => match { at(Moment::BackedUp); beside.put_in_place() } {
-            Ok(()) => urteil,
-            Err(e) => restore_verdict(None, None, Some(&format!("the copy did not get written: {e}"))),
-        },
-        (urteil, _) => urteil,
+        (urteil, Some(beside)) => {
+            at(Moment::BackedUp);
+            // A copy of nothing takes no place that is taken.
+            let placed = if urteil.passed() { beside.put_in_place() } else { beside.put_where_nothing_lies().map(|_| ()) };
+            match placed {
+                Ok(()) => urteil,
+                Err(e) => restore_verdict(None, None, Some(&format!("the copy did not get written: {e}"))),
+            }
+        }
+        (urteil, None) => urteil,
     }
 }
 

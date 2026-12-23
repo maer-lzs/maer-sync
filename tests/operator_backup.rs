@@ -1025,3 +1025,80 @@ fn a_backup_that_does_not_get_its_place_leaves_the_one_before_byte_for_byte() {
         assert!(std::fs::read(p.copy()).unwrap() == before, "{what}: {}", v.reason);
     }
 }
+
+#[test]
+fn a_name_somebody_takes_in_the_last_moment_stays_theirs() {
+    let (p, mut s) = in_use();
+    let to = p.copy();
+    let mut copy = s.copy_beside(to.to_str().unwrap()).unwrap();
+    // Until the copy has it, the name is free: a command that is killed leaves
+    // no empty file that looks like a backup.
+    copy.link = |file, name| {
+        assert!(!Path::new(name).exists(), "{name}");
+        if !name.ends_with("-3.sqlite") { std::fs::write(name, "of another run").unwrap(); }
+        std::fs::hard_link(file, name)
+    };
+    let gone = s.remove_account_held_in("anna", copy).unwrap().unwrap();
+    assert_eq!(gone.backup, p.0.join("copies/copy-3.sqlite").to_str().unwrap());
+    assert_eq!(accounts_in(Path::new(&gone.backup)), ["anna", "bodo"]);
+    for theirs in ["copy.sqlite", "copy-2.sqlite"] {
+        assert_eq!(std::fs::read(p.0.join("copies").join(theirs)).unwrap(), b"of another run");
+    }
+    assert_eq!(p.beside_the_copy(), ["copy-2.sqlite", "copy-3.sqlite", "copy.sqlite"]);
+}
+
+#[test]
+fn without_hard_links_a_copy_gets_no_name_and_nothing_is_removed() {
+    use maer_sync::store::CopyBeside;
+    type Put = fn(&mut Store, CopyBeside) -> Option<String>;
+    let puts: [(&str, Put); 3] = [
+        ("a first copy", |_, c| c.put_where_nothing_lies().err().map(|e| e.to_string())),
+        ("a copy with a name of its own", |_, c| c.put_at_a_new_name().err().map(|e| e.to_string())),
+        ("a removal", |s, c| s.remove_account_held_in("anna", c).err().map(|e| e.to_string())),
+    ];
+    for (what, put) in puts {
+        let (p, mut s) = in_use();
+        let mut copy = s.copy_beside(p.copy().to_str().unwrap()).unwrap();
+        copy.link = |_, _| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        let said = put(&mut s, copy).unwrap_or_else(|| panic!("{what}: it got a name another way"));
+        assert!(said.contains("does the file system know hard links?"), "{what}: {said}");
+        assert!(p.beside_the_copy().is_empty(), "{what}: {:?}", p.beside_the_copy());
+        assert_eq!(accounts_in(&p.store()), ["anna", "bodo"], "{what}");
+    }
+}
+
+#[test]
+fn the_first_copy_of_a_store_takes_a_free_name_and_no_other() {
+    let p = Place::with_two();
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let to = p.copy();
+    assert!(s.copy_beside(to.to_str().unwrap()).unwrap().put_where_nothing_lies().unwrap());
+    let first = std::fs::read(&to).unwrap();
+    assert_eq!(rights(&to), rights(&p.store()));
+    p.document("g2", b"later");
+    assert!(!s.copy_beside(to.to_str().unwrap()).unwrap().put_where_nothing_lies().unwrap());
+    assert!(std::fs::read(&to).unwrap() == first);
+    // A link that leads nowhere is a name that is taken as well.
+    std::fs::remove_file(&to).unwrap();
+    std::os::unix::fs::symlink("nowhere", &to).unwrap();
+    assert!(!s.copy_beside(to.to_str().unwrap()).unwrap().put_where_nothing_lies().unwrap());
+    assert_eq!(std::fs::read_link(&to).unwrap(), Path::new("nowhere"));
+    assert_eq!(p.beside_the_copy(), ["copy.sqlite"]);
+}
+
+#[test]
+fn a_key_that_is_put_aside_takes_no_name_that_is_taken() {
+    let p = Place::new();
+    assert!(p.run(&["key", "--new"]).status.success());
+    let old = std::fs::read(p.0.join("identity.key")).unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    for s in 0..600 {
+        let mark = maer_sync::clock::mark_of(now + std::time::Duration::from_secs(s));
+        std::fs::write(p.0.join(format!("identity.key.was-{mark}")), "theirs").unwrap();
+    }
+    let o = p.run(&["key", "--new"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    let (theirs, ours): (Vec<_>, Vec<_>) = p.holding("identity.key.was-").into_iter().partition(|(_, held)| held == b"theirs");
+    assert_eq!((theirs.len(), ours.len()), (600, 1), "{}", said(&o));
+    assert!(ours[0].0.ends_with("-2") && ours[0].1 == old, "{}", ours[0].0);
+}

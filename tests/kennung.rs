@@ -307,7 +307,7 @@ fn the_private_key_stands_neither_in_the_store_nor_in_its_copy() {
         let mut laden = w.laden();
         let (privat, abdruck) = open_identity(&mut laden, &w.schluessel()).expect("Kennung");
         laden.write("the-owner", "stands", b"{}", 1, "", None, false).expect("Schrieb");
-        laden.backup(&kopie).expect("Kopie");
+        laden.copy_beside(&kopie).unwrap().put_in_place().expect("Kopie");
         (privat, abdruck)
     };
 
