@@ -312,4 +312,37 @@ fn a_floor_nobody_can_read_gives_no_version() {
         assert!(s.raise_versions().is_err() && s.remove_account("anna").is_err(), "{floor:?}");
         assert!(s.knows("anna").unwrap());
     }
+    let o = command(&files.path("s"), &["after-restore"]);
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+    assert!(String::from_utf8_lossy(&o.stderr).starts_with("refused: the floor of the versions cannot be read"), "{o:?}");
+}
+
+/// One damaged row must cost neither the other accounts their versions nor the
+/// operator the removal.
+#[test]
+fn a_version_that_is_none_does_not_move_the_floor() {
+    let files = Files::new("floor-damaged");
+    for (n, damaged) in ["'broken'", "9223372036854775807", "9007199254740992", "-7"].into_iter().enumerate() {
+        let mut s = with_accounts(&files, &format!("s{n}"));
+        put(&mut s, "", "1", None).unwrap();
+        s.db.execute(&format!("INSERT INTO documents VALUES ('bodo', 'stands', '', {damaged}, x'31', 1, 0.0)"), []).unwrap();
+        let mut r = open(&put_back(&files, &copy_of(&s, &files, &format!("b{n}")), &format!("r{n}")));
+        let version = put(&mut r, "", "2", Some(1)).unwrap();
+        assert!(version > 1 << 40 && version < 1 << 42, "{damaged}: {version}");
+        assert_eq!(s.remove_account("bodo").unwrap(), (1, 1), "{damaged}");
+        assert_eq!(put(&mut s, "", "2", Some(1)), Ok(2), "{damaged}");
+    }
+}
+
+#[test]
+fn a_copy_that_cannot_say_that_it_is_one_is_no_backup() {
+    let files = Files::new("floor-unmarked");
+    let mut s = with_accounts(&files, "s");
+    put(&mut s, "", "1", None).unwrap();
+    s.db.execute_batch("CREATE TRIGGER t BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'full'); END").unwrap();
+    let e = s.copy_beside(&files.path("b")).map(|_| ()).unwrap_err();
+    assert!(e.to_string().contains("cannot be marked"), "{e}");
+    let left: Vec<_> = std::fs::read_dir(&files.0).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with('b')).collect();
+    assert!(left.is_empty(), "{left:?}");
 }
