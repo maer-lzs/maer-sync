@@ -9,7 +9,7 @@
 mod wire;
 
 use maer_sync::frames::pack;
-use maer_sync::load::{DERIVATIONS, DERIVATION_BYTES, PER_ADDRESS, POT_BYTES, SMALL_BODY};
+use maer_sync::load::{DERIVATIONS, DERIVATION_BYTES, PER_ADDRESS, POT_BYTES};
 use serde_json::json;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
@@ -92,31 +92,6 @@ fn the_fullest_host_stays_below_the_limit_of_its_container() {
     assert!(peak < limit, "peak {} MiB, limit {} MiB", peak >> 20, limit >> 20);
     assert!(peak > 3 * POT_BYTES, "peak {} MiB: the bodies were not there at once", peak >> 20);
     eprintln!("peak with derivations: {} MiB of {} MiB", peak >> 20, limit >> 20);
-}
-
-#[test]
-fn a_large_handshake_is_refused_before_it_is_sent() {
-    let r = start("127.0.0.1", "127.0.0.1");
-    let mut s = connect(r.at);
-    s.write_all(head("POST", "/v1/session", SMALL_BODY + 1, "").as_bytes()).unwrap();
-    assert_eq!(reply(&mut s).expect("an answer without a body").status, 413);
-}
-
-#[test]
-fn connections_of_one_address_have_a_limit_and_come_back() {
-    let r = start("127.0.0.1", "203.0.113.1");
-    let open = |at| { let mut s = connect(at); ask(&mut s, "GET", "/v1/health", "", b"").map(|a| (s, a.status)) };
-    let mut held: Vec<TcpStream> = (0..PER_ADDRESS).map(|_| {
-        let (s, status) = open(r.at).expect("within the limit");
-        assert_eq!(status, 200);
-        s
-    }).collect();
-    assert!(open(r.at).is_none(), "one more is closed without an answer");
-    held.pop();
-    let end = Instant::now() + PATIENCE;
-    while open(r.at).is_none() {
-        assert!(Instant::now() < end, "the place did not come back");
-    }
 }
 
 #[test]

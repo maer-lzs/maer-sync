@@ -95,6 +95,33 @@ fn a_withdrawn_token_stops_working() {
     assert_eq!(gab.grund().as_deref(), Some("not authorized"));
 }
 
+#[test]
+fn a_shrink_is_declared_with_a_one_and_with_nothing_else() {
+    let mut st = aufbauen();
+    let z = st.zeichen.clone();
+    let mut etag = "1".to_string();
+    assert_eq!(st.app.http(&schrieb(&z, "scope=g1", format!("\"{}\"", "a".repeat(1000)).as_bytes())).status, 200);
+    for (declared, status) in [(None, 409), (Some("0"), 409), (Some(""), 409), (Some("true"), 409), (Some("11"), 409), (Some("1"), 200)] {
+        let mut a = schrieb(&z, "scope=g1", b"1").mit_kopf("if-match", &etag);
+        if let Some(d) = declared { a = a.mit_kopf("x-maer-declared-shrink", d); }
+        let gab = st.app.http(&a);
+        assert_eq!(gab.status, status, "{declared:?}");
+        etag = gab.kopf("etag").expect("the version").to_string();
+    }
+    assert_eq!(st.app.store.current("anna", "playback", "g1").unwrap().unwrap().body, b"1");
+}
+
+#[test]
+fn a_write_may_leave_half_of_a_document_and_not_less() {
+    let of = |size: usize| format!("\"{}\"", "a".repeat(size - 2)).into_bytes();
+    for (size, status) in [(499, 409), (500, 200)] {
+        let mut st = aufbauen();
+        let z = st.zeichen.clone();
+        assert_eq!(st.app.http(&schrieb(&z, "scope=g1", &of(1000))).status, 200);
+        assert_eq!(st.app.http(&schrieb(&z, "scope=g1", &of(size)).mit_kopf("if-match", "1")).status, status, "{size} of 1000");
+    }
+}
+
 // ------------------------------------------------------------ the limit on a body
 
 #[test]

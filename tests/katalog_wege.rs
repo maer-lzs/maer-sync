@@ -495,3 +495,19 @@ fn the_catalog_ways_match_the_vectors() {
         let _ = std::fs::remove_dir_all(&st.dir);
     }
 }
+
+#[test]
+fn a_catalog_that_opens_and_cannot_be_read_is_503_with_a_time() {
+    for damage in ["ALTER TABLE eintrag RENAME COLUMN titel TO gone", "ALTER TABLE stand RENAME TO gone"] {
+        let mut st = stand("half-readable", |k| { k.write_run("librivox", &rows("librivox", 3), false).unwrap(); });
+        Connection::open(&st.katalog).unwrap().execute_batch(damage).unwrap();
+        assert!(Katalog::open_read(&st.katalog).is_ok(), "{damage}: it still opens, or this measures nothing");
+        for query in ["", "seit=0"] {
+            st.app.protokoll.clear();
+            let a = get(&mut st, "/v1/katalog/librivox", query);
+            assert_eq!((a.status, a.kopf("retry-after")), (503, Some("300")), "{damage}, {query:?}");
+            assert_eq!(body(&a), json!({ "reason": "the catalog cannot be read right now" }));
+            assert!(st.app.protokoll.iter().any(|z| z.satz.contains("katalog quelle=librivox unreadable: ")), "{damage}, {query:?}");
+        }
+    }
+}

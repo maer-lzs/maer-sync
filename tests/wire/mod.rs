@@ -44,6 +44,13 @@ pub fn start(host: &str, trusted: &str) -> Running { start_with(host, trusted, &
 
 /// The service with settings of its own, and with at most `files` open files.
 pub fn start_with(host: &str, trusted: &str, settings: &[(&str, &str)], files: Option<u32>) -> Running {
+    start_after(host, trusted, settings, files, |_| {})
+}
+
+/// The same, with a step at the store before the service opens it.
+pub fn start_after(host: &str, trusted: &str, settings: &[(&str, &str)], files: Option<u32>,
+                   prepare: impl FnOnce(&mut maer_sync::store::Store)) -> Running
+{
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!("under-load-wire-{}-{}", std::process::id(),
         N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
@@ -65,6 +72,7 @@ pub fn start_with(host: &str, trusted: &str, settings: &[(&str, &str)], files: O
     }
     // With a key of its own, as every start but the very first finds it.
     assert!(command("key").arg("--new").stdout(Stdio::null()).status().unwrap().success());
+    prepare(&mut maer_sync::store::Store::open(dir.join("s.sqlite").to_str().unwrap(), 10, None).unwrap());
     let mut serve = command("serve");
     if let Some(n) = files {
         let bare = serve;
@@ -139,7 +147,7 @@ pub fn ask(s: &mut TcpStream, method: &str, path: &str, extra: &str, body: &[u8]
     reply(s)
 }
 
-pub struct Device { pub wire: TcpStream, pub name: String, pub send: CipherState, pub receive: CipherState }
+pub struct Device { pub wire: TcpStream, pub name: String, pub send: CipherState, pub receive: CipherState, pub extra: String }
 
 impl Running {
     /// Ends the service and gives all it has written, the start first. Only
@@ -225,8 +233,8 @@ pub fn on_the_list(writer: &mut TcpStream, token: &str, scope: &str, mut hear: i
 }
 
 impl Device {
-    pub fn new(at: SocketAddr) -> Self {
-        let mut wire = connect(at);
+    pub fn new(at: SocketAddr) -> Self { Self::over(connect(at)) }
+    pub fn over(mut wire: TcpStream) -> Self {
         let said: Value = serde_json::from_slice(&ask(&mut wire, "GET", "/v2/key", "", b"").unwrap().body).unwrap();
         let mut key = [0u8; 32];
         key.copy_from_slice(&maer_sync::wege::base64_lesen(said["key"].as_str().unwrap()).unwrap());
@@ -237,14 +245,14 @@ impl Device {
         let name = answer.headers.lines().find_map(|l| l.strip_prefix("x-maer-session: ")).unwrap().to_string();
         state.read_message(&answer.body).unwrap();
         let (send, receive) = state.split();
-        Device { wire, name, send, receive }
+        Device { wire, name, send, receive, extra: String::new() }
     }
     pub fn ask(&mut self, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> (u16, Value) {
         let mut headers = json!({ "x-maer-format": "1" });
         if let Some(t) = token { headers["authorization"] = json!(format!("Bearer {t}")); }
         let frame = pack(&json!({ "method": method, "target": target, "headers": headers }), body).unwrap();
         let sealed = self.send.encrypt_with_ad(b"", &frame).unwrap();
-        let answer = ask(&mut self.wire, "POST", "/v1/session", &format!("x-maer-session: {}\r\n", self.name), &sealed).unwrap();
+        let answer = ask(&mut self.wire, "POST", "/v1/session", &format!("x-maer-session: {}\r\n{}", self.name, self.extra), &sealed).unwrap();
         assert_eq!(answer.status, 200, "{}", String::from_utf8_lossy(&answer.body));
         let (head, body) = unpack(&self.receive.decrypt_with_ad(b"", &answer.body).unwrap()).unwrap();
         (head["status"].as_u64().unwrap() as u16, serde_json::from_slice(&body).unwrap_or(Value::Null))

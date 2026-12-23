@@ -1,0 +1,466 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+//! The wire driven whole, from the first byte of a connection to its last, on a
+//! clock that stands still: every limit in time and number that `wire.rs` hands
+//! on to a caller. What the program is told at its start is in
+//! `settings_wire.rs`.
+
+mod common;
+
+use common::{sign_in, Files, Host, FOREVER, SECRET};
+use futures_util::{SinkExt, StreamExt};
+use maer_sync::authorization::derivations;
+use maer_sync::frames::{pack, unpack};
+use maer_sync::handshake::{CipherState, HandshakeState};
+use maer_sync::identity::public_of;
+use maer_sync::load::{CONNECTIONS, DERIVATIONS, FIRST_LINE_WAIT, HEAD_WAIT, PACE, PACE_UNPROVEN, PER_ADDRESS, PIECE,
+                      POT_BYTES, SMALL_BODY};
+use maer_sync::wege::App;
+use maer_sync::wire::Dienst;
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::time::{sleep, Instant};
+use tokio_tungstenite::tungstenite::protocol::{Message, Role};
+use tokio_tungstenite::WebSocketStream;
+
+const PROXY: &str = "10.1.1.1:5000";
+
+/// The clock moves only when nothing works, so a busy host changes nothing and
+/// what never comes is red at once.
+fn block<F: std::future::Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap()
+        .block_on(async { tokio::time::timeout(FOREVER, f).await })
+        .expect("the witness waits for something that does not come")
+}
+
+struct Service { wire: Arc<Dienst>, key: [u8; 32], token: String, log: Arc<Mutex<String>>, _files: Files }
+
+impl Service {
+    fn new() -> Self { Self::with(|_| {}) }
+    fn with(set: impl FnOnce(&mut App)) -> Self {
+        let mut h = Host::new();
+        let token = h.token();
+        h.app.protokoll.clear();
+        h.app.vertraute_proxys = vec!["10.1.1.1".parse().unwrap()];
+        set(&mut h.app);
+        let log = Arc::new(Mutex::new(String::new()));
+        let into = Arc::clone(&log);
+        let wire = Dienst::new(h.app, Box::new(move |l| { let mut s = into.lock().unwrap(); s.push_str(l); s.push('\n'); }));
+        Service { wire: wire.unwrap_or_else(|e| panic!("{e}")), key: h.key, token, log, _files: h.files }
+    }
+    fn connect(&self, peer: &str) -> Caller {
+        let (here, there) = tokio::io::duplex(64 * 1024);
+        tokio::spawn(Arc::clone(&self.wire).serve(there, peer.parse().unwrap()));
+        Caller(here)
+    }
+    /// What a signed-in device sends along in the clear.
+    fn bearer(&self) -> String {
+        let token = &self.token;
+        header("authorization", &format!("Bearer {token}")) + &header("x-maer-format", "1")
+    }
+    async fn session(&self, peer: &str) -> Device {
+        let mut wire = self.connect(peer);
+        let mut state = HandshakeState::new(true, b"", None, Some(public_of(&self.key)), None).unwrap();
+        let answer = wire.ask("POST", "/v1/session", "", &state.write_message(b"").unwrap()).await.unwrap();
+        assert_eq!(answer.status, 200);
+        state.read_message(&answer.body).unwrap();
+        let (send, receive) = state.split();
+        Device { wire, name: answer.header("x-maer-session").unwrap(), send, receive }
+    }
+}
+
+fn header(name: &str, value: &str) -> String { format!("{name}: {value}\r\n") }
+
+struct Reply { status: u16, head: String, body: Vec<u8> }
+
+impl Reply {
+    fn header(&self, name: &str) -> Option<String> {
+        self.head.lines().find_map(|l| l.strip_prefix(&format!("{name}: "))).map(str::to_string)
+    }
+}
+
+/// The other end of a connection.
+struct Caller(DuplexStream);
+
+impl Caller {
+    /// The head of a request, and nothing of its body.
+    async fn begin(&mut self, method: &str, path: &str, extra: &str, length: usize) {
+        let head = format!("{method} {path} HTTP/1.1\r\nhost: x\r\ncontent-length: {length}\r\n{extra}\r\n");
+        let _ = self.0.write_all(head.as_bytes()).await;
+    }
+    async fn ask(&mut self, method: &str, path: &str, extra: &str, body: &[u8]) -> Option<Reply> {
+        self.begin(method, path, extra, body.len()).await;
+        let _ = self.0.write_all(body).await;
+        self.reply().await
+    }
+    /// The next answer, or nothing when the connection ends without one.
+    async fn reply(&mut self) -> Option<Reply> {
+        let mut all = vec![];
+        while !all.ends_with(b"\r\n\r\n") { all.push(self.0.read_u8().await.ok()?); }
+        let head = String::from_utf8(all).unwrap().to_lowercase();
+        let mut r = Reply { status: head[9..12].parse().unwrap(), head, body: vec![] };
+        r.body = vec![0; r.header("content-length").map_or(0, |n| n.parse().unwrap())];
+        self.0.read_exact(&mut r.body).await.ok()?;
+        Some(r)
+    }
+    async fn health(&mut self, extra: &str) -> Option<u16> { self.ask("GET", "/v1/health", extra, b"").await.map(|r| r.status) }
+    async fn upgrade(&mut self, extra: &str) -> Option<u16> {
+        self.ask("GET", "/v1/changes", &format!("upgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\n\
+sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n{extra}"), b"").await.map(|r| r.status)
+    }
+    async fn socket(self) -> WebSocketStream<DuplexStream> { WebSocketStream::from_raw_socket(self.0, Role::Client, None).await }
+}
+
+struct Device { wire: Caller, name: String, send: CipherState, receive: CipherState }
+
+impl Device {
+    fn envelope(&self) -> String { format!("x-maer-session: {}\r\n", self.name) }
+    fn seal(&mut self, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> Vec<u8> {
+        let mut headers = json!({ "x-maer-format": "1" });
+        if let Some(t) = token { headers["authorization"] = json!(format!("Bearer {t}")); }
+        self.send.encrypt_with_ad(b"", &pack(&json!({ "method": method, "target": target, "headers": headers }), body).unwrap()).unwrap()
+    }
+    fn open(&mut self, r: &Reply) -> (u16, Value) {
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let (head, body) = unpack(&self.receive.decrypt_with_ad(b"", &r.body).unwrap()).unwrap();
+        (head["status"].as_u64().unwrap() as u16, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+    async fn ask(&mut self, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> (u16, Value) {
+        let sealed = self.seal(method, target, token, body);
+        let r = self.wire.ask("POST", "/v1/session", &self.envelope(), &sealed).await.unwrap();
+        self.open(&r)
+    }
+}
+
+/// A document of this size.
+fn document(size: usize) -> Vec<u8> {
+    let mut d = vec![b'a'; size];
+    (d[0], d[size - 1]) = (b'"', b'"');
+    d
+}
+
+/// Until everything that can go on without the clock has.
+async fn settle() { for _ in 0..2000 { tokio::task::yield_now().await; } }
+
+// ------------------------------------------------ Sockets
+
+#[test]
+fn a_socket_without_its_first_line_ends_and_gives_its_place_back() {
+    // An address counts its connections; behind a proxy it counts what the proxy carries.
+    for (peer, from) in [("198.51.100.1:1000", ""), (PROXY, "x-real-ip: 198.51.100.1\r\n")] {
+        block(async {
+            let s = Service::new();
+            let named = s.session("198.51.100.2:1").await.envelope();
+            let begin = Instant::now();
+            let mut sockets = vec![];
+            for _ in 0..PER_ADDRESS {
+                let mut c = s.connect(peer);
+                assert_eq!(c.upgrade(&format!("{named}{from}")).await, Some(101));
+                sockets.push(c);
+            }
+            let turned_away = |status: Option<u16>| if from.is_empty() { status.is_none() } else { status == Some(503) };
+            assert!(turned_away(s.connect(peer).health(from).await), "every place is taken");
+            sleep(FIRST_LINE_WAIT - Duration::from_secs(1)).await;
+            assert!(turned_away(s.connect(peer).health(from).await), "and held until the wait is over");
+            for c in &mut sockets { c.0.read_to_end(&mut vec![]).await.unwrap(); }
+            assert_eq!(begin.elapsed().as_secs(), FIRST_LINE_WAIT.as_secs());
+            settle().await;
+            assert_eq!(s.connect(peer).health(from).await, Some(200));
+        });
+    }
+}
+
+#[test]
+fn a_socket_that_said_its_first_line_stays_open_and_hears() {
+    block(async {
+        let s = Service::new();
+        let mut d = s.session("198.51.100.2:1").await;
+        let mut c = s.connect("198.51.100.1:1000");
+        assert_eq!(c.upgrade(&d.envelope()).await, Some(101));
+        let mut sealed = c.socket().await;
+        let first = d.seal("GET", "/v1/changes", Some(&s.token), b"");
+        sealed.send(Message::Binary(first.into())).await.unwrap();
+        let mut c = s.connect("198.51.100.1:1001");
+        assert_eq!(c.upgrade(&s.bearer()).await, Some(101));
+        let mut clear = c.socket().await;
+
+        sleep(FIRST_LINE_WAIT * 100).await;
+        assert_eq!(s.connect("198.51.100.3:1").ask("PUT", "/v1/doc/stands?scope=g1", &s.bearer(), b"{}").await.unwrap().status, 200);
+        let mut writer = s.session("198.51.100.3:2").await;
+        assert_eq!(writer.ask("PUT", "/v1/doc/stands?scope=g2", Some(&s.token), b"{}").await.0, 200);
+        for scope in ["g1", "g2"] {
+            let Message::Text(t) = clear.next().await.unwrap().unwrap() else { panic!("no text") };
+            assert!(t.contains(&format!("\"scope\":\"{scope}\"")), "{t}");
+            let Message::Binary(b) = sealed.next().await.unwrap().unwrap() else { panic!("not sealed") };
+            assert_eq!(d.receive.decrypt_with_ad(b"", &b).unwrap(), t.as_bytes());
+        }
+    });
+}
+
+#[test]
+fn a_first_line_that_shows_nobody_ends_the_socket_with_its_code() {
+    block(async {
+        let s = Service::new();
+        for (first, code) in [("no frame", 4400), ("text", 4400), ("no token", 4401)] {
+            let mut d = s.session("198.51.100.2:1").await;
+            let mut c = s.connect("198.51.100.1:1000");
+            let r = c.ask("GET", "/v1/changes", &format!("upgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\n\
+sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n{}", d.envelope()), b"").await.unwrap();
+            // The example of RFC 6455, 1.3, in lower case like the whole head here.
+            assert_eq!(r.header("sec-websocket-accept").as_deref(), Some("s3pplmbitxaq9kygzzhzrbk+xoo="));
+            let mut socket = c.socket().await;
+            socket.send(match first {
+                "no frame" => Message::Binary(vec![0; 40].into()),
+                "text" => Message::Text("hello".into()),
+                _ => Message::Binary(d.seal("GET", "/v1/changes", None, b"").into()),
+            }).await.unwrap();
+            let Some(Ok(Message::Close(Some(said)))) = socket.next().await else { panic!("{first}: no close") };
+            assert_eq!(u16::from(said.code), code, "{first}");
+            settle().await;
+            let line = format!(" INFO maer.sync socket close from=198.51.100.1:1000 code={code} reason={}", said.reason);
+            assert!(s.log.lock().unwrap().contains(&line), "{first}: {line}");
+        }
+    });
+}
+
+#[test]
+fn a_socket_takes_no_long_message() {
+    block(async {
+        let s = Service::new();
+        for (size, ends_at_once) in [(SMALL_BODY, false), (SMALL_BODY + 1, true)] {
+            let mut c = s.connect("198.51.100.1:1000");
+            assert_eq!(c.upgrade(&s.bearer()).await, Some(101));
+            let mut socket = c.socket().await;
+            // The service may have ended it before the last byte is out.
+            let _ = socket.send(Message::Binary(vec![0; size].into())).await;
+            settle().await;
+            let open = s.connect("198.51.100.3:1").ask("PUT", &format!("/v1/doc/stands?scope=s{size}"), &s.bearer(), b"{}").await;
+            assert_eq!(open.unwrap().status, 200);
+            let heard = matches!(socket.next().await, Some(Ok(Message::Text(_))));
+            assert_eq!(heard, !ends_at_once, "{size} bytes");
+        }
+    });
+}
+
+// ------------------------------------------------ Connections
+
+#[test]
+fn a_connection_without_a_head_ends_and_one_that_asks_in_time_stays() {
+    block(async {
+        let s = Service::new();
+        let mut half = s.connect("198.51.100.1:1000");
+        let begin = Instant::now();
+        half.0.write_all(b"GET /v1/health HTTP/1.1\r\n").await.unwrap();
+        assert!(half.reply().await.is_none());
+        assert_eq!(begin.elapsed().as_secs(), HEAD_WAIT.as_secs());
+
+        let mut c = s.connect("198.51.100.1:1000");
+        for _ in 0..5 {
+            assert_eq!(c.health("").await, Some(200));
+            sleep(HEAD_WAIT - Duration::from_secs(1)).await;
+        }
+    });
+}
+
+#[test]
+fn all_connections_together_have_a_limit_and_come_back() {
+    block(async {
+        let s = Service::new();
+        let mut held = vec![];
+        for n in 0..CONNECTIONS {
+            let mut c = s.connect(&format!("198.51.{}.{}:1000", n / 250, n % 250));
+            assert_eq!(c.health("").await, Some(200), "{n}");
+            held.push(c);
+        }
+        assert_eq!(s.connect("203.0.113.1:1").health("").await, None);
+        held.pop();
+        settle().await;
+        assert_eq!(s.connect("203.0.113.1:1").health("").await, Some(200));
+    });
+}
+
+// ------------------------------------------------ Bodies
+
+/// Sends pieces for as long as somebody reads them.
+async fn feed(c: &mut Caller, every: Duration, piece: usize, times: usize) {
+    for _ in 0..times {
+        sleep(every).await;
+        if c.0.write_all(&vec![b' '; piece]).await.is_err() { return; }
+    }
+}
+
+#[test]
+fn only_a_stranger_has_an_end_for_the_whole_body() {
+    const EVERY: Duration = Duration::from_secs(20);
+    let whole = PACE_UNPROVEN.whole.unwrap();
+    let times = 2 * (whole.as_secs() / EVERY.as_secs()) as usize;
+    block(async {
+        let s = Service::new();
+        for (proven, extra, status) in [(false, String::new(), 400), (true, s.bearer(), 200)] {
+            let mut c = s.connect("198.51.100.1:1000");
+            c.begin("PUT", &format!("/v1/doc/stands?scope={proven}"), &extra, times * PACE.least + 2).await;
+            let begin = Instant::now();
+            feed(&mut c, EVERY, PACE.least, times).await;
+            let _ = c.0.write_all(b"{}").await;
+            assert_eq!(c.reply().await.unwrap().status, status, "signed in: {proven}");
+            assert_eq!(begin.elapsed() > whole + EVERY, proven, "{:?}", begin.elapsed());
+        }
+    });
+}
+
+#[test]
+fn a_body_that_stands_still_ends_for_a_signed_in_device_too() {
+    block(async {
+        let s = Service::new();
+        let mut c = s.connect("198.51.100.1:1000");
+        c.begin("PUT", "/v1/doc/stands", &s.bearer(), 100).await;
+        let begin = Instant::now();
+        let r = c.reply().await.unwrap();
+        assert_eq!((r.status, begin.elapsed().as_secs()), (400, PACE.window.as_secs()));
+        assert!(String::from_utf8(r.body).unwrap().contains("the write ended before the body did"));
+    });
+}
+
+/// The limit of a path is the one its body is read with, and the refusal says
+/// what was too large or broke off.
+#[test]
+fn each_path_refuses_a_body_with_its_limit_and_its_sentence() {
+    const MOST: usize = 4 * SMALL_BODY;
+    block(async {
+        let s = Service::with(|app| app.max_body_bytes = MOST);
+        let open = s.session("198.51.100.2:1").await.envelope();
+        for (method, path, extra, most, large, broken) in [
+            ("POST", "/v1/session", String::new(), SMALL_BODY, "a handshake is not this large", "the handshake broke off mid request"),
+            ("POST", "/v2/session", String::new(), SMALL_BODY, "a handshake is not this large", "the handshake broke off mid request"),
+            ("POST", "/v1/session", open, MOST, "a handshake is not this large", "the handshake broke off mid request"),
+            ("POST", "/v1/token", String::new(), SMALL_BODY, "the request is larger than this host takes", "the request ended before it was whole"),
+            ("POST", "/v1/password", String::new(), SMALL_BODY, "the request is larger than this host takes", "the request ended before it was whole"),
+            ("PUT", "/v1/doc/stands", String::new(), MOST, "the document is larger than this host takes", "the write ended before the body did"),
+            ("POST", "/v1/doc/stands", s.bearer(), SMALL_BODY, "the document is larger than this host takes", "the write ended before the body did"),
+            ("PUT", "/v1/doc/stands", s.bearer(), MOST, "the document is larger than this host takes", "the write ended before the body did"),
+        ] {
+            for (length, status, sentence) in [(most + 1, 413, large), (most, 400, broken)] {
+                // Announced and never sent: one is refused at once, one is waited for.
+                let mut c = s.connect("198.51.100.1:1000");
+                c.begin(method, path, &extra, length).await;
+                let r = c.reply().await.unwrap();
+                let said: Value = serde_json::from_slice(&r.body).unwrap();
+                assert_eq!((r.status, said), (status, json!({ "reason": sentence })), "{method} {path} {length}");
+            }
+        }
+    });
+}
+
+/// Two pots: what strangers send takes no place from signed-in devices, and what
+/// those send takes none from a stranger.
+#[test]
+fn a_full_pot_of_one_kind_leaves_the_other_kind_its_own() {
+    const LARGE: usize = 64 * PIECE;
+    for filled_by_strangers in [true, false] {
+        block(async {
+            let s = Service::new();
+            let (own, other) = if filled_by_strangers { (String::new(), s.bearer()) } else { (s.bearer(), String::new()) };
+            let mut full = s.connect("198.51.100.1:1000");
+            full.begin("PUT", "/v1/doc/stands?scope=full", &own, POT_BYTES).await;
+            full.0.write_all(&vec![b' '; POT_BYTES - PIECE]).await.unwrap();
+            settle().await;
+            let turned = s.connect("198.51.100.2:1000").ask("PUT", "/v1/doc/stands?scope=own", &own, &document(LARGE)).await.unwrap();
+            assert_eq!(turned.status, 503, "the pot of its own kind is full");
+            assert!(turned.header("retry-after").is_some(), "{}", turned.head);
+            let let_in = s.connect("198.51.100.3:1000").ask("PUT", "/v1/doc/stands?scope=other", &other, &document(LARGE)).await.unwrap();
+            assert_eq!(let_in.status, if filled_by_strangers { 200 } else { 401 }, "read to its end and judged");
+            drop(full);
+            settle().await;
+            let again = s.connect("198.51.100.2:1000").ask("PUT", "/v1/doc/stands?scope=own", &own, &document(LARGE)).await.unwrap();
+            assert_ne!(again.status, 503, "the pot is free again");
+        });
+    }
+}
+
+#[test]
+fn a_host_that_takes_larger_documents_takes_one_from_either_kind() {
+    let size = POT_BYTES + 4 * PIECE;
+    block(async {
+        let s = Service::with(|app| app.max_body_bytes = POT_BYTES + 8 * PIECE);
+        let r = s.connect("198.51.100.1:1000").ask("PUT", "/v1/doc/stands?scope=a", &s.bearer(), &document(size)).await.unwrap();
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let mut d = s.session("198.51.100.2:1000").await;
+        assert_eq!(d.ask("PUT", "/v1/doc/stands?scope=b", Some(&s.token), &document(size)).await.0, 200, "in a fresh session");
+    });
+}
+
+// ------------------------------------------------ Derivations
+
+#[test]
+fn a_sign_in_waits_for_its_turn_and_holds_up_nobody_else() {
+    block(async {
+        let s = Service::new();
+        assert_eq!(s.wire.derivations.available_permits(), DERIVATIONS);
+        let turns = s.wire.derivations.acquire_many(DERIVATIONS as u32).await.unwrap();
+        let mut d = s.session("198.51.100.1:1000").await;
+        let sealed = d.seal("POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
+        d.wire.begin("POST", "/v1/session", &d.envelope(), sealed.len()).await;
+        d.wire.0.write_all(&sealed).await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(600), d.wire.reply()).await.is_err(), "no turn is free");
+        assert_eq!(s.connect("198.51.100.1:1001").health("").await, Some(200));
+        drop(turns);
+        let r = d.wire.reply().await.unwrap();
+        assert_eq!(d.open(&r).0, 200);
+        assert_eq!(s.wire.derivations.available_permits(), DERIVATIONS, "the turn is given back");
+    });
+}
+
+/// The attempt was under way, so it comes to its end and counts, whoever has
+/// left in the meantime.
+#[test]
+fn a_sign_in_whose_caller_left_comes_to_its_end() {
+    block(async {
+        let s = Service::new();
+        let turns = s.wire.derivations.acquire_many(DERIVATIONS as u32).await.unwrap();
+        let mut d = s.session("198.51.100.1:1000").await;
+        let sealed = d.seal("POST", "/v1/token", None, sign_in("anna", "wrong").to_string().as_bytes());
+        d.wire.begin("POST", "/v1/session", &d.envelope(), sealed.len()).await;
+        d.wire.0.write_all(&sealed).await.unwrap();
+        settle().await;
+        drop(d);
+        settle().await;
+        drop(turns);
+        settle().await;
+        let _again = s.wire.derivations.acquire_many(DERIVATIONS as u32).await.unwrap();
+        settle().await;
+        let log = s.log.lock().unwrap().clone();
+        assert!(log.contains("sign-in refused from=198.51.100.1:1000 owner=anna"), "{log}");
+    });
+}
+
+#[test]
+fn the_first_unknown_name_costs_what_every_other_one_costs() {
+    block(async {
+        let s = Service::new();
+        let mut d = s.session("198.51.100.1:1000").await;
+        // The derivation of a sign-in runs on a thread of its own. One made while
+        // the service is held would run on this one.
+        let before = derivations();
+        assert_eq!(d.ask("POST", "/v1/token", None, sign_in("nobody", "x").to_string().as_bytes()).await.0, 401);
+        assert_eq!(derivations(), before);
+    });
+}
+
+// ------------------------------------------------ The log
+
+#[test]
+fn a_line_names_the_caller_of_the_connection_and_how_long_it_took() {
+    block(async {
+        let s = Service::new();
+        s.session("198.51.100.1:1000").await.ask("GET", "/v1/doc/stands?scope=g1", Some(&s.token), b"").await;
+        let log = s.log.lock().unwrap().clone();
+        let line = log.lines().find(|l| l.contains(" path=/v1/doc/stands ")).unwrap_or_else(|| panic!("{log}"));
+        assert!(line.contains(" INFO maer.sync access from=198.51.100.1:1000 session="), "{line}");
+        assert!(line.contains(" inner=true method=GET path=/v1/doc/stands scope=g1 status=404 reason=no such document ms="), "{line}");
+    });
+}
