@@ -223,3 +223,54 @@ fn a_write_that_was_taken_stands_when_the_account_goes_right_after_it() {
     assert_eq!((a.status, a.proves), (200, true));
     assert_eq!(h.plain("GET", "/v1/doc/stands", "", &token, b"").status, 401);
 }
+
+/// Time goes on while a first line is worked on. Wherever the end of the
+/// session falls, a listener that is let in has a session that goes on.
+#[test]
+fn a_session_that_ends_during_the_first_line_lets_nobody_in() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let mut h = Host::new();
+    let token = h.token();
+    let mut ended = [0, 0];
+    for readings in 0..8 {
+        let left = Arc::new(AtomicU32::new(u32::MAX));
+        let clock = Arc::clone(&left);
+        // So many readings from now the hour is over that ends a session.
+        h.app.sessions = SessionStore::mit(Limits::default(), Box::new(move || {
+            match clock.load(Ordering::SeqCst) {
+                u32::MAX => 0.0,
+                0 => HOUR,
+                n => { clock.store(n - 1, Ordering::SeqCst); 0.0 }
+            }
+        }));
+        let (mut l, mut s) = h.sealed_listener();
+        let first = h.first_line(&mut s, Some(&token));
+        left.store(readings, Ordering::SeqCst);
+        let out = h.app.horcher_wort(&mut l, Wort::Bytes(first));
+        ended[l.ist_offen() as usize] += 1;
+        if l.ist_offen() {
+            assert_eq!(out, [], "{readings}");
+            assert!(h.app.sessions.is_live(&s.name), "{readings}: let in without a session");
+        } else {
+            assert_eq!(out, [Tat::Schliessen(SITZUNG_ZU_ENDE)], "{readings}");
+            assert_eq!(h.app.listeners.owners(), 0, "{readings}");
+        }
+        h.app.horcher_austragen(&mut l);
+    }
+    assert!(ended[0] >= 2 && ended[1] >= 1, "both happen, or this measures nothing: {ended:?}");
+}
+
+/// The path is asked first: a session opens no other one, and what is no frame
+/// leaves its line.
+#[test]
+fn a_session_does_not_make_a_socket_of_another_path() {
+    let mut h = Host::new();
+    let s = h.session();
+    let headers = [("x-maer-session".to_string(), s.name.clone())].into();
+    assert_eq!(h.app.horcher_oeffnen("/v1/other", &headers, Some(HERE)).1, [Tat::Schliessen(maer_sync::horcher::NICHT_DER_WEG)]);
+    let (mut l, mut s) = h.sealed_listener();
+    let nonsense = s.send.encrypt_with_ad(b"", b"no frame").unwrap();
+    h.lines();
+    assert_eq!(h.app.horcher_wort(&mut l, Wort::Bytes(nonsense)), [Tat::Schliessen(maer_sync::horcher::KEIN_RAHMEN)]);
+    assert_eq!(h.lines().1, [format!("sealed socket refused from={HERE}")]);
+}

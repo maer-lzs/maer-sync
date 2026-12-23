@@ -236,3 +236,11 @@ fn a_value_that_is_cut_says_by_how_much() {
         assert_eq!(field(&"n".repeat(length)), "n".repeat(200) + end, "{length}");
     }
 }
+
+#[test]
+fn the_name_of_a_session_is_cut_after_its_eighth_letter_and_never_before_it_has_one() {
+    use maer_sync::protokoll::sitzung_kurz;
+    for (name, shown) in [("1234567", "1234567"), ("12345678", "12345678"), ("123456789", "12345678")] {
+        assert_eq!(sitzung_kurz(Some(name)), shown);
+    }
+}
