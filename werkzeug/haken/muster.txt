@@ -9,11 +9,23 @@
 #   except <paths> <pattern>  an added line of one of these files (comma
 #                             separated) that matches as a whole is no value
 #   exempt <path> <reason>    the added lines of this file are not read
+#   never <pattern>           a path that matches is never committed
 # Patterns are extended regular expressions that Python and BusyBox grep read
 # alike: no \s, no \w, no classes in brackets; the brackets below hold a
 # space and a tab. An access pattern matches without regard to case; an
 # except line matches exactly as written, small letters stay small.
-access (token|secret|password|passwd|api[_-]?key|apikey|key)[A-Za-z0-9_]*[ 	]*(:[ 	]*&?'?[A-Za-z0-9_]*[ 	]*)?[:=][ 	]*["'][^"' 	]{16,}["']
+# A value in quotes behind a name that says what it is. A reference to a
+# variable is no value, and behind a mere key only an unbroken run counts: a
+# name of parts, like that of a setting, opens nothing.
+access (token|secret|password|passwd|api[_-]?key|(private|signing|session|access|auth|master)[_-]?key)[A-Za-z0-9_]*[ 	]*(:[ 	]*&?'?[A-Za-z0-9_]*[ 	]*)?[:=][ 	]*["']([^"' 	$]|[$][^{"' 	])[^"' 	]{15,}["']
+access key[A-Za-z0-9_]*[ 	]*(:[ 	]*&?'?[A-Za-z0-9_]*[ 	]*)?[:=][ 	]*["'][^"' 	$]*[A-Za-z0-9]{16,}[^"' 	]*["']
+# The same without quotes, with an unbroken run in it: a variable of a shell or
+# an environment file, a field of YAML that holds one word. Then the header
+# some services take, and the head of a private key.
+access (^|[^A-Za-z0-9])[A-Za-z0-9_]*(token|secret|password|passwd|api_?key)[A-Za-z0-9_]*=[A-Za-z0-9_.~-]*[A-Za-z0-9]{16,}
+access (^|[ 	-])[A-Za-z0-9_-]*(token|secret|password|passwd|api[_-]?key)[A-Za-z0-9_-]*:[ 	]+[A-Za-z0-9_.~-]*[A-Za-z0-9]{16,}[A-Za-z0-9+/_.~=-]*[ 	]*$
+access x-api-key:[ 	]*[^ 	"'<$]{8,}
+access -----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----
 access ["'][0-9A-Fa-f]{32,}["']
 access authorization:[ 	]*(token|bearer|basic)[ 	]+[^ 	]{8,}
 # The digest src/contract.rs holds the contract file to: only this line, only
@@ -24,6 +36,14 @@ except Cargo.lock,abruf/Cargo.lock checksum = "[0-9a-f]{64}"
 # The hybrid vectors are public test keys and messages, computed from labels
 # anybody can hash: only their named fields, only in this file, in their whole form.
 except vektoren/noise-nkhfs.json  *"(ciphertext|handshake_hash|init_ephemeral|init_kem_public|init_kem_seed|kem_ciphertext|kem_shared_secret|payload|resp_ephemeral|resp_kem_randomness|resp_static|resp_static_public)": "[0-9a-f]+",?
+# What a run of the service or of its tools leaves in a clone, and what holds
+# keys: a store and its side files, the key of the service with the copies the
+# guides name, key files, environment files, compiled bytecode.
+never (^|/)[^/]*[.](sqlite(-[a-z]+)?|key|pem|p12|pfx|pyc|env)$
+never (^|/)identity[.]key[^/]*$
+never (^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?$
+never (^|/)[.]env([.](local|dev|development|test|staging|prod|production)([.]local)?)?$
+never (^|/)__pycache__/
 exempt tests/role-names.txt it is the list of names
 exempt tests/role-names-allowed.txt it holds the phrases in which a name is allowed
 exempt werkzeug/haken/test-haken.sh the witnesses carry each forbidden form on purpose

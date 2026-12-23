@@ -7,8 +7,9 @@
 
 `rules.py msg <file>` reads a commit message, `rules.py staged` the staged
 change, never the working tree, `rules.py commit <hash>` a made commit: its
-content, its stored message and its headers. Each prints what breaks a rule, one line
-each, and exits 1; a clean change exits 0. A rule that cannot be checked
+content, its stored message and its headers. `rules.py checkout <tree>` says
+where the files of this checkout differ from a tree. Each prints what breaks a
+rule, one line each, and exits 1; a clean change exits 0. A rule that cannot be checked
 refuses with its reason: an unchecked commit is not a clean one.
 
 English is an approximation: umlauts and a list of German function words,
@@ -17,6 +18,7 @@ two hits make a German line.
 A refusal names the place, a path and a line number, and never repeats the
 line: it may hold the value it is refused for.
 """
+import hashlib
 import io
 import os
 import re
@@ -29,10 +31,20 @@ AUTHORS = {"lzs <352619651+maer-lzs@users.noreply.github.com>"}
 TEMP_ROOTS = ("/private/tmp/", "/tmp/", "/private/var/folders/", "/var/folders/", "/var/tmp/")
 
 
+# git shows an object as it is stored and as a push sends it: no replacement,
+# no graft, no history cut short by the caller, and no environment that moves a
+# difference or reads a path as a pattern. The hooks and the gate on the server
+# set the same for themselves.
+NOT_HANDED_ON = {"GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_ATTR_SOURCE",
+                 "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
+ENVIRONMENT = {**{name: value for name, value in os.environ.items() if name not in NOT_HANDED_ON},
+               "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null/none"}
+
+
 def git_bytes(*args):
     """The answer as git gives it. Paths are read as they are written, never
     as patterns."""
-    out = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True)
+    out = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True, env=ENVIRONMENT)
     return out.returncode, out.stdout
 
 
@@ -110,23 +122,24 @@ class NameFinder:
 
 
 ROLES = NameFinder(NAMES)
-TRAILER = re.compile(r"^(co-authored-by|generated with|signed-off-by: claude)", re.I | re.M)
-# A channel code: one to four capitals, a dash and short parts, with a digit
-# somewhere in it; or a single capital with parts all in capitals. The name of
-# a header and a compound of an acronym have neither.
-CHANNEL_CODE = re.compile(r"(^|[^A-Za-z])((?=[A-Za-z0-9-]*[0-9])[A-Z]{1,4}[0-9]{0,3}(-[A-Za-z0-9]{1,6})+"
-                          r"|[A-Z](-[A-Z]{2,6})+)([^A-Za-z0-9]|$)")
+# A trailer names a tool or a session, a sentence that begins alike does not.
+TRAILER = re.compile(r"^(co-authored-by|signed-off-by: claude|claude-session:"
+                     r"|[^A-Za-z\n]*generated with (\[|https?:|claude))", re.I | re.M)
+# A channel code: a single capital, digits or not, and short parts behind
+# dashes, with a digit somewhere or all in capitals; or two capitals and a
+# number of up to three digits, with parts in capitals between them or not.
+# Standards have longer names or longer numbers; the few of the same form are
+# in TECHNICAL.
+CHANNEL_CODE = re.compile(r"(^|[^A-Za-z0-9-])((?=[A-Za-z0-9-]*[0-9])[A-Z][0-9]{0,3}(-[A-Za-z0-9]{1,6})+"
+                          r"|[A-Z](-[A-Z]{2,6})+|[A-Z]{2}(-[A-Z]{2,6})*-[0-9]{1,3})(?![A-Za-z0-9-])")
 HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
 # A work-order code: a capital K, digits, an optional small letter and an
-# optional dash with digits; a lone D with digits names a past choice; any
-# capital letters with digits in brackets are a code, unless they name an
-# algorithm or a codec (TECHNICAL). The cases stand in test-haken.sh, not
-# here.
-ORDER_CODE = re.compile(r"\b[KD][0-9]+[a-z]?(-[0-9]+)?\b|\(\s*[A-Z]{1,3}[0-9]+[a-z]?\s*\)")
-# Names of encodings, algorithms, codecs, licences and advisories carry digits
-# but are no code, with a dash or without one.
-TECHNICAL = re.compile(r"\b(UTF|UCS|ISO|SHA|AES|ECMA|RFC|HTTP|TLS|A?GPL|ML-KEM|CVE-[0-9]{4})-[0-9]+(\.[0-9]+)*\b"
-                       r"|\b(X25519|X448|Ed25519|SHA(1|224|256|384|512)|UTF(8|16|32)|MP[34]|H26[45]|P(256|384|521)|ID3)\b")
+# optional dash with digits; a lone D with digits names a past choice; a
+# single capital with one or two digits in brackets is a code. The cases stand
+# in test-haken.sh, not here.
+ORDER_CODE = re.compile(r"\b[KD][0-9]+[a-z]?(-[0-9]+)?\b|\(\s*[A-Z][0-9]{1,2}[a-z]?\s*\)")
+# Names of standards that have the form of a code.
+TECHNICAL = re.compile(r"\b(ML-(KEM|DSA)-[0-9]+|E-AC-3|H-?26[1-6]|P-(256|384|521)|X-509|G-7[0-9]{2}|(CP|BT|EN|EC|PC|HE)-[0-9]+|K8s|H[23]|V8)\b")
 DECISION = re.compile(r"\bentscheid|\bdecided\b|\bdecisions?\b", re.I)
 DASH = re.compile(r"[—–]")
 GERMAN_WORDS = {
@@ -162,7 +175,7 @@ def read_patterns(path):
             lines = handle.read().splitlines()
     except OSError:
         raise SystemExit(f"rules.py: the list of patterns is missing: {path}")
-    access, exceptions, exempt = [], [], {}
+    access, exceptions, exempt, never = [], [], {}, []
     for line in lines:
         if not line.strip() or line.startswith("#"):
             continue
@@ -175,17 +188,21 @@ def read_patterns(path):
         elif kind == "exempt":
             name, _, reason = rest.partition(" ")
             exempt[name] = reason
+        elif kind == "never":
+            never.append(pattern_of(rest, path, re.I | re.A))
         else:
             raise SystemExit(f"rules.py: a line of unknown kind in {path}: {line[:60]}")
     if not access:
         raise SystemExit(f"rules.py: the list of patterns holds no access pattern: {path}")
-    return access, exceptions, exempt
+    if not never:
+        raise SystemExit(f"rules.py: the list of patterns names no file that is never committed: {path}")
+    return access, exceptions, exempt, never
 
 
 # Access values, the whole lines that are none (the digest of the contract,
-# the checksums of the lock files), and the files whose added lines are not
-# read for values, names, dashes and language.
-ACCESS, EXCEPTIONS, CONTENT_EXEMPT = read_patterns(os.path.join(ROOT, "werkzeug", "haken", "muster.txt"))
+# the checksums of the lock files), the files whose added lines are not read
+# for values, names, dashes and language, and the paths no commit may carry.
+ACCESS, EXCEPTIONS, CONTENT_EXEMPT, NEVER = read_patterns(os.path.join(ROOT, "werkzeug", "haken", "muster.txt"))
 
 
 def without_allowed(text):
@@ -270,27 +287,34 @@ def header_label(name, number):
     return str(number)
 
 
-def check_headers(rev):
+def check_headers(headers):
     """Access values in the headers of a made commit, which a commit of its
     own making can carry past every rule of the message."""
-    rc, raw = git("cat-file", "commit", rev)
-    if rc != 0:
-        return [f"the headers of {rev} cannot be read"]
-    if "\0" in raw:
-        return ["the commit cannot be read as text: git shows its message only up to a NUL byte"]
     return [f"a header carries an access value: header {header_label(name, number)}"
-            for number, (name, text) in enumerate(headers_of(raw), 1)
-            if any(pattern.search(text) for pattern in ACCESS)]
+            for number, (name, text) in enumerate(headers, 1) if any(pattern.search(text) for pattern in ACCESS)]
 
 
-# What a run of the service or of its tools leaves in a clone: a store and its
-# side files, a private key and its copies, an environment file, compiled bytecode.
-NEVER = re.compile(r"(^|/)([^/]*\.(sqlite(-[a-z]+)?|key|pem|pyc)|identity\.key[^/]*|\.env|__pycache__/.*)$")
+def commit_of(rev):
+    """(headers, message) of a made commit, read from the object itself: what
+    git log prints of it depends on settings and on a header of its own."""
+    rc, raw = git_bytes("cat-file", "commit", rev)
+    if rc != 0:
+        raise SystemExit(f"refused: the commit {rev} cannot be read")
+    if b"\0" in raw:
+        raise SystemExit("refused: the commit cannot be read as text: git shows its message only up to a NUL byte")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit("refused: the commit cannot be read as text: it is no UTF-8") from None
+    headers = headers_of(text)
+    if any(name == "encoding" for name, _ in headers):
+        raise SystemExit("refused: the commit cannot be read as text: it names an encoding of its own")
+    return headers, text.partition("\n\n")[2]
 
 
 def never_committed(paths):
     """The paths among these that no commit may carry."""
-    return [path for path in paths if NEVER.search(path)]
+    return [path for path in paths if any(pattern.search(path) for pattern in NEVER)]
 
 
 def kind_of(path):
@@ -300,26 +324,33 @@ def kind_of(path):
     return name if name in ("Dockerfile",) else os.path.splitext(name)[1]
 
 
-def base_of(rev):
-    """The first parent of a commit, or the empty tree for the first one."""
-    rc, out = git("rev-parse", "--verify", "-q", f"{rev}^")
-    return out.strip() if rc == 0 else "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 
-def diff_args(rev):
-    """What `git diff` compares: the index with HEAD, or a commit with its
-    first parent."""
-    return ["--cached"] if rev is None else [base_of(rev), rev]
+def difference(headers=None, rev=None):
+    """The start of the command that asks for a change: the index against
+    HEAD, or a commit against the first parent its object names. These are the
+    commands for scripts, which no setting of the user reaches."""
+    if rev is None:
+        born = git("rev-parse", "--verify", "-q", "HEAD")[0] == 0
+        return ["diff-index", "--cached", "-M", "HEAD" if born else EMPTY_TREE]
+    parents = [text.split(" ")[1] for name, text in headers if name == "parent"]
+    return ["diff-tree", "-r", "-M", parents[0] if parents else EMPTY_TREE, rev]
 
 
-def staged_paths(rev=None):
+def read_apart(path):
+    """Whether other rules hold for the lines of this file than for most."""
+    return path in CONTENT_EXEMPT or any(path in paths for paths, _ in EXCEPTIONS)
+
+
+def staged_paths(change):
     """The staged paths as git stores them, NUL separated, so a space or a
     non ASCII character arrives unquoted and whole. A renamed or copied file
     comes with its source, so only what changed against it counts as added,
-    unless its kind changed: then all its lines meet the rules of the new kind
-    for the first time and it counts as new. A change of type, a file that
-    becomes a symbolic link, is read like any other change."""
-    rc, out = git("diff", *diff_args(rev), "--name-status", "-M", "--diff-filter=ACMRT", "-z")
+    unless other rules held for the source or its kind changed: then all its
+    lines meet the rules for the first time and it counts as new. A change of
+    type, a file that becomes a symbolic link, is read like any other change."""
+    rc, out = git(*change, "--name-status", "--diff-filter=ACMRT", "-z")
     if rc != 0:
         raise SystemExit("rules.py: the staged paths cannot be read")
     fields = [f for f in out.split("\0") if f]
@@ -329,7 +360,7 @@ def staged_paths(rev=None):
         status = fields[i]
         if status[:1] in ("R", "C"):
             source, path = fields[i + 1], fields[i + 2]
-            paths.append((path, source if kind_of(source) == kind_of(path) else None))
+            paths.append((path, source if kind_of(source) == kind_of(path) and not read_apart(source) else None))
             i += 3
         else:
             paths.append((fields[i + 1], None))
@@ -357,12 +388,11 @@ def text_of(path, rev=None):
 HUNK = re.compile(r"@@ -\S+ \+(\d+)")
 
 
-def added_lines(path, source, rev=None):
+def added_lines(path, source, change):
     """The added lines of a path, each with its number in the new file. Only
     a line feed ends a line, and no attribute of a file hides its difference."""
     both = [source, path] if source else [path]
-    rc, diff = git_bytes("diff", *diff_args(rev), "-M", "-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv",
-                         "--", *both)
+    rc, diff = git_bytes(*change, "-p", "-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--", *both)
     if rc != 0:
         raise SystemExit(f"rules.py: the staged change of {path} cannot be read")
     number, lines = 0, []
@@ -476,33 +506,79 @@ def comments_of(path, text):
             if (comment := hash_comment(line, behind)) is not None}
 
 
-def crate_names(lock_text, toml_text):
+REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
+ELSEWHERE = {"git", "registry", "registry-index"}
+
+
+def crates_of_lock(text):
+    names = set(re.findall(r'^name = "([^"]+)"', text, re.M))
+    return names | {f"one from {source}" for source in re.findall(r'^source = "([^"]*)"', text, re.M) if source != REGISTRY}
+
+
+def crates_of_table(data):
+    """Every crate a Cargo.toml names, in whatever table: for one target, for
+    the workspace, for the build or the tests, or as a replacement. A crate
+    that goes by another name here counts under its own, and one that does not
+    come from the registry is not the listed one."""
     names = set()
-    if lock_text:
-        names |= set(re.findall(r'^name = "([^"]+)"', lock_text, re.M))
-    if toml_text:
-        data = tomllib.loads(toml_text)
-        for table in ("dependencies", "dev-dependencies", "build-dependencies"):
-            names |= set(data.get(table, {}).keys())
-        own = data.get("package", {}).get("name")
-        names.discard(own)
+    for key, value in data.items():
+        if not isinstance(value, dict):
+            if key.endswith("dependencies"):
+                raise ValueError(f"{key} is no table")
+            continue
+        tables = [value] if key.endswith("dependencies") or key == "replace" else value.values() if key == "patch" else []
+        for table in tables:
+            for name, crate in table.items():
+                crate = crate if isinstance(crate, dict) else {}
+                names.add(crate.get("package", name) + (" from elsewhere" if ELSEWHERE & set(crate) else ""))
+        if not tables:
+            names |= crates_of_table(value)
     return names
 
 
-def check_file(path, source, rev=None):
+OWN_CRATES = {"maer-sync", "maer-sync-abruf"}
+
+
+def check_crates(files, rev):
+    """Every package of the tree, wherever it lies, names listed crates only."""
+    found = []
+    for base in sorted({path[:-len(name)] for path in files for name in ("Cargo.lock", "Cargo.toml")
+                        if path == name or path.endswith("/" + name)}):
+        approved = set(read_list(os.path.join(ROOT, "werkzeug", "haken", "crates.txt"), "list of crates")) | OWN_CRATES
+        lock, table = text_of(f"{base}Cargo.lock", rev), text_of(f"{base}Cargo.toml", rev)
+        names = crates_of_lock(lock or "")
+        try:
+            data = tomllib.loads(table or "")
+            names |= crates_of_table(data)
+            names.discard(data.get("package", {}).get("name"))
+        except (ValueError, AttributeError, TypeError):
+            found.append(f"cannot be read as TOML: {shown(base + 'Cargo.toml')}")
+        found += [f"a crate without approval in {shown(base) or 'the root '}: {name}" for name in sorted(names - approved)]
+    return found
+
+
+CONTROL = re.compile(r"[\0-\x1f\x7f]")
+
+
+def shown(path):
+    """A path as a refusal names it, on one line."""
+    return ascii(path) if CONTROL.search(path) else path
+
+
+def check_file(path, source, change, rev=None):
     """What the added lines of one file break. A file that cannot be read is
     not clean."""
     text = text_of(path, rev)
     if text is None:
-        return [f"cannot be read as text: {path}"]
-    lines = added_lines(path, source, rev)
+        return [f"cannot be read as text: {shown(path)}"]
+    lines = added_lines(path, source, change)
     try:
         comments = comments_of(path, text) if lines else {}
     except ValueError as error:
         return [str(error)]
     found = []
     for number, line in lines:
-        where = f"{path}:{number}"
+        where = f"{shown(path)}:{number}"
         excepted = any(path in paths and pattern.fullmatch(line) for paths, pattern in EXCEPTIONS)
         if not excepted and any(pattern.search(line) for pattern in ACCESS):
             found.append(f"an access value: {where}")
@@ -520,55 +596,93 @@ def check_file(path, source, rev=None):
     return found
 
 
-def check_staged(rev=None):
+def author_of(headers):
+    """The author a made commit names, or of the one to come."""
+    if headers is None:
+        ident = git("var", "GIT_AUTHOR_IDENT")[1].strip()
+    else:
+        ident = " and ".join(text.partition(" ")[2] for name, text in headers if name == "author")
+    return re.sub(r"\s+\d+\s+[+-]\d{4}$", "", ident)
+
+
+def check_staged(rev=None, headers=None):
     """The rules of the content: of the index before a commit, or of a commit
     that is already made (push.sh and the push hook read every commit they
     push, so a commit made in a clone without the hooks is held back)."""
     found = []
-    if rev is None:
-        rc, ident = git("var", "GIT_AUTHOR_IDENT")
-        author = re.sub(r"\s+\d+\s+[+-]\d{4}\s*$", "", ident.strip())
-    else:
-        rc, ident = git("log", "-1", "--format=%an <%ae>", rev)
-        author = ident.strip()
+    author = author_of(headers)
     if author not in AUTHORS:
         found.append(f"the author is not the agreed one: {author}")
     real = os.path.realpath(ROOT) + "/"
     if rev is None and (real.startswith(TEMP_ROOTS) or "/scratchpad/" in real):
         if git("cat-file", "-e", ":.wegwerf")[0] != 0:
             found.append(f"the working tree lies in a temporary path without .wegwerf: {ROOT}")
-    changed = staged_paths(rev)
+    change = difference(headers, rev)
+    changed = staged_paths(change)
     files = {path for path, _ in changed}
-    found += [f"a file that is never committed: {path}" for path in never_committed(sorted(files))]
+    found += [f"a path with a control character: {shown(path)}" for path in sorted(files) if CONTROL.search(path)]
+    found += [f"a file that is never committed: {shown(path)}" for path in never_committed(sorted(files))]
     for path, source in changed:
         if path not in CONTENT_EXEMPT:
-            found += check_file(path, source, rev)
-    # Each package with its own lock file: the service at the root, the
-    # fetch program under abruf/.
-    for base in ("", "abruf/"):
-        if files & {f"{base}Cargo.lock", f"{base}Cargo.toml"}:
-            approved = set(read_list(os.path.join(ROOT, "werkzeug", "haken", "crates.txt"), "list of crates"))
-            unknown = crate_names(text_of(f"{base}Cargo.lock", rev), text_of(f"{base}Cargo.toml", rev)) - approved
-            unknown -= {"maer-sync", "maer-sync-abruf"}
-            for name in sorted(unknown):
-                found.append(f"a crate without approval in {base or 'the root '}: {name}")
-    return found
+            found += check_file(path, source, change, rev)
+    return found + check_crates(files, rev)
+
+
+def check_checkout(tree):
+    """What this checkout holds in place of the tree, compared byte for byte:
+    git can be told to look away from a file, and to leave one out that only
+    this clone does not track. What .gitignore names is no difference."""
+    rc, listed = git("ls-tree", "-r", "-z", tree)
+    others_rc, others = git("ls-files", "-z", "--cached", "--others", "--exclude-per-directory=.gitignore")
+    if rc != 0 or others_rc != 0 or not listed:
+        raise SystemExit("rules.py: the checkout cannot be compared with the tree")
+    found, held = [], set()
+    for entry in listed.split("\0")[:-1]:
+        (mode, _, name), path = entry.split("\t", 1)[0].split(" "), entry.split("\t", 1)[1]
+        held.add(path)
+        if stored(os.path.join(ROOT, path)) != (mode, name):
+            found.append(path)
+    found += [path for path in set(others.split("\0")) - held - {""}]
+    return [f"differs from the commit: {shown(path)}" for path in sorted(found)]
+
+
+def stored(path):
+    """(mode, object name) git would store a file under, as it lies there, or
+    None."""
+    try:
+        if os.path.islink(path):
+            mode, data = "120000", os.fsencode(os.readlink(path))
+        else:
+            with open(path, "rb") as handle:
+                data = handle.read()
+            mode = "100755" if os.stat(path).st_mode & 0o100 else "100644"
+    except OSError:
+        return None
+    return mode, hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def message_in(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        raise SystemExit(f"refused: the message cannot be read: {path}") from None
+    except UnicodeDecodeError:
+        raise SystemExit("refused: the message cannot be read as text: it is no UTF-8") from None
 
 
 def main():
-    if len(sys.argv) >= 3 and sys.argv[1] == "msg":
-        found = check_message(open(sys.argv[2], encoding="utf-8").read(),
-                              editor=os.environ.get("GIT_EDITOR") != ":")
-    elif len(sys.argv) >= 2 and sys.argv[1] == "staged":
+    if len(sys.argv) == 3 and sys.argv[1] == "msg":
+        found = check_message(message_in(sys.argv[2]), editor=os.environ.get("GIT_EDITOR") != ":")
+    elif len(sys.argv) == 2 and sys.argv[1] == "staged":
         found = check_staged()
-    elif len(sys.argv) >= 3 and sys.argv[1] == "commit":
-        rc, text = git("log", "-1", "--format=%B", sys.argv[2])
-        if rc != 0:
-            print(f"refused: no commit {sys.argv[2]}", file=sys.stderr)
-            return 1
-        found = check_staged(sys.argv[2]) + check_message(text) + check_headers(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "commit":
+        headers, message = commit_of(sys.argv[2])
+        found = check_staged(sys.argv[2], headers) + check_message(message) + check_headers(headers)
+    elif len(sys.argv) == 3 and sys.argv[1] == "checkout":
+        found = check_checkout(sys.argv[2])
     else:
-        print("usage: rules.py msg <file> | rules.py staged | rules.py commit <hash>", file=sys.stderr)
+        print("usage: rules.py msg <file> | rules.py staged | rules.py commit <hash> | rules.py checkout <tree>", file=sys.stderr)
         return 2
     for item in found:
         print(f"refused: {item}", file=sys.stderr)

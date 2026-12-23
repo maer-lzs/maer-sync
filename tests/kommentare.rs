@@ -25,7 +25,8 @@ fn code_tokens(line: &str) -> Vec<String> {
                 while j < b.len() && b[j].is_ascii_digit() { j += 1; }
             }
             let end_ok = j == b.len() || !(b[j].is_ascii_alphanumeric() || b[j] == b'_');
-            if end_ok { out.push(line[i..j].to_string()); }
+            // The short name of Kubernetes has the form of a code and is none.
+            if end_ok && &line[i..j] != "K8s" { out.push(line[i..j].to_string()); }
             i = j;
         } else {
             i += 1;

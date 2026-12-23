@@ -20,7 +20,22 @@
 *.key
 identity.key*
 *.pem
+*.p12
+*.pfx
+id_rsa
+id_dsa
+id_ecdsa
+id_ecdsa_sk
+id_ed25519
+id_ed25519_sk
 .env
+.env.local
+.env.*.local
+*.env
+
+# What the desktop of a host writes into a folder. The run before a commit or
+# a push takes every file the repository does not name here for a change.
+.DS_Store
 
 # Compiled bytecode. Harmless in itself, and the reason the missing store
 # line was noticed.

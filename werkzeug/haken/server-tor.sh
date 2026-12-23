@@ -9,10 +9,12 @@
 # as 20-regeln.muster (not executable, so Forgejo does not run it as a hook).
 # It reads every push, whatever clone it comes from, and refuses it whole
 # when one rule breaks:
+#   - a file no commit may carry, or a path with a control character;
 #   - an access value in an added line of any new commit, after the patterns
 #     of werkzeug/haken/muster.txt, read as rules.py reads them;
 #   - a file, a commit or a tag with a NUL byte, behind which the tools here
-#     read nothing;
+#     read nothing, and a commit that names an encoding of its own;
+#   - a replacement of an object, new or moved (refs/replace);
 #   - an author or a committer other than the agreed one;
 #   - an attribution trailer or an access value in the message of a new
 #     commit or of a new annotated tag, and an access value in any header
@@ -28,9 +30,13 @@
 # the push (git rev-list --not --branches --tags), on a branch and on a tag
 # alike. The old commits Forgejo keeps under refs/pull/* are not part of it:
 # a push that brings them back onto a branch or a tag brings new commits.
-# Refs outside refs/heads and refs/tags pass unchecked; Forgejo writes
+# Other refs outside refs/heads and refs/tags pass unchecked; Forgejo writes
 # refs/pull itself, and refs/notes/lauf carries no commit of a branch.
-# A step it cannot measure refuses the push: the end of every tool is read, and
+# It reads each object as the push brings it: replacements, grafts and settings
+# that would show another in its place are off, and a repository whose own
+# history is cut short is refused.
+# A step it cannot measure refuses the push: the end of every tool is read, an
+# answer that holds nothing where there has to be something is no answer, and
 # a pattern the grep of the server does not know lets nothing in.
 # It needs bash, git and the grep, sed, awk, tr and wc of BusyBox, nothing else.
 # It writes
@@ -40,6 +46,10 @@
 set -u
 # Bytes are read as bytes: a line that is no UTF-8 is a line like any other.
 export LC_ALL=C
+# git shows each object as it is stored; rules.py does the same.
+unset GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE \
+    GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/none
 ZERO=0000000000000000000000000000000000000000
 EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 AUTHOR="lzs <352619651+maer-lzs@users.noreply.github.com>"
@@ -53,18 +63,21 @@ refuse() {
 }
 
 # The patterns. A gate without them checks nothing, so it lets nothing in.
-: > "$TMP/access"; : > "$TMP/except"; : > "$TMP/exempt"
+: > "$TMP/access"; : > "$TMP/except"; : > "$TMP/exempt"; : > "$TMP/never"
 while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
     kind="${line%% *}"; rest="${line#* }"
     case "$kind" in
         access) printf '%s\n' "$rest" >> "$TMP/access" ;;
         except) printf '%s\n' "$rest" >> "$TMP/except" ;;
+        never) printf '%s\n' "$rest" >> "$TMP/never" ;;
         exempt) printf '%s\n' "${rest%% *}" >> "$TMP/exempt" ;;
         *) echo "tor: refused: no patterns: a line of unknown kind in $MUSTER" >&2; exit 1 ;;
     esac
 done < "$MUSTER"
 [ -s "$TMP/access" ] || { echo "tor: refused: no patterns: $MUSTER is missing or holds no access pattern" >&2; exit 1; }
+
+[ -s "$TMP/never" ] || { echo "tor: refused: no patterns: $MUSTER names no file that is never committed" >&2; exit 1; }
 
 # lines_match <grep arguments>...: 0 when a line matches, 1 when none does and
 # 2 when grep could not tell. Whatever is neither 0 nor 1 is an error.
@@ -78,6 +91,8 @@ lines_match() {
 echo > "$TMP/empty"
 lines_match -iE -f "$TMP/access" "$TMP/empty"
 [ $? -eq 1 ] || { echo "tor: refused: no patterns: an access pattern in $MUSTER cannot be read" >&2; exit 1; }
+lines_match -iE -f "$TMP/never" "$TMP/empty"
+[ $? -eq 1 ] || { echo "tor: refused: no patterns: a pattern of files in $MUSTER cannot be read" >&2; exit 1; }
 while IFS= read -r entry; do
     lines_match -xE -e "${entry#* }" "$TMP/empty"
     [ $? -eq 1 ] || { echo "tor: refused: no patterns: an exception in $MUSTER cannot be read" >&2; exit 1; }
@@ -97,6 +112,9 @@ whole() { [ "$(tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ]; }
 
 cat > "$TMP/updates" && [ -s "$TMP/updates" ] \
     || { echo "tor: refused: not measurable: no updates to check" >&2; exit 1; }
+
+[ "$(git rev-parse --is-shallow-repository)" = false ] \
+    || { echo "tor: refused: not measurable: the history of the server is cut short" >&2; exit 1; }
 
 # The notes of the runs: as this push leaves them, or as the server holds them.
 notes=""
@@ -129,25 +147,54 @@ kind_of() {
     case "$bare" in *.*) echo ".${bare##*.}" ;; *) echo "" ;; esac
 }
 
+# Whether this path, as a whole, is one the patterns exempt.
+is_exempt() {
+    local name
+    while IFS= read -r name; do [ "$name" = "$1" ] && return 0; done < "$TMP/exempt"
+    return 1
+}
+
+# Whether this path, as a whole, stands in this list with commas.
+is_listed() {
+    local name names
+    IFS=, read -r -a names <<< "$2"
+    for name in "${names[@]}"; do [ "$name" = "$1" ] && return 0; done
+    return 1
+}
+
+# Whether other rules hold for the lines of this file than for most.
+is_read_apart() {
+    local entry
+    is_exempt "$1" && return 0
+    while IFS= read -r entry; do is_listed "$1" "${entry%% *}" && return 0; done < "$TMP/except"
+    return 1
+}
+
 # The added lines of one path of a commit against its first parent; a renamed
-# or copied file of the same kind is read against its source.
+# or copied file of the same kind is read against its source, unless other
+# rules held for that.
 check_path() {
-    local commit="$1" base="$2" path="$3" source="$4" where paths entry pattern
+    local commit="$1" base="$2" path="$3" source="$4" where entry size
     where="$(short "$commit") $path"
-    grep -qxF -e "$path" "$TMP/exempt" && return
-    git cat-file blob "$commit:$path" > "$TMP/blob" || { refuse "not measurable" "$where"; return 0; }
+    case "$path" in *[[:cntrl:]]*)
+        refuse "a path with a control character" "$(short "$commit") $(printf '%q' "$path")"; return 0 ;;
+    esac
+    printf '%s\n' "$path" > "$TMP/path"
+    check_lines "a file that is never committed" "$where" -iE -f "$TMP/never" "$TMP/path"
+    is_exempt "$path" && return
+    size="$(git cat-file -s "$commit:$path")" && git cat-file blob "$commit:$path" > "$TMP/blob" \
+        && [ "$size" -eq "$(wc -c < "$TMP/blob")" ] || { refuse "not measurable" "$where"; return 0; }
     whole "$TMP/blob" || { refuse "not readable" "$where"; return 0; }
     if [ -n "$source" ]; then set -- "$source" "$path"; else set -- "$path"; fi
     # As text whatever an attribute says, and with the paths as they are written.
-    git --literal-pathspecs diff -M -U0 --text --no-color --no-ext-diff --no-textconv "$base" "$commit" -- "$@" > "$TMP/diff" \
-        && awk '/^@@/ {h = 1; next} h && /^\+/ {print substr($0, 2)}' "$TMP/diff" > "$TMP/lines" \
+    # Whatever changed has a head there, so nothing at all is no answer.
+    git --literal-pathspecs diff-tree -r -M -p -U0 --text --no-color --no-ext-diff --no-textconv "$base" "$commit" -- "$@" > "$TMP/diff" \
+        && [ -s "$TMP/diff" ] && awk '/^@@/ {h = 1; next} h && /^\+/ {print substr($0, 2)}' "$TMP/diff" > "$TMP/lines" \
         || { refuse "not measurable" "$where"; return 0; }
     while IFS= read -r entry; do
-        paths="${entry%% *}"; pattern="${entry#* }"
-        case ",$paths," in *",$path,"*)
-            grep -vxE -e "$pattern" "$TMP/lines" > "$TMP/kept"
-            [ $? -le 1 ] && mv "$TMP/kept" "$TMP/lines" || { refuse "not measurable" "$where"; return 0; } ;;
-        esac
+        is_listed "$path" "${entry%% *}" || continue
+        grep -vxE -e "${entry#* }" "$TMP/lines" > "$TMP/kept"
+        [ $? -le 1 ] && mv "$TMP/kept" "$TMP/lines" || { refuse "not measurable" "$where"; return 0; }
     done < "$TMP/except"
     check_lines "an access value" "$where" -iE -f "$TMP/access" "$TMP/lines"
 }
@@ -155,7 +202,7 @@ check_path() {
 # The message in $TMP/message: no attribution trailer, no access value. The
 # exceptions of the patterns name paths, so none of them applies here.
 check_message() {
-    check_lines "a trailer" "$1" -iE -e '^(co-authored-by|generated with|signed-off-by: claude)' "$TMP/message"
+    check_lines "a trailer" "$1" -iE -e '^(co-authored-by|signed-off-by: claude|claude-session:|[^A-Za-z]*generated with (\[|https?:|claude))' "$TMP/message"
     check_lines "an access value" "$1 message" -iE -f "$TMP/access" "$TMP/message"
 }
 
@@ -191,33 +238,50 @@ check_headers() {
     rm -f "$TMP/header-names"
 }
 
+# Who an object in $TMP/raw names under this header.
+person() { sed -n '/^$/q; s/^'"$1"' \(.*>\) [0-9][0-9]* [-+][0-9][0-9]*$/\1/p' "$TMP/raw"; }
+
 check_commit() {
-    local commit="$1" author committer base status path source
-    author="$(git log -1 --format='%an <%ae>' "$commit")"
-    [ "$author" = "$AUTHOR" ] || refuse "the author" "$(short "$commit") $author"
-    committer="$(git log -1 --format='%cn <%ce>' "$commit")"
-    [ "$committer" = "$AUTHOR" ] || refuse "the committer" "$(short "$commit") $committer"
-    git log -1 --format=%B "$commit" > "$TMP/message" || { refuse "not measurable" "$(short "$commit")"; return 0; }
-    check_message "$(short "$commit")"
-    git cat-file commit "$commit" > "$TMP/raw" || { refuse "not measurable" "$(short "$commit")"; return 0; }
+    local commit="$1" author committer base status path source tree
+    # All of it from the object itself: what git log prints of it depends on
+    # settings and on a header of its own.
+    git cat-file commit "$commit" > "$TMP/raw" && [ -s "$TMP/raw" ] || { refuse "not measurable" "$(short "$commit")"; return 0; }
     whole "$TMP/raw" || { refuse "not readable" "$(short "$commit")"; return 0; }
+    author="$(person author)"
+    [ "$author" = "$AUTHOR" ] || refuse "the author" "$(short "$commit") ${author:-none}"
+    committer="$(person committer)"
+    [ "$committer" = "$AUTHOR" ] || refuse "the committer" "$(short "$commit") ${committer:-none}"
+    sed '1,/^$/d' "$TMP/raw" > "$TMP/message" || { refuse "not measurable" "$(short "$commit")"; return 0; }
+    check_message "$(short "$commit")"
+    sed '/^$/q' "$TMP/raw" > "$TMP/head" || { refuse "not measurable" "$(short "$commit")"; return 0; }
+    check_lines "not readable" "$(short "$commit") names an encoding of its own" -e '^encoding ' "$TMP/head"
     check_headers "$(short "$commit")"
     # The first parent, or the empty tree for a commit whose object names none.
     base="$(awk '/^$/ { exit } $1 == "parent" { print $2; exit }' "$TMP/raw")" \
         || { refuse "not measurable" "$(short "$commit")"; return 0; }
     [ -n "$base" ] || base="$EMPTY_TREE"
-    git diff --name-status -z -M --diff-filter=ACMRT "$base" "$commit" > "$TMP/names-$commit" \
+    git diff-tree -r -M --name-status -z "$base" "$commit" > "$TMP/names-$commit" \
+        || { refuse "not measurable" "$(short "$commit")"; return 0; }
+    # No difference at all is the answer only for the same tree twice.
+    [ -s "$TMP/names-$commit" ] || { tree="$(tree_of "$commit")" && [ -n "$tree" ] && [ "$tree" = "$(tree_of "$base")" ]; } \
         || { refuse "not measurable" "$(short "$commit")"; return 0; }
     while IFS= read -r -d '' status; do
         source=""
         case "$status" in
             R*|C*)
                 IFS= read -r -d '' source; IFS= read -r -d '' path
-                [ "$(kind_of "$source")" = "$(kind_of "$path")" ] || source="" ;;
+                [ "$(kind_of "$source")" = "$(kind_of "$path")" ] && ! is_read_apart "$source" || source="" ;;
+            D) IFS= read -r -d '' path; continue ;;
             *) IFS= read -r -d '' path ;;
         esac
         check_path "$commit" "$base" "$path" "$source"
     done < "$TMP/names-$commit"
+}
+
+# The tree a commit names, or the tree itself.
+tree_of() {
+    [ "$1" = "$EMPTY_TREE" ] && { echo "$1"; return; }
+    git cat-file commit "$1" | sed -n '/^$/q; s/^tree //p'
 }
 
 # One line of the note says all of it: a note can hold more than one run.
@@ -239,7 +303,7 @@ check_tag_objects() {
         grep -qxF -e "$obj" "$TMP/known-tags" && return 0
         git cat-file tag "$obj" > "$TMP/raw" || { refuse "not measurable" "$ref"; return 0; }
         whole "$TMP/raw" || { refuse "not readable" "$ref"; return 0; }
-        tagger="$(sed -n '/^$/q; s/^tagger \(.*>\) [0-9][0-9]* [-+][0-9][0-9]*$/\1/p' "$TMP/raw")"
+        tagger="$(person tagger)"
         [ "$tagger" = "$AUTHOR" ] || refuse "the tagger" "$ref ${tagger:-none}"
         sed '1,/^$/d' "$TMP/raw" > "$TMP/message" || { refuse "not measurable" "$ref"; return 0; }
         check_message "$ref"
@@ -253,6 +317,9 @@ check_tag_objects() {
 check_new_commits() {
     local ref="$1" new="$2" commit
     git rev-list "$new" --not --branches --tags > "$TMP/new" 2>/dev/null \
+        || { refuse "not measurable" "$ref"; return 0; }
+    # A head that brings no commit is one that a branch or a tag reaches.
+    [ -s "$TMP/new" ] || [ -n "$(git for-each-ref --contains "$new" --format='%(refname)' refs/heads refs/tags)" ] \
         || { refuse "not measurable" "$ref"; return 0; }
     while read -r commit <&3; do
         check_commit "$commit"
@@ -271,6 +338,7 @@ while read -r old new ref || [ -n "$ref" ]; do
             check_tag_objects "$ref" "$new"
             check_new_commits "$ref" "$new"
             continue ;;
+        refs/replace/*) [ "$new" = "$ZERO" ] || refuse "a replacement" "$ref"; continue ;;
         *) continue ;;
     esac
     branch="${ref#refs/heads/}"
