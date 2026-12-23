@@ -22,6 +22,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::authorization::{caller_for, Caller};
 use crate::formats::serve_verdict;
 use crate::signin::{Check, Checked, NewPassword, Offer, Row};
 use crate::versions::rotate;
@@ -84,6 +85,16 @@ pub enum StoreError {
     /// Der Laden weigert sich, und sagt warum. Kein Fehler des Aufrufers im
     /// Sinne eines Absturzes: eine Antwort.
     Refused(String),
+}
+
+/// The sentence SQLite itself writes, without Rust's names for its types.
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StoreError::Sql(e) => e.fmt(f),
+            StoreError::AheadOfService(s) | StoreError::Gate(s) | StoreError::Refused(s) => s.fmt(f),
+        }
+    }
 }
 
 impl From<rusqlite::Error> for StoreError {
@@ -580,7 +591,12 @@ impl Store {
                 (row.as_ref().map(|r| r.secret.clone()), true),
             _ => (Some(self.decoy()?), false),
         };
-        Ok(Check { owner: owner.into(), device: device.into(), offer, change, row, against, counts })
+        // Nothing fits a form nobody can read. It costs the same time as every
+        // other refusal, and whoever asked for this check can say it.
+        let unreadable = counts
+            && against.as_deref().is_some_and(|a| crate::authorization::parse_stored(a).is_none());
+        let (against, counts) = if unreadable { (None, false) } else { (against, counts) };
+        Ok(Check { unreadable, owner: owner.into(), device: device.into(), offer, change, row, against, counts })
     }
 
     /// The second half. **The row is read again, in the same step that writes:**
@@ -677,11 +693,18 @@ impl Store {
             .query_row("SELECT form, salt, rounds FROM accounts WHERE owner=?1",
                        params![owner], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
-        if let Some((form, Some(salz), Some(runden))) = &zeile {
+        if let Some((form, salz, runden)) = &zeile {
             if form == "proof" {
-                if let Some(roh) = crate::authorization::hex_lesen(salz) {
-                    return Ok(Salz { salt: roh, rounds: *runden as u64, form: "proof" });
-                }
+                // The made-up salt here would refuse the right password from
+                // now on, and nobody would learn why.
+                let salt = salz.as_deref().and_then(crate::authorization::hex_lesen)
+                    .filter(|s| s.len() == crate::authorization::KONTO_SALZ_BYTES);
+                let rounds = runden.and_then(|r| u64::try_from(r).ok())
+                    .filter(|r| *r >= crate::authorization::MIN_ROUNDS);
+                let (Some(salt), Some(rounds)) = (salt, rounds) else {
+                    return Err(StoreError::Refused("the salt or the rounds of this account cannot be read".into()));
+                };
+                return Ok(Salz { salt, rounds, form: "proof" });
             }
         }
         let geheimnis = self.salzgeheimnis()?;
@@ -739,6 +762,17 @@ impl Store {
         };
         self.salzgeheimnis = Some(roh.clone());
         Ok(roh)
+    }
+
+    /// Who asks, by the `Authorization` header. A store that did not answer is
+    /// an error here and never "nobody".
+    pub fn caller(&self, header: Option<&str>) -> Result<Caller, StoreError> {
+        let failed = std::cell::RefCell::new(None);
+        let caller = caller_for(header, |d| self.owner_of_token(d).unwrap_or_else(|e| {
+            *failed.borrow_mut() = Some(e);
+            None
+        }));
+        failed.into_inner().map_or(Ok(caller), Err)
     }
 
     /// Wem ein Zeichen gehoert, solange es gilt. Ein zurueckgezogenes Zeichen

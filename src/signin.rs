@@ -43,6 +43,8 @@ pub struct Check {
     /// The stored form to compare with: the one of the account, or the decoy.
     /// None where the offer must not be touched; the time is spent anyway.
     pub(crate) against: Option<String>,
+    /// The stored form of this account cannot be read, so nothing fits it.
+    pub unreadable: bool,
     /// Whether a match counts. It never does against the decoy.
     pub(crate) counts: bool,
 }

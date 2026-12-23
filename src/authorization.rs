@@ -66,8 +66,8 @@ pub struct Stored {
 
 fn hex_zu_bytes(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 { return None; }
-    (0..s.len()).step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+    s.as_bytes().chunks(2)
+        .map(|two| Some((char::from(two[0]).to_digit(16)? * 16 + char::from(two[1]).to_digit(16)?) as u8))
         .collect()
 }
 
@@ -107,6 +107,12 @@ where
     berechnet.ct_eq(&s.key).into()
 }
 
+/// The token an `Authorization` header carries, if it carries one.
+pub fn bearer(header: Option<&str>) -> Option<&str> {
+    let (kind, rest) = header?.split_once(' ')?;
+    Some(rest.trim()).filter(|t| kind.eq_ignore_ascii_case("bearer") && !t.is_empty())
+}
+
 /// Macht aus einer Kopfzeile einen Rufer.
 ///
 /// `besitzer_von` nimmt den Abdruck eines Zeichens und antwortet mit dem
@@ -115,16 +121,8 @@ pub fn caller_for<F>(header: Option<&str>, besitzer_von: F) -> Caller
 where
     F: Fn(&str) -> Option<String>,
 {
-    let Some(h) = header else { return Caller::niemand() };
-    if h.is_empty() { return Caller::niemand(); }
-    let mut teile = h.splitn(2, ' ');
-    let (Some(art), Some(rest)) = (teile.next(), teile.next()) else {
-        return Caller::niemand();
-    };
-    if !art.eq_ignore_ascii_case("bearer") || rest.trim().is_empty() {
-        return Caller::niemand();
-    }
-    match besitzer_von(&token_digest(rest.trim())) {
+    let Some(token) = bearer(header) else { return Caller::niemand() };
+    match besitzer_von(&token_digest(token)) {
         Some(owner) if !owner.is_empty() => Caller { owner: Some(owner), reason: "authorized".into() },
         _ => Caller::niemand(),
     }

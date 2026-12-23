@@ -23,17 +23,8 @@ use crate::identity::{decide, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::store::Store;
 
-/// Was ein Ladenfehler dem Betreiber SAGT. Die Debug-Form eines
-/// SQLite-Fehlers ist fuer ihn unlesbar und traegt ausserdem Rusts
-/// Typennamen; gemeint ist der Satz, den SQLite selbst schreibt.
-pub fn satz(e: &crate::store::StoreError) -> String {
-    match e {
-        crate::store::StoreError::Sql(s) => s.to_string(),
-        crate::store::StoreError::Refused(s) => s.clone(),
-        crate::store::StoreError::Gate(s) => s.clone(),
-        crate::store::StoreError::AheadOfService(s) => s.clone(),
-    }
-}
+/// What a store error says to the operator.
+pub fn satz(e: &crate::store::StoreError) -> String { e.to_string() }
 
 /// Wohin der Speicher zeigt, aus der Umgebung, mit derselben Vorgabe wie
 /// Python.

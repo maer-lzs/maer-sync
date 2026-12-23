@@ -30,7 +30,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::authorization::caller_for;
 use crate::frames::{pack, request_of, unpack_owned};
 use crate::identity::public_of;
 use crate::listeners::Listeners;
@@ -186,6 +185,11 @@ fn grund(status: u16, satz: &str) -> Antwort {
 /// gar nicht antwortet und das Geraet die Antwort des SERVERS sieht.
 fn leer(status: u16) -> Antwort {
     antwort(status, "application/json", Vec::new(), vec![])
+}
+
+/// The line for a store that did not answer. Doing what, it says itself.
+pub(crate) fn store_failed(doing: &str, e: &StoreError) -> Zeile {
+    Zeile::warnung(format!("the store failed {doing}: {e}"))
 }
 
 /// One catalog row on the wire (addition katalog-1): a deletion mark in a
@@ -520,6 +524,8 @@ impl App {
             Some(c) => self.complete(parked.waiting, c),
             None => {
                 self.versuche.end(&parked.waiting.owner, &parked.waiting.address);
+                self.protokoll.push(Zeile::warnung(format!(
+                    "a derivation did not come to an end from={}", woher(parked.waiting.client.as_deref()))));
                 leer(500)
             }
         };
@@ -531,6 +537,13 @@ impl App {
         let sealed = self.seal_answer(name, gab);
         self.note(outer, &sealed);
         sealed
+    }
+
+    /// The answer to a request the store could not serve: no body, and the cause
+    /// in the log. It says nothing about the caller and nothing about the data.
+    fn failed(&mut self, doing: &str, e: &StoreError) -> Antwort {
+        self.protokoll.push(store_failed(doing, e));
+        leer(500)
     }
 
     /// How large a body may be and which pot it comes out of, from what stands
@@ -551,9 +564,10 @@ impl App {
         if method != "PUT" {
             return small;
         }
-        let store = &self.store;
-        large(caller_for(headers.get("authorization").map(|s| s.as_str()),
-                         |d| store.owner_of_token(d).ok().flatten()).authorized())
+        // A store that does not answer has shown nobody. The request itself
+        // meets it again and says so.
+        let caller = self.store.caller(headers.get("authorization").map(|s| s.as_str()));
+        large(caller.is_ok_and(|c| c.authorized()))
     }
 
     /// Die REIHENFOLGE der Tore hier ist die Entscheidung, nicht die einzelne
@@ -613,10 +627,9 @@ impl App {
             return grund(426, "this service speaks only inside a session");
         }
 
-        let caller = {
-            let store = &self.store;
-            caller_for(a.headers.get("authorization").map(|s| s.as_str()),
-                       |d| store.owner_of_token(d).ok().flatten())
+        let caller = match self.store.caller(a.headers.get("authorization").map(|s| s.as_str())) {
+            Ok(c) => c,
+            Err(e) => return self.failed("looking up who asks", &e),
         };
         if !caller.authorized() {
             self.protokoll.push(Zeile::warnung(format!(
@@ -850,8 +863,8 @@ impl App {
         let new = if change { Some(new_password(gefragt.get("new"))
             .ok_or_else(|| grund(400, "the new password is not readable"))?) } else { None };
         let credential = if change { gefragt.get("current") } else { Some(&gefragt) };
-        let field = |n: &str| credential.and_then(|v| v.get(n)).and_then(|v| v.as_str());
-        let offer = match (field("proof"), field("secret")) {
+        let given = |n: &str| credential.and_then(|v| v.get(n)).and_then(|v| v.as_str());
+        let offer = match (given("proof"), given("secret")) {
             (Some(_), Some(_)) if change => return Err(grund(400, satz)),
             (Some(b), _) => Offer::Proof(base64_lesen(b)
                 .filter(|r| r.len() == crate::authorization::PROOF_BYTES)
@@ -866,14 +879,20 @@ impl App {
             Entry::Busy => return Err(busy()),
         }
         match self.store.sign_in_check(owner, device, offer, new) {
-            Ok(check) => Ok((check, Waiting {
-                owner: owner.into(), device: device.into(), address, client: a.client.clone(), change,
-            })),
+            Ok(check) => {
+                if check.unreadable {
+                    self.protokoll.push(Zeile::warnung(format!(
+                        "the stored form of an account cannot be read, nothing fits it owner={}", field(owner))));
+                }
+                Ok((check, Waiting {
+                    owner: owner.into(), device: device.into(), address, client: a.client.clone(), change,
+                }))
+            }
             Err(e) => {
                 self.versuche.end(owner, &address);
                 Err(match e {
                     StoreError::Refused(_) if change => grund(400, "the new password is not readable"),
-                    _ => leer(500),
+                    e => self.failed("beginning a sign-in", &e),
                 })
             }
         }
@@ -908,10 +927,9 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
                     "sign-in with the password the operator set from={von} owner={}", field(&owner))));
                 grund(428, "the operator set this password; change it on /v1/password")
             }
-            Err(StoreError::Refused(_)) if change => grund(400, "the new password is not readable"),
             // The store did not answer: nothing was measured, so it is neither
             // a refusal nor an attempt.
-            Err(_) => leer(500),
+            Err(e) => self.failed("finishing a sign-in", &e),
             // Dieselbe Antwort für ein falsches Geheimnis und für ein Konto,
             // das es nicht gibt. Alles andere macht daraus eine Liste, wer
             // ein Konto hat.
@@ -937,7 +955,7 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
                 "rounds": s.rounds,
                 "form": s.form,
             }), vec![]),
-            Err(_) => leer(500),
+            Err(e) => self.failed(&format!("reading a salt owner={}", field(&owner)), &e),
         }
     }
 
@@ -950,17 +968,18 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
     }
 
     /// Warum das vorgelegte Zeichen zurueckgezogen ist, oder nichts.
-    fn rueckzug_von(&self, kopf: Option<&str>) -> Option<String> {
-        let rest = kopf?.trim();
-        let (art, zeichen) = rest.split_once(' ')?;
-        if !art.eq_ignore_ascii_case("bearer") || zeichen.trim().is_empty() { return None; }
-        let digest = crate::authorization::token_digest(zeichen.trim());
-        self.store.grund_des_rueckzugs(&digest).ok().flatten()
+    fn rueckzug_von(&mut self, kopf: Option<&str>) -> Option<String> {
+        let digest = crate::authorization::token_digest(crate::authorization::bearer(kopf)?);
+        self.store.grund_des_rueckzugs(&digest).unwrap_or_else(|e| {
+            self.protokoll.push(store_failed("reading why a sign-in was withdrawn", &e));
+            None
+        })
     }
 
-    fn liste(&self, owner: &str, sorte: &str) -> Antwort {
-        let Ok(gefunden) = self.store.scopes(owner, sorte) else {
-            return grund(404, "no such document");
+    fn liste(&mut self, owner: &str, sorte: &str) -> Antwort {
+        let gefunden = match self.store.scopes(owner, sorte) {
+            Ok(g) => g,
+            Err(e) => return self.failed("listing documents", &e),
         };
         let dokumente: Vec<Value> = gefunden.into_iter()
             .map(|(bereich, etikett, format)| json!({
@@ -969,20 +988,21 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
         als_json(200, json!({ "kind": sorte, "documents": dokumente }), vec![])
     }
 
-    fn holen(&self, owner: &str, sorte: &str, bereich: &str) -> Antwort {
+    fn holen(&mut self, owner: &str, sorte: &str, bereich: &str) -> Antwort {
         match self.store.current(owner, sorte, bereich) {
             Ok(Some(held)) => als_bytes(200, held.body, vec![
                 ("etag".into(), held.etag),
                 ("x-maer-format".into(), held.format.to_string()),
             ]),
-            _ => grund(404, "no such document"),
+            Ok(None) => grund(404, "no such document"),
+            Err(e) => self.failed("reading a document", &e),
         }
     }
 
     fn legen(&mut self, a: &Anfrage, owner: &str, sorte: &str, bereich: &str) -> Antwort {
         // Ein Format zu RATEN ließe jeden Klienten, der die Kopfzeile vergisst,
         // Dokumente überschreiben, die eine neuere Fassung geschrieben hat.
-        let Some(format) = a.headers.get("x-maer-format").and_then(|v| v.parse::<i64>().ok())
+        let Some(format) = a.headers.get("x-maer-format").and_then(|v| v.parse::<i64>().ok()).filter(|f| *f >= 1)
         else {
             return grund(400, "the write named no format");
         };
@@ -1019,21 +1039,21 @@ announced={angekuendigt}", woher(a.client.as_deref()))));
             owner, sorte, &a.body, format, bereich,
             a.headers.get("if-match").map(|s| s.as_str()),
             a.headers.get("x-maer-declared-shrink").map(|s| s == "1").unwrap_or(false));
-        let Ok((urteil, etikett)) = geschrieben else {
-            // **Leer, und das ist die Gestalt, nicht die Bequemlichkeit.** Die
-            // Python-Fassung kann hier gar nicht antworten: der Fehler fliegt
-            // aus dem Laden heraus, und was das Geraet sieht, ist die 500 des
-            // SERVERS, ohne Koerper. Ein Satz an dieser Stelle waere
-            // nuetzlicher und machte die zwei Fassungen unterscheidbar; die
-            // 500 selbst nennt der Vertrag ohnehin nicht, auf keiner Seite.
-            return leer(500);
+        let (urteil, etikett) = match geschrieben {
+            Ok(g) => g,
+            // Without a body: the contract names no sentence for a 500.
+            Err(e) => return self.failed("writing a document", &e),
         };
 
         if !urteil.accepted() {
             self.protokoll.push(Zeile::warnung(format!(
                 "refused from={} owner={owner} kind={sorte} scope={bereich} status={} reason={}",
                 woher(a.client.as_deref()), urteil.status, urteil.reason)));
-            let gehalten = self.store.current(owner, sorte, bereich).ok().flatten();
+            // The refusal stands without the tag too; the device reads anew.
+            let gehalten = self.store.current(owner, sorte, bereich).unwrap_or_else(|e| {
+                self.protokoll.push(store_failed("reading the version a write was refused for", &e));
+                None
+            });
             let extra = gehalten.map(|h| vec![("etag".to_string(), h.etag)]).unwrap_or_default();
             return als_json(urteil.status, json!({ "reason": urteil.reason }), extra);
         }
