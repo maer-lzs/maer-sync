@@ -147,8 +147,8 @@ impl Store {
     }
 
     /// A store that is already there. A path that holds none is refused, and
-    /// nothing is made: a command that reads would otherwise answer about an
-    /// empty store that it has just laid down itself.
+    /// nothing is made: a command would otherwise work on an empty store that it
+    /// has just laid down itself.
     ///
     /// The sentence comes from the look at the path; that nothing is made
     /// comes from the flags, also when the file goes away in between.
@@ -160,6 +160,42 @@ impl Store {
         }
         let flags = rusqlite::OpenFlags::default() & !rusqlite::OpenFlags::SQLITE_OPEN_CREATE;
         Self::over(Connection::open_with_flags(path, flags)?, keep, shrink_floor)
+    }
+
+    /// A store for a question: nothing in the file changes, whatever form it has.
+    ///
+    /// To raise its form is up to the service. A command that only asks and
+    /// comes from a newer build would otherwise keep the older service, which
+    /// may be running, from opening its store again.
+    pub fn open_reading(path: &str) -> Result<Self, StoreError> {
+        use rusqlite::OpenFlags;
+        if !std::path::Path::new(path).is_file() {
+            return Err(StoreError::Refused(format!("there is no store at {path}")));
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let has = |table: &str| db.query_row("SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name=?1",
+                                             [table], |r| r.get::<_, i64>(0)).map(|n| n > 0);
+        if !has("meta")? { return Err(StoreError::Refused(format!("the file at {path} holds no store"))); }
+        let found = Self::form_of(&db)?;
+        let verdict = serve_verdict(found, Some(SCHEMA)).map_err(StoreError::Gate)?;
+        if !verdict.accepted { return Err(StoreError::AheadOfService(verdict.reason)); }
+        // What an older form does not have stands beside it for this connection
+        // alone, with the values the service would add.
+        if !has("sign_ins")? {
+            let accounts = if has("accounts")? { "main.accounts" } else { "(SELECT '' AS owner WHERE 0)" };
+            db.execute_batch(&format!(
+                "CREATE TEMP VIEW accounts AS SELECT owner, 'secret' AS form, 0 AS operator, NULL AS moved_at FROM {accounts};
+                 CREATE TEMP TABLE sign_ins (owner TEXT, device TEXT, form TEXT, at REAL);"))?;
+        }
+        Ok(Self { db, keep: DEFAULT_KEEP, shrink_floor: None, attrappe: None, salzgeheimnis: None })
+    }
+
+    /// The form a store says it has, or nothing.
+    fn form_of(db: &Connection) -> Result<Option<i64>, StoreError> {
+        Ok(db.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| {
+            let s: String = r.get(0)?;
+            Ok(s.parse::<i64>().unwrap_or(0))
+        }).optional()?)
     }
 
     fn over(db: Connection, keep: i64, shrink_floor: Option<f64>) -> Result<Self, StoreError> {
@@ -179,13 +215,7 @@ impl Store {
     fn lay_out(&self) -> Result<(), StoreError> {
         self.db.execute_batch(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")?;
-        let found: Option<i64> = self.db
-            .query_row("SELECT value FROM meta WHERE key='schema'", [], |r| {
-                let s: String = r.get(0)?;
-                Ok(s.parse::<i64>().unwrap_or(0))
-            })
-            .optional()?;
-
+        let found = Self::form_of(&self.db)?;
         let verdict = serve_verdict(found, Some(SCHEMA)).map_err(StoreError::Gate)?;
         if !verdict.accepted {
             return Err(StoreError::AheadOfService(verdict.reason));

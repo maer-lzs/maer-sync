@@ -114,7 +114,7 @@ pub fn befehl_backup(pfad: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync backup <copy.sqlite>");
         return 2;
     };
-    let laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
+    let laden = match Store::open_reading(&db_pfad()) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
@@ -314,7 +314,7 @@ pub fn befehl_devices(owner: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync devices <owner>");
         return 2;
     };
-    let laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
+    let laden = match Store::open_reading(&db_pfad()) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
@@ -399,7 +399,7 @@ fn show_key(db: &str, pfad: &Path) -> i32 {
     // A store that is not there remembers nothing. One that is there and does
     // not answer is something else.
     let gemerkt = if Path::new(db).try_exists().unwrap_or(true) {
-        match Store::open_existing(db, crate::store::DEFAULT_KEEP, None).and_then(|s| s.remembered_key()) {
+        match Store::open_reading(db).and_then(|s| s.remembered_key()) {
             Ok(g) => g,
             Err(e) => { eprintln!("refused: the store cannot be read: {e}"); return 1; }
         }
