@@ -6,6 +6,7 @@
 """The tables of the hooks (werkzeug/haken/rules.py), entry by entry, asked in
 process. That the hooks ask them at all is witnessed over real commits by
 werkzeug/haken/test-haken.sh."""
+import io
 import os
 import tempfile
 import unittest
@@ -269,6 +270,14 @@ class Tables(unittest.TestCase):
             with self.subTest(lines=lines), mock.patch.object(self.rules, "text_of", lambda *_: "a = ("), \
                     mock.patch.object(self.rules, "added_lines", lambda *_: lines):
                 self.assertEqual(self.rules.check_file("a.py", None, []), found)
+
+    def test_a_question_nobody_knows_is_no_clean_answer(self):
+        for args in ([], ["msg"], ["commit"], ["checkout"], ["staged", "a"], ["elsewhere", "a"], ["elsewhere"], ["checkout", "a", "b"], ["msg", "a", "b"],
+                     ["commit", "a", "b"]):
+            with self.subTest(args=args), mock.patch.object(self.rules.sys, "argv", ["rules.py", *args]), \
+                    mock.patch.object(self.rules.sys, "stderr", io.StringIO()) as said:
+                self.assertEqual(self.rules.main(), 2)
+                self.assertTrue(said.getvalue().startswith("usage: "))
 
     def test_the_files_other_rules_hold_for(self):
         self.assertEqual([path for path in ("werkzeug/haken/test-haken.sh", "Cargo.lock", "src/contract.rs", "docs/a.md")
