@@ -87,6 +87,10 @@ class Answers(socketserver.BaseRequestHandler):
         if service.fault == "proves another key":
             headers["sec-websocket-key"] = "another"
         proof = base64.b64encode(hashlib.sha1((headers["sec-websocket-key"] + GUID).encode()).digest()).decode()
+        # On the list before the answer goes out: whoever reads it may write at
+        # once, and that has to reach this line.
+        if service.fault != "forgets the second" or service.upgrades != 2:
+            service.listeners.append(self.request)
         self.request.sendall(f"HTTP/1.1 101 X\r\nSec-WebSocket-Accept: {proof}\r\n\r\n".encode())
         if service.fault == "closes the second" and service.upgrades == 2:
             return
@@ -94,8 +98,6 @@ class Answers(socketserver.BaseRequestHandler):
             self.request.sendall(b"\x81")
         if service.fault == "hands on what was before" and service.said:
             self.request.sendall(service.said[-1])
-        if service.fault != "forgets the second" or service.upgrades != 2:
-            service.listeners.append(self.request)
         try:
             while self.request.recv(65536):
                 pass
