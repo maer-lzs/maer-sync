@@ -122,3 +122,25 @@ fn attempts_on_one_way_count_on_the_other() {
         assert_eq!(wrong(&mut h), 429, "{way}");
     }
 }
+
+/// Room is made for a handshake and not for something that is none: otherwise
+/// a stranger empties a full house with a few bytes at a time.
+#[test]
+fn what_is_no_handshake_costs_nobody_their_place_in_a_full_house() {
+    use maer_sync::sessions::Limits;
+    use maer_sync::sitzungsladen::SessionStore;
+    for way in ["/v1/session", "/v2/session"] {
+        let mut h = Host::new();
+        h.way = way;
+        h.app.sessions = SessionStore::mit(Limits { capacity: 3, ..Limits::default() }, Box::new(|| 1.0));
+        let held: Vec<String> = (0..3).map(|_| h.session().name).collect();
+        h.app.sessions.prove(&held[0]).unwrap();
+        for body in [vec![], vec![7; 31], vec![7; 48], vec![7; 1248], vec![7; SMALL_BODY + 1]] {
+            let Step::Done(a) = h.app.begin(common::outer_on(way, &body, None)) else { panic!("parked") };
+            assert_eq!(a.status, if body.len() > SMALL_BODY { 413 } else { 400 }, "{way}: {} bytes", body.len());
+            for name in &held { assert!(h.app.sessions.is_live(name), "{way}: {} bytes pushed one out", body.len()); }
+        }
+        h.session();
+        assert_eq!(held.iter().filter(|n| h.app.sessions.is_live(n)).count(), 2, "{way}: a real one gets a place, so the house was full");
+    }
+}
