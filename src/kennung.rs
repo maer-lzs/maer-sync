@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use crate::authorization::{hex, zufall};
 use crate::clock;
-use crate::identity::{decide, fingerprint, public_of};
+use crate::identity::{decide, fingerprint, public_of, refused_beside, Standing};
 use crate::store::Store;
 use crate::wege::{base64, base64_lesen};
 
@@ -130,6 +130,33 @@ fn warnen_wenn_andere_lesen_koennen(pfad: &Path) {
     }
 }
 
+/// What to do about the key at this place. A refusal looks beside it first:
+/// the expected key may lie there under the name `make_new` keeps one by.
+pub fn standing(found: Option<&str>, remembered: Option<&str>, place: &Path) -> Standing {
+    let mut said = decide(found, remembered);
+    if let (false, Some(r)) = (said.may_serve, remembered) {
+        if let Some(kept) = kept_beside(place, r) {
+            said.reason = refused_beside(found, r, &kept, &place.display().to_string());
+        }
+    }
+    said
+}
+
+/// The name of the kept key with this fingerprint. One that cannot be read is
+/// passed over: what is said without it is still true.
+fn kept_beside(place: &Path, fingerprint_of: &str) -> Option<String> {
+    let folder = place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let begin = format!("{}.was-", file_name(place));
+    let mut names: Vec<String> = std::fs::read_dir(folder).ok()?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with(&begin)).collect();
+    names.sort();
+    names.into_iter().find(|n| read_key(&folder.join(n)).ok().flatten()
+        .is_some_and(|k| fingerprint(&public_of(&k)).is_ok_and(|f| f == fingerprint_of)))
+}
+
+fn file_name(place: &Path) -> &str { place.file_name().and_then(|n| n.to_str()).unwrap_or(KEY_NAME) }
+
 /// The key this service answers with, or a refusal.
 pub fn open_identity(laden: &mut Store, pfad: &Path)
     -> Result<([u8; 32], String), RefusedToServe>
@@ -141,7 +168,7 @@ pub fn open_identity(laden: &mut Store, pfad: &Path)
     let gemerkt = laden.remembered_key()
         .map_err(|e| RefusedToServe(format!("the store cannot be read ({e})")))?;
 
-    let urteil = decide(gefunden.as_deref(), gemerkt.as_deref());
+    let urteil = standing(gefunden.as_deref(), gemerkt.as_deref(), pfad);
     if !urteil.may_serve {
         return Err(RefusedToServe(urteil.reason));
     }
@@ -208,7 +235,7 @@ pub fn make_new(laden: &mut Store, pfad: &Path)
     if pfad.try_exists().map_err(|e| RefusedToServe(format!(
         "whether there is a key file at {} cannot be told ({e})", pfad.display())))? {
         let marke = clock::mark();
-        let name = pfad.file_name().and_then(|n| n.to_str()).unwrap_or("identity.key");
+        let name = file_name(pfad);
         let mut ziel = pfad.with_file_name(format!("{name}.was-{marke}"));
         let mut n = 2;
         while ziel.exists() {

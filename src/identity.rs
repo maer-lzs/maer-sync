@@ -66,6 +66,19 @@ pub struct Standing {
     pub reason: String,
 }
 
+/// The refusal when the expected key lies beside its place: then nothing is
+/// lost, and nobody is asked to give it up.
+pub fn refused_beside(found: Option<&str>, remembered: &str, kept: &str, place: &str) -> String {
+    match found {
+        None => format!("this store expects the key {remembered} and there is no key file at {place}. That key \
+lies beside it as {kept}, moved aside by a change that did not come to its end or by hand. Name it {place} \
+again to put it back; no device will notice."),
+        Some(f) => format!("this store expects the key {remembered} but the key file at {place} is {f}. The expected \
+key lies beside it as {kept}. Move the present file away and name the kept one {place} again to put it back, or \
+run `{ADOPT}` to say that the present key is the right one now."),
+    }
+}
+
 /// The key on the disk against the one the store remembers.
 ///
 /// Two of the five cases refuse: **a static key that changes silently is

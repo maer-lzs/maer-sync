@@ -14,8 +14,8 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::clock;
-use crate::kennung::{adopt, key_path, make_new, read_key};
-use crate::identity::{ADOPT, decide, fingerprint, public_of};
+use crate::kennung::{adopt, key_path, make_new, read_key, standing};
+use crate::identity::{ADOPT, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::store::Store;
 
@@ -427,7 +427,7 @@ fn show_key(db: &str, pfad: &Path) -> i32 {
     } else {
         None
     };
-    let urteil = decide(gefunden.as_deref(), gemerkt.as_deref());
+    let urteil = standing(gefunden.as_deref(), gemerkt.as_deref(), pfad);
     println!("key file: {}", pfad.display());
     println!("fingerprint: {}", gefunden.as_deref().unwrap_or("none here"));
     println!("this store expects: {}", gemerkt.as_deref().unwrap_or("nothing yet"));
