@@ -76,3 +76,14 @@ futures-util = { version = "=0.3.34", default-features = false, features = ["sin
 # `zeroize` clears ML-KEM's secret values when they are dropped; measured: no
 # further crate, `zeroize` is in the tree already.
 ml-kem = { version = "=0.3.2", features = ["zeroize"] }
+
+# The witnesses compute real key derivations. Without optimisation those are
+# most of the time of the suite, so the crates that do the arithmetic are
+# optimised in the test build too. Nothing else changes: the service itself
+# keeps its assertions and overflow checks there.
+[profile.dev.package]
+scrypt.opt-level = 3
+salsa20.opt-level = 3
+pbkdf2.opt-level = 3
+hmac.opt-level = 3
+sha2.opt-level = 3
