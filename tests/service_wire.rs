@@ -93,7 +93,7 @@ fn a_host_without_a_file_left_keeps_the_listeners_of_two_owners_apart() {
 
 #[test]
 fn a_withdrawn_listener_is_closed_and_gives_its_place_back_without_answering() {
-    let r = start("127.0.0.1", "127.0.0.1");
+    let mut r = start("127.0.0.1", "127.0.0.1");
     let token = r.token("anna");
     let mut s = connect(r.at);
     assert_eq!(upgrade(&mut s, &bearer(&token)).status, 101);
@@ -121,6 +121,11 @@ fn a_withdrawn_listener_is_closed_and_gives_its_place_back_without_answering() {
     assert_eq!(rest[0], 0x88, "nothing but a close frame: {rest:?}");
     assert_eq!(u16::from_be_bytes([rest[2], rest[3]]), 4401);
     assert_eq!(rest.len(), 2 + rest[1] as usize, "and nothing behind it");
+    r.until_said(" socket closed from=");
+    // The start of another connection comes after the end of that one.
+    assert_eq!(ask(&mut writer, "GET", "/v1/health", "", b"").unwrap().status, 200);
+    let said = r.all_said();
+    assert!(!said.contains("panicked"), "{said}");
 }
 
 #[test]
@@ -160,6 +165,27 @@ fn a_setting_that_can_be_read_holds_and_is_not_talked_about() {
         let said = r.all_said();
         assert!(!said.contains("MAER_SYNC_PLAIN_WAYS") && !said.contains("MAER_SYNC_MAX_BODY_BYTES"), "{said}");
     }
+}
+
+/// A caller that leaves in the middle of its head is nobody's fault. One that
+/// speaks something else is said, by its address.
+#[test]
+fn a_connection_that_speaks_no_http_is_said_and_one_that_leaves_is_not() {
+    let mut r = start("127.0.0.1", "127.0.0.1");
+    let end = |bytes: &[u8]| {
+        let mut s = connect(r.at);
+        s.write_all(bytes).unwrap();
+        s.shutdown(std::net::Shutdown::Write).unwrap();
+        let _ = s.read_to_end(&mut Vec::new());
+    };
+    end(b"GET /v1/health HT");
+    end(b"\x16\x03\x01 no http\r\n\r\n");
+    let begin = Instant::now();
+    while !r.at_start.lock().unwrap().contains("connection from ") { assert!(begin.elapsed() < PATIENCE); std::thread::yield_now(); }
+    let said = r.all_said();
+    let lines: Vec<&str> = said.lines().filter(|l| l.contains("connection from ")).collect();
+    assert_eq!(lines.len(), 1, "{said}");
+    assert!(lines[0].starts_with("connection from 127.0.0.1: ") && !lines[0].contains("closed"), "{}", lines[0]);
 }
 
 #[test]

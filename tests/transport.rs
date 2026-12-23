@@ -372,7 +372,64 @@ fn no_way_that_asks_for_a_token_leaves_what_was_shown_in_the_log() {
     });
 }
 
+/// A sign-in that waits for its turn keeps the place of its caller, or one
+/// address could have any number of them waiting.
+#[test]
+fn a_sign_in_that_waits_keeps_its_place_behind_a_proxy() {
+    block(async {
+        let s = Service::new();
+        let from = header("x-real-ip", "198.51.100.1");
+        let turns = s.wire.derivations.acquire_many(DERIVATIONS as u32).await.unwrap();
+        let mut d = s.session(PROXY).await;
+        let sealed = d.seal("POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
+        d.wire.begin("POST", "/v1/session", &(d.envelope() + &from), sealed.len()).await;
+        d.wire.0.write_all(&sealed).await.unwrap();
+        settle().await;
+        let mut held = vec![];
+        for n in 1..PER_ADDRESS {
+            let mut c = s.connect(PROXY);
+            assert_eq!(c.health(&from).await, Some(200), "{n} of its places are taken");
+            c.begin("PUT", "/v1/doc/stands", &from, 10).await;
+            settle().await;
+            held.push(c);
+        }
+        assert_eq!(s.connect(PROXY).health(&from).await, Some(503), "the sign-in has the last one");
+        assert!(s.log.lock().unwrap().contains(" path=/v1/health scope=- status=503 reason=too many at once from this address "));
+        assert_eq!(s.connect(PROXY).health(&header("x-real-ip", "198.51.100.2")).await, Some(200));
+        drop(turns);
+        let r = d.wire.reply().await.unwrap();
+        assert_eq!(d.open(&r).0, 200);
+        settle().await;
+        assert_eq!(s.connect(PROXY).health(&from).await, Some(200));
+        let log = s.log.lock().unwrap().clone();
+        assert!(!log.contains(maer_sync::versuche::VERTRAUT_VAR), "a proxy that is trusted is not complained about: {log}");
+    });
+}
+
 // ------------------------------------------------ Sockets
+
+/// An upgrade is one that says so in both headers. One that is refused has the
+/// line of its refusal and no other.
+#[test]
+fn half_an_upgrade_is_an_ordinary_request_and_a_refused_one_has_one_line() {
+    block(async {
+        let s = Service::new();
+        let mut c = s.connect("198.51.100.1:1000");
+        for half in ["upgrade: websocket\r\n", "connection: upgrade\r\n", "upgrade: websocket\r\nconnection: keep-alive\r\n", "upgrade: other\r\nconnection: upgrade\r\n"] {
+            assert_eq!(c.health(half).await, Some(200), "{half}");
+        }
+        s.log.lock().unwrap().clear();
+        for (extra, status, reason) in [
+            ("sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n", 403, "not authorized code=4401"), ("", 400, "this upgrade names no key"),
+        ] {
+            let r = s.connect("198.51.100.1:1000").ask("GET", "/v1/changes", &format!("upgrade: websocket\r\nconnection: Upgrade\r\n{extra}"), b"").await.unwrap();
+            assert_eq!(r.status, status);
+            let log = std::mem::take(&mut *s.log.lock().unwrap());
+            assert_eq!(log.matches(" access ").count(), 1, "{log}");
+            assert!(log.contains(&format!(" inner=false method=GET path=/v1/changes scope=- status={status} reason={reason} ms=")), "{log}");
+        }
+    });
+}
 
 #[test]
 fn a_socket_without_its_first_line_ends_and_gives_its_place_back() {
@@ -590,6 +647,7 @@ fn each_path_refuses_a_body_with_its_limit_and_its_sentence() {
     block(async {
         let s = Service::with(|app| app.max_body_bytes = MOST);
         let open = s.session("198.51.100.2:1").await.envelope();
+        s.log.lock().unwrap().clear();
         for (method, path, extra, most, large, broken) in [
             ("POST", "/v1/session", String::new(), SMALL_BODY, "a handshake is not this large", "the handshake broke off mid request"),
             ("POST", "/v2/session", String::new(), SMALL_BODY, "a handshake is not this large", "the handshake broke off mid request"),
@@ -608,6 +666,9 @@ fn each_path_refuses_a_body_with_its_limit_and_its_sentence() {
                 let r = c.reply().await.unwrap();
                 let said: Value = serde_json::from_slice(&r.body).unwrap();
                 assert_eq!((r.status, said), (status, json!({ "reason": sentence })), "{method} {path} {length}");
+                let log = std::mem::take(&mut *s.log.lock().unwrap());
+                let line = format!(" access from=198.51.100.1:1000 session=- inner=false method={method} path={path} scope=- status={status} reason={sentence} ms=");
+                assert_eq!(log.matches(&line).count(), 1, "{method} {path} {length}: {log}");
             }
         }
     });
@@ -628,6 +689,7 @@ fn a_full_pot_of_one_kind_leaves_the_other_kind_its_own() {
             settle().await;
             let turned = s.connect("198.51.100.2:1000").ask("PUT", "/v1/doc/stands?scope=own", &own, &document(LARGE)).await.unwrap();
             assert_eq!(turned.status, 503, "the pot of its own kind is full");
+            assert!(s.log.lock().unwrap().contains(" path=/v1/doc/stands scope=- status=503 reason=no memory left for this body "));
             assert!(turned.header("retry-after").is_some(), "{}", turned.head);
             let let_in = s.connect("198.51.100.3:1000").ask("PUT", "/v1/doc/stands?scope=other", &other, &document(LARGE)).await.unwrap();
             assert_eq!(let_in.status, if filled_by_strangers { 200 } else { 401 }, "read to its end and judged");

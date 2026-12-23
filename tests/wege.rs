@@ -480,3 +480,47 @@ fn b64_lesen(s: &str) -> Vec<u8> {
     }
     bits
 }
+
+/// A query is what a stranger writes. What is no `%XX` stays as it stands, also
+/// where the text ends in the middle of one.
+#[test]
+fn a_query_is_read_to_its_last_byte_and_not_beyond() {
+    for (query, value) in [
+        ("a=%41", "A"), ("a=x%3A1", "x:1"), ("a=%41%42", "AB"), ("a=%4", "%4"), ("a=%", "%"), ("a=%%41", "%A"), ("a=%zz", "%zz"),
+        ("a=%4g", "%4g"), ("a=%g4", "%g4"), ("a=1+2", "1+2"), ("a=%e4", "\u{fffd}"), ("a=b=c", "b=c"), ("b&a=1&a", "1"), ("a=", ""),
+    ] {
+        assert_eq!(maer_sync::wege::frage_lesen(query.as_bytes()).get("a").map(|v| v.as_str()), Some(value), "{query}");
+    }
+    assert!(maer_sync::wege::frage_lesen(b"a").is_empty());
+}
+
+/// RFC 4648, section 10, and what is not of its alphabet.
+#[test]
+fn base64_is_the_one_of_the_rfc_in_both_directions() {
+    use maer_sync::wege::{base64, base64_lesen};
+    for (plain, text) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")] {
+        assert_eq!(base64(plain.as_bytes()), text);
+        assert_eq!(base64_lesen(text).as_deref(), Some(plain.as_bytes()));
+        assert_eq!(base64_lesen(&format!(" {text}\n")).as_deref(), Some(plain.as_bytes()), "a line of a file");
+    }
+    assert_eq!((base64(&[0xfb, 0xff, 0xfe]).as_str(), base64_lesen("+//+")), ("+//+", Some(vec![0xfb, 0xff, 0xfe])));
+    assert_eq!(base64_lesen("Zm9v\r\nYm Fy").as_deref(), Some(&b"foobar"[..]), "broken into lines");
+    for bad in ["Zg-_", "Zm9v!", "\u{e4}"] { assert_eq!(base64_lesen(bad), None, "{bad}"); }
+}
+
+/// The largest document is one the host takes, and one that broke off is said
+/// to have broken off, though it cannot be read either.
+#[test]
+fn a_document_of_just_the_largest_size_is_taken_and_a_broken_one_named() {
+    let mut st = aufbauen();
+    st.app.max_body_bytes = 8;
+    let mut put = |body: &[u8], announced: &str| {
+        let a = Anfrage::neu("PUT", "/v1/doc/playback").mit_frage("scope=g1").mit_kopf("x-maer-format", "1")
+            .mit_kopf("authorization", &format!("Bearer {}", st.zeichen)).mit_kopf("content-length", announced).mit_koerper(body);
+        let gab = st.app.http(&a);
+        (gab.status, gab.grund())
+    };
+    assert_eq!(put(b"{\"a\": 1}", "8").0, 200);
+    assert_eq!(put(b"{\"a\": 12}", "9").0, 413);
+    assert_eq!(put(b"{\"a\":", "8"), (400, Some("the write ended before the body did".into())));
+}
