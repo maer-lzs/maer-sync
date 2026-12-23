@@ -207,9 +207,11 @@ fn a_statement_ends_where_its_parenthesis_closes() {
 #[test]
 fn keine_protokoll_anweisung_nennt_ein_zeichen_ein_geheimnis_oder_einen_koerper() {
     let mut anweisungen = Vec::new();
-    for datei in ["src/wege.rs", "src/horcher.rs"] {
-        let text = std::fs::read_to_string(datei).expect(datei);
-        anweisungen.extend(statements(&text));
+    for e in std::fs::read_dir("src").expect("src/") {
+        let p = e.unwrap().path();
+        // The constructors themselves take any sentence.
+        if p.ends_with("src/protokoll.rs") { continue; }
+        anweisungen.extend(statements(&std::fs::read_to_string(&p).unwrap()));
     }
     assert!(anweisungen.len() >= 8,
             "der Zaun findet nur {} Protokoll-Anweisungen, er sieht zu wenig",

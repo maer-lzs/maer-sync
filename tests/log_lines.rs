@@ -1,0 +1,102 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+//! What a caller writes stays a value in the line it stands in: it makes no
+//! line of its own, no field of its own, and no line without an end.
+
+mod common;
+
+use common::*;
+use maer_sync::versuche::Versuche;
+use maer_sync::wege::Anfrage;
+use serde_json::json;
+
+/// Whether a reader could take one line for two, or see other than what is there.
+fn carries_a_control(s: &str) -> bool {
+    s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+/// The names of the fields of an access line, in their order.
+fn fields(line: &str) -> Vec<&str> {
+    let line = line.split_once(" reason=").map(|(front, _)| front).unwrap_or(line);
+    line.split(' ').skip(1).map(|pair| pair.split_once('=').map(|(k, _)| k).unwrap_or(pair)).collect()
+}
+
+const ACCESS: [&str; 7] = ["from", "session", "inner", "method", "path", "scope", "status"];
+
+/// A line break of every kind, a sequence a terminal obeys, a change of the
+/// reading direction, and a space with a field behind it.
+const FOREIGN: [&str; 8] = ["\n", "\r\n", "\u{0}", "\u{1b}[2J", "\u{85}", "\u{2028}", "\u{202e}", " status=200 "];
+
+fn percent(s: &str) -> String { s.bytes().map(|b| format!("%{b:02X}")).collect() }
+
+#[test]
+fn a_value_of_the_caller_stays_one_value_of_one_line() {
+    let mut h = Host::new();
+    let mut s = h.session();
+    let token = h.token();
+    h.lines();
+    for f in FOREIGN {
+        let value = format!("a{f}b");
+        let mut outside = Anfrage::neu("GET", "/v1/health").mit_frage(&format!("scope={}", percent(&value)));
+        outside.client = Some(HERE.into());
+        h.app.http(&outside);
+        for (method, target, body) in [
+            ("GET", format!("/v1/{value}"), String::new()),
+            (value.as_str(), "/v1/salt?owner=anna".to_string(), String::new()),
+            ("POST", "/v1/token".to_string(), sign_in(&value, SECRET).to_string()),
+            ("POST", "/v1/token".to_string(), json!({ "owner": "anna", "secret": SECRET, "device": value }).to_string()),
+        ] {
+            h.ask(&mut s, method, &target, Some(&token), body.as_bytes());
+        }
+        let (access, other) = h.lines();
+        assert_eq!(access.len(), 5, "{f:?}: one line per request: {access:?}");
+        assert!(other.iter().any(|l| l.starts_with("sign-in refused ")), "{f:?}: {other:?}");
+        assert!(other.iter().any(|l| l.starts_with("sign-in from=")), "{f:?}: {other:?}");
+        for line in access.iter().chain(&other) {
+            assert!(!carries_a_control(line), "{f:?}: {line:?}");
+            assert!(line.matches(" status=").count() <= 1, "{f:?}: {line:?}");
+        }
+        for line in &access { assert_eq!(fields(line), ACCESS, "{f:?}: {line:?}"); }
+    }
+}
+
+#[test]
+fn a_long_value_does_not_make_a_long_line() {
+    let mut h = Host::new();
+    let mut s = h.session();
+    h.lines();
+    let long = "n".repeat(10_000);
+    h.ask(&mut s, "POST", "/v1/token", None, sign_in(&long, SECRET).to_string().as_bytes());
+    h.ask(&mut s, "GET", &format!("/v1/{long}?scope={long}"), None, b"");
+    h.ask(&mut s, &long, "/v1/salt", None, b"");
+    let (access, other) = h.lines();
+    assert_eq!((access.len(), other.len()), (3, 2), "{access:?} {other:?}");
+    for line in access.iter().chain(&other) { assert!(line.len() < 1500, "{} bytes", line.len()); }
+    assert!(other[0].contains("owner=nnnnnnnn"), "the beginning says who it was: {}", other[0]);
+}
+
+#[test]
+fn an_ordinary_value_is_written_as_it_is() {
+    let mut h = Host::new();
+    let mut s = h.session();
+    h.lines();
+    h.ask(&mut s, "POST", "/v1/token", None, sign_in("jörg.o'neill@home", "wrong").to_string().as_bytes());
+    h.ask(&mut s, "GET", "/v1/doc/stands?scope=device%3A1", None, b"");
+    let (access, other) = h.lines();
+    assert_eq!(other[0], format!("sign-in refused from={HERE} owner=jörg.o'neill@home"));
+    assert!(access[1].contains(" path=/v1/doc/stands scope=device:1 status=401 "), "{}", access[1]);
+}
+
+#[test]
+fn a_long_name_is_not_kept_by_the_limit_on_attempts() {
+    let mut v = Versuche::neu();
+    let long = "n".repeat(10_000);
+    v.begin(&long, "a", 0.0);
+    v.fehlschlag(&long, "a", 0.0);
+    assert_eq!(v.anzahl(), 1);
+    let held = format!("{v:?}");
+    assert!(held.len() < 2_000, "{} characters are kept for one name", held.len());
+}

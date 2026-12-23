@@ -16,46 +16,16 @@
 //! eine Abweisung 401 sagt, ist die halbe Zusicherung; die andere ist, dass
 //! danach nichts im Laden steht.
 
-use std::sync::{Mutex, MutexGuard};
-
 use maer_sync::authorization::zufall;
 use maer_sync::handshake::HandshakeState;
 use maer_sync::identity::{fingerprint, public_of};
 use maer_sync::store::Store;
-use maer_sync::wege::{alte_wege_aus, grenze_aus, Anfrage, App, DEFAULT_MAX_BODY_BYTES,
-                      GRENZE, PLAIN_WAYS};
-
-/// Die Umgebung ist EIN Ding je Prozess. Zwei Zeugen, die daran drehen,
-/// messen sonst einander statt die Sache.
-static UMGEBUNG: Mutex<()> = Mutex::new(());
-
-fn allein() -> MutexGuard<'static, ()> {
-    UMGEBUNG.lock().unwrap_or_else(|v| v.into_inner())
-}
+use maer_sync::wege::{read_settings, Anfrage, App, DEFAULT_MAX_BODY_BYTES, GRENZE, PLAIN_WAYS};
 
 struct Stand { app: App, zeichen: String, privat: [u8; 32], wo: std::path::PathBuf }
 
-/// Ein Stand, der NICHT von der Umgebung abhaengt.
-///
-/// Das ist kein Schoenheitsfehler, den ich glaette, sondern der Grund fuer
-/// einen roten Lauf: die zwei Umgebungs-Zeugen setzen eine prozessweite
-/// Variable, die uebrigen Faelle liefen parallel dagegen, und ploetzlich
-/// antwortete der Dienst ihnen mit 426. Ein Schloss zwischen den
-/// Umgebungs-Zeugen schuetzt die NACHBARN nicht.
-///
-/// Also: wer die Umgebung nicht misst, haengt auch nicht an ihr.
 fn aufbauen() -> Stand {
-    let mut st = aufbauen_mit("anna");
-    st.app.plain_ways = true;
-    st.app.max_body_bytes = DEFAULT_MAX_BODY_BYTES;
-    st
-}
-
-/// Und der Stand, der die Umgebung SEHR WOHL liest. Nur die zwei Zeugen, die
-/// sie messen, benutzen ihn, und sie halten dabei das Schloss.
-fn aufbauen_roh() -> Stand { aufbauen_mit("anna") }
-
-fn aufbauen_mit(besitzer: &str) -> Stand {
+    let besitzer = "anna";
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nr = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let wo = std::env::temp_dir().join(format!("tore-{}-{nr}.sqlite", std::process::id()));
@@ -147,43 +117,39 @@ fn ein_koerper_ueber_der_grenze_ist_413_und_erreicht_den_laden_nie() {
 }
 
 #[test]
-fn die_grenze_kommt_aus_der_umgebung() {
-    let _allein = allein();
-    // Erst die ENTSCHEIDUNG, ohne Umgebung: sie ist eine reine Funktion.
-    assert_eq!(grenze_aus(None), DEFAULT_MAX_BODY_BYTES);
-    assert_eq!(grenze_aus(Some("4096".into())), 4096);
-    assert_eq!(grenze_aus(Some("  4096  ".into())), 4096);
-    // Ein Tippfehler legt den Dienst NICHT still: er faellt auf die Vorgabe
-    // zurueck, nicht auf null.
-    assert_eq!(grenze_aus(Some("viertausend".into())), DEFAULT_MAX_BODY_BYTES);
-    assert_eq!(grenze_aus(Some("".into())), DEFAULT_MAX_BODY_BYTES);
-
-    // Und die Verdrahtung: ein wirklich gesetzter Wert erreicht die Anwendung.
-    std::env::set_var(GRENZE, "4096");
-    let st = aufbauen_roh();
-    assert_eq!(st.app.max_body_bytes, 4096, "die Umgebung wird gelesen");
-    std::env::remove_var(GRENZE);
-    let st = aufbauen_roh();
-    assert_eq!(st.app.max_body_bytes, DEFAULT_MAX_BODY_BYTES);
+fn a_limit_is_a_number_above_zero_and_anything_else_is_said() {
+    let of = |v: &str| read_settings(None, Some(v));
+    for (value, limit) in [("4096", 4096), ("  4096  ", 4096), ("1", 1), ("", DEFAULT_MAX_BODY_BYTES)] {
+        let s = of(value);
+        assert_eq!((s.max_body_bytes, s.unread.len()), (limit, 0), "{value:?}: {:?}", s.unread);
+    }
+    // A slip of the pen does not stop the service: a limit of nothing would
+    // refuse every write. It is said, with the name to look for.
+    for value in ["4k", "10MB", "-1", "0"] {
+        let s = of(value);
+        assert_eq!(s.max_body_bytes, DEFAULT_MAX_BODY_BYTES, "{value:?}");
+        assert!(s.unread.len() == 1 && s.unread[0].contains(GRENZE) && s.unread[0].contains(value), "{:?}", s.unread);
+    }
 }
 
 #[test]
-fn der_schalter_der_alten_wege_kommt_aus_der_umgebung() {
-    let _allein = allein();
-    assert!(alte_wege_aus(None), "ohne Angabe bleiben sie offen");
-    for aus in ["off", "0", "no", "false", "OFF", "False"] {
-        assert!(!alte_wege_aus(Some(aus.into())), "{aus} schliesst sie");
+fn the_plain_ways_close_on_a_word_for_no_and_an_unknown_word_is_said() {
+    let of = |v: &str| read_settings(Some(v), None);
+    let unset = read_settings(None, None);
+    assert!(unset.plain_ways && unset.unread.is_empty(), "without a word they stay open");
+    for off in ["off", "0", "no", "false", "OFF", "False", "off ", "\toff\n"] {
+        let s = of(off);
+        assert!(!s.plain_ways && s.unread.is_empty(), "{off:?}");
     }
-    for an in ["on", "1", "yes", "irgendwas"] {
-        assert!(alte_wege_aus(Some(an.into())), "{an} laesst sie offen");
+    for on in ["on", "1", "yes", "true", "On", ""] {
+        let s = of(on);
+        assert!(s.plain_ways && s.unread.is_empty(), "{on:?}: {:?}", s.unread);
     }
-
-    std::env::set_var(PLAIN_WAYS, "off");
-    let st = aufbauen_roh();
-    assert!(!st.app.plain_ways, "die Umgebung wird gelesen");
-    std::env::remove_var(PLAIN_WAYS);
-    let st = aufbauen_roh();
-    assert!(st.app.plain_ways);
+    for unknown in ["disabled", "aus", "of"] {
+        let s = of(unknown);
+        assert!(s.plain_ways, "{unknown:?}: devices that only speak the plain ways go on");
+        assert!(s.unread.len() == 1 && s.unread[0].contains(PLAIN_WAYS) && s.unread[0].contains(unknown), "{:?}", s.unread);
+    }
 }
 
 // ----------------------------------------------------- der Bereich auf der Leitung

@@ -217,31 +217,18 @@ fn nie_ein_wert(zeilen: &[String], zeichen: &str) {
     }
 }
 
-/// Der Zaun ueber dem QUELLTEXT: die Zugriffszeile wird an genau einer Stelle
-/// gebaut, und sie greift auf nichts, was ein Wert sein koennte. Dieselbe
-/// Wortgrenzen-Regel wie in `tests/protokoll.rs`.
+/// A fence over the source: one place gives an access line its form. A second
+/// one could name a value no witness of the first has ever looked at.
 #[test]
-fn die_zugriffszeile_entsteht_an_einer_stelle_und_nennt_keinen_wert() {
-    let text = std::fs::read_to_string("src/wege.rs").expect("src/wege.rs");
-    let stellen: Vec<usize> = text.match_indices("Zeile::zugriff(").map(|(i, _)| i).collect();
-    assert_eq!(stellen.len(), 1, "die Zugriffszeile wird an {} Stellen gebaut", stellen.len());
-    let start = stellen[0];
-    let ende = text[start..].find(")));").map(|e| start + e + 4).expect("Ende der Anweisung");
-    let anweisung = text[start..ende].to_lowercase();
-    fn nennt_wort(text: &str, wort: &str) -> bool {
-        let ist_wortzeichen = |c: char| c.is_alphanumeric() || c == '_';
-        let mut i = 0;
-        while let Some(pos) = text[i..].find(wort) {
-            let (s, e) = (i + pos, i + pos + wort.len());
-            let davor = s == 0 || !text[..s].chars().next_back().map(ist_wortzeichen).unwrap_or(false);
-            let danach = e >= text.len() || !text[e..].chars().next().map(ist_wortzeichen).unwrap_or(false);
-            if davor && danach { return true; }
-            i = e;
-        }
-        false
+fn an_access_line_is_given_its_form_in_one_place() {
+    let mut read = 0;
+    let mut places = vec![];
+    for e in std::fs::read_dir("src").expect("src/") {
+        let p = e.unwrap().path();
+        read += 1;
+        let text = std::fs::read_to_string(&p).unwrap();
+        places.extend(vec![p.display().to_string(); text.matches("access from=").count()]);
     }
-    for quelle in ["headers", "secret", "token", "geheimnis", "zeichen", "body", "koerper"] {
-        assert!(!nennt_wort(&anweisung, quelle),
-                "die Zugriffszeile greift auf '{quelle}' zu: {anweisung}");
-    }
+    assert!(read >= 10, "only {read} files were read");
+    assert_eq!(places, ["src/protokoll.rs"]);
 }

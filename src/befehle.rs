@@ -73,6 +73,16 @@ pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn F
     one_backup(lebend, kopie, between)
 }
 
+/// A folder of its own for one rehearsal, inside `parent`.
+pub fn rehearsal_folder(parent: &Path) -> std::io::Result<std::path::PathBuf> {
+    // Two in the same second would otherwise share one.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let folder = parent.join(format!("maer-probe-{}-{}-{}", std::process::id(), zeitmarke(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&folder)?;
+    Ok(folder)
+}
+
 fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
     let gesichert: BTreeMap<String, i64> = match lebend.sizes() {
         Ok(g) => g,
@@ -93,15 +103,11 @@ fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> Restore
     // Die Kopie wird in einem Wegwerf-Verzeichnis geöffnet, genau wie eine
     // Rückkehr sie öffnen würde, und sie muss die Gestaltsprüfung bestehen
     // wie jeder Laden.
-    // A folder of its own for every rehearsal: a second one in the same second
-    // would otherwise open the store the first is just removing.
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let wegwerf = std::env::temp_dir().join(format!("maer-probe-{}-{}-{}",
-        std::process::id(), zeitmarke(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    if let Err(e) = std::fs::create_dir_all(&wegwerf) {
-        return restore_verdict(Some(&gesichert), None,
-            Some(&format!("the copy did not open as a store: {e}")));
-    }
+    let wegwerf = match rehearsal_folder(&std::env::temp_dir()) {
+        Ok(w) => w,
+        Err(e) => return restore_verdict(Some(&gesichert), None,
+            Some(&format!("the copy did not open as a store: {e}"))),
+    };
     let zurueck = wegwerf.join("restored.sqlite");
     let ergebnis = (|| -> Result<BTreeMap<String, i64>, String> {
         std::fs::copy(beside.path(), &zurueck).map_err(|e| e.to_string())?;

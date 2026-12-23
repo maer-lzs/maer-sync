@@ -81,6 +81,23 @@ pub fn grenze_aus(wert: Option<String>) -> usize {
     wert.and_then(|v| v.trim().parse().ok()).unwrap_or(DEFAULT_MAX_BODY_BYTES)
 }
 
+/// The settings of the environment as the service reads them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub plain_ways: bool,
+    pub max_body_bytes: usize,
+    /// One sentence for every value that could not be read.
+    pub unread: Vec<String>,
+}
+
+pub fn read_settings(plain: Option<&str>, limit: Option<&str>) -> Settings {
+    Settings {
+        plain_ways: alte_wege_aus(plain.map(String::from)),
+        max_body_bytes: grenze_aus(limit.map(String::from)),
+        unread: Vec::new(),
+    }
+}
+
 /// Eine Anfrage, von außen oder von innen. `innen` ist die einzige Stelle, an
 /// der die beiden sich unterscheiden, und sie wird nie von der Leitung
 /// gelesen: sie wird gesetzt, wenn eine Sitzung sie entsiegelt hat.

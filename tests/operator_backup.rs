@@ -3,13 +3,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! The operator commands around a backup, run as the binary an operator runs.
+//! The operator commands around a backup and the key, run as the binary an
+//! operator runs.
 //!
 //! What they have in common: a backup that is already there and good is never
 //! traded for one that has not proven itself, a store that is not there is
 //! never made by asking for a copy of it, and "could not be read" is not
 //! "there is nothing".
 
+use maer_sync::befehle::rehearsal_folder;
 use maer_sync::store::{Store, DEFAULT_KEEP};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -218,6 +220,94 @@ fn an_account_with_documents_is_removed_after_a_backup_that_passed() {
     assert_eq!(o.status.code(), Some(0), "{}", said(&o));
     assert!(said(&o).contains("documents dropped: 1"), "{}", said(&o));
     assert_eq!(p.accounts(), 0);
+}
+
+fn rights(p: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+}
+
+fn set_rights(p: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn a_copy_is_open_to_nobody_the_store_is_closed_to() {
+    for mode in [0o600, 0o640, 0o644] {
+        let (p, _) = Place::with_good_backup();
+        set_rights(&p.store(), mode);
+        for what in ["over the old one", "in a free place"] {
+            let o = p.backup();
+            assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+            assert_eq!(rights(&p.copy()), mode, "{what}");
+            std::fs::remove_file(p.copy()).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_rehearsal_happens_in_a_folder_only_the_operator_can_enter() {
+    let p = Place::new();
+    let (a, b) = (rehearsal_folder(&p.0).unwrap(), rehearsal_folder(&p.0).unwrap());
+    assert_eq!((rights(&a), rights(&b)), (0o700, 0o700));
+    let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    // What is random in the name is long, and differs from one to the next.
+    let ends = |p: &Path| { let n = name(p); n[n.len() - 32..].to_string() };
+    assert!(ends(&a).chars().all(|c| c.is_ascii_hexdigit()), "{}", name(&a));
+    assert_ne!(ends(&a), ends(&b));
+    assert!(rehearsal_folder(&p.0.join("nowhere")).is_err());
+}
+
+// Who the service is, as `key` shows it.
+
+#[test]
+fn a_remembered_key_that_cannot_be_read_is_not_a_key_nobody_recorded() {
+    let p = Place::new();
+    assert!(p.run(&["key", "--new"]).status.success());
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    s.db.execute("UPDATE meta SET value=x'ff' WHERE key='static_key'", []).unwrap();
+    let o = p.run(&["key"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("the store cannot be read"), "{}", said(&o));
+    assert!(!said(&o).contains("nothing yet"), "{}", said(&o));
+}
+
+#[test]
+fn showing_the_key_records_nothing_and_does_not_say_it_did() {
+    let p = Place::new();
+    assert!(p.run(&["key", "--new"]).status.success());
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    s.db.execute("DELETE FROM meta WHERE key='static_key'", []).unwrap();
+    let o = p.run(&["key"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert!(said(&o).contains("this store expects: nothing yet"), "{}", said(&o));
+    assert!(!said(&o).contains("recorded now"), "{}", said(&o));
+    assert_eq!(s.remembered_key().unwrap(), None);
+}
+
+#[test]
+fn showing_the_key_of_a_store_that_is_not_there_makes_none() {
+    let p = Place::new();
+    let o = p.run(&["key"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert!(said(&o).contains("fingerprint: none here\nthis store expects: nothing yet\n\
+no static key here and none remembered, so this service is new"), "{}", said(&o));
+    assert!(!p.store().exists(), "a question laid down a store");
+}
+
+#[test]
+fn a_device_names_itself_and_not_the_lines_around_it() {
+    let p = Place::new();
+    p.account("anna");
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    s.db.execute("INSERT INTO sign_ins (owner, device, form, at) VALUES ('anna', ?1, 'proof', 5.0)",
+                 ["phone\u{1b}[2J\ndevice=other form=proof"]).unwrap();
+    let o = p.run(&["devices", "anna"]);
+    let out = said(&o);
+    assert_eq!(out.lines().count(), 2, "{out:?}");
+    assert!(!out.contains('\u{1b}'), "{out:?}");
+    assert!(out.contains("device=phone") && out.ends_with(" form=proof at=5\n"), "{out:?}");
 }
 
 /// A backup while `times` writes land between the sizes and the copy.
