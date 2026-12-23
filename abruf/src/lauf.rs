@@ -133,15 +133,27 @@ fn name(e: &impl std::fmt::Debug) -> String {
 /// The most characters of a reason.
 const GRUND_ZEICHEN: usize = 400;
 
-/// Where a `Location` leads, for a reason. A foreign server writes it and
-/// nothing holds it to the rules of an address, so everything before the
-/// last `@` counts as access, whatever signs stand in it.
+/// Where a `Location` leads, for a reason: scheme, host and path. A foreign
+/// server writes it and nothing holds it to the rules of an address, so an
+/// `@` behind the first `/`, `?` or `#` may end an access with such a sign in
+/// it, or stand in the path or the query of an address without one. Only
+/// where what comes before can be no host, a colon without a port, is it
+/// read as access; else neither host nor path is named.
 fn ziel(location: &str) -> String {
-    let (schema, rest) = location.split_once("://").unwrap_or(("", location));
-    let (zugang, rest) = rest.rsplit_once('@').map_or(("", rest), |(_, r)| ("***@", r));
-    let rest = rest.split(['?', '#']).next().unwrap_or("");
-    let schema = if schema.is_empty() { String::new() } else { format!("{schema}://") };
-    format!("{schema}{zugang}{rest}")
+    let schema_gilt = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    let (schema, rest) = location.split_once("://").filter(|(s, _)| schema_gilt(s))
+        .map_or((String::new(), location), |(s, r)| (format!("{s}://"), r));
+    let vorn = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let hinten = &rest[vorn.len()..];
+    let kein_port = |p: &str| !p.is_empty() && !p.bytes().all(|b| b.is_ascii_digit());
+    let ort = match (vorn.rsplit_once('@'), hinten.rsplit_once('@')) {
+        (None, None) => Some((rest, "")),
+        (Some((_, wirt)), None) => Some((&rest[vorn.len() - wirt.len()..], "***@")),
+        (None, Some((_, ab))) if vorn.split_once(':').is_some_and(|(_, p)| kein_port(p)) => Some((ab, "***@")),
+        _ => None,
+    };
+    let Some((ort, zugang)) = ort else { return format!("{schema}***") };
+    format!("{schema}{zugang}{}", ort.split(['?', '#', '&']).next().unwrap_or(""))
 }
 
 impl From<HolFehler> for LaufFehler {
@@ -798,7 +810,8 @@ fn scrape_total(v: &Value) -> Result<usize, LaufFehler> {
 
 /// A shellac delta sees a record only on the shelves it was added to again;
 /// the shelves the catalog already knows for it stay (a full pass resets
-/// them). `stored` answers the shelves the catalog holds for an id. A read
+/// them). `stored` answers the shelves the catalog holds for a live id; a
+/// record that was gone keeps none. A read
 /// that fails refuses the delta: taken as a row that was never there, the
 /// record would lose its known shelves.
 pub fn keep_known_shelves<F>(rows: &mut [Row], mut stored: F) -> Result<(), LaufFehler>
@@ -834,7 +847,9 @@ fn delta<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, quelle: &st
             parts.push(adv_all(netz, quelle, &format!("{}{since}", shelf_query(&s)), e, Some(&s), &mut BTreeMap::new())?);
         }
         let mut rows = merge_shelves(parts);
-        keep_known_shelves(&mut rows, |id| katalog.stored(quelle, id).map(|s| s.map(|s| s.row.reihen)))?;
+        keep_known_shelves(&mut rows, |id| {
+            Ok(katalog.stored(quelle, id)?.filter(|s| !s.geloescht).map(|s| s.row.reihen))
+        })?;
         return Ok(rows);
     }
     let q = base_query(quelle).ok_or_else(|| LaufFehler::Quelle(quelle.into()))?;
