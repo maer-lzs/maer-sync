@@ -679,6 +679,10 @@ fn an_older_store_that_cannot_be_raised_stays_as_it_was() {
         all
     };
     let before = form();
+    // A question is answered all the same, and an index is no table.
+    let asked = Store::open_reading(p.store().to_str().unwrap()).unwrap();
+    assert!(asked.konto("anna").unwrap().is_none() && asked.geraete("anna").unwrap().is_empty());
+    drop(asked);
     assert!(Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).is_err());
     assert_eq!(form(), before);
 }
@@ -804,4 +808,35 @@ fn an_account_that_is_gone_when_its_turn_comes_leaves_no_second_backup() {
     let done = remove_anna(&p, &mut s, &mut || assert_eq!(other.remove_account("anna").unwrap(), (1, 3)));
     assert!(matches!(done, Removal::Nobody));
     assert!(p.holding("before-remove").is_empty() && p.holding("im-entstehen").is_empty());
+}
+
+#[test]
+fn a_new_file_belongs_to_its_owner_alone() {
+    let p = Place::with_two();
+    let name = p.0.join("kept.sqlite");
+    for expected in ["kept.sqlite", "kept-2.sqlite"] {
+        let (made, _) = maer_sync::store::new_file(name.to_str().unwrap(), ".sqlite").unwrap();
+        assert_eq!(made, p.0.join(expected).to_str().unwrap());
+        assert_eq!(rights(Path::new(&made)), 0o600, "{made}");
+    }
+    // A store without a file has no rights the copy could take over.
+    let s = Store::open(":memory:", DEFAULT_KEEP, None).unwrap();
+    let copy = s.copy_beside(p.copy().to_str().unwrap()).unwrap();
+    assert_eq!(rights(Path::new(copy.path())), 0o600);
+}
+
+#[test]
+fn a_backup_that_cannot_be_written_names_the_place_it_was_told() {
+    let p = Place::with_two();
+    let o = p.run(&["backup", "nowhere/copy.sqlite"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("nowhere/copy.sqlite") && !said(&o).contains("im-entstehen"), "{}", said(&o));
+    assert!(!said(&o).contains("somebody else"), "nobody is there: {}", said(&o));
+
+    // The copy is good and its place is taken by a folder.
+    std::fs::create_dir(p.copy()).unwrap();
+    let o = p.backup();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("unable to put the copy in place"), "{}", said(&o));
+    assert_eq!(p.beside_the_copy(), ["copy.sqlite"]);
 }

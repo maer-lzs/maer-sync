@@ -299,3 +299,392 @@ fn a_name_somebody_takes_in_the_same_moment_is_said_to_be_taken() {
     let held: String = s.db.query_row("SELECT secret FROM accounts", [], |r| r.get(0)).unwrap();
     assert_eq!(held, "of the other");
 }
+
+// ------------------------------------------------- What the store is made of
+
+#[test]
+fn the_tables_are_laid_down_word_for_word_as_ever() {
+    let laid = |tables: &str| {
+        let path = wegwerf("tables");
+        let _files = common::Files(path.clone().into());
+        rusqlite::Connection::open(&path).unwrap().execute_batch(tables).unwrap();
+        let s = Store::open(&path, 10, None).unwrap();
+        let mut q = s.db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL").unwrap();
+        let all: std::collections::BTreeMap<String, String> = q.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?))).unwrap()
+            .map(|r| { let (n, s) = r.unwrap(); (n, s.split_whitespace().collect::<Vec<_>>().join(" ")) }).collect();
+        all
+    };
+    let fresh = laid("");
+    assert_eq!(laid(FIRST), fresh, "raised from the first form");
+    assert_eq!(laid(&format!("{FIRST}{SECOND}")), fresh, "raised from the second form");
+    assert_eq!(fresh.len(), 5);
+    assert_eq!(fresh["accounts"], "CREATE TABLE accounts ( owner TEXT PRIMARY KEY, secret TEXT NOT NULL, made_at REAL NOT NULL , \
+form TEXT NOT NULL DEFAULT 'secret', salt TEXT, rounds INTEGER, operator INTEGER NOT NULL DEFAULT 0, moved_at REAL)");
+    assert_eq!(fresh["sign_ins"], "CREATE TABLE sign_ins ( owner TEXT NOT NULL, device TEXT NOT NULL DEFAULT '', form TEXT NOT NULL, \
+at REAL NOT NULL, PRIMARY KEY (owner, device), FOREIGN KEY (owner) REFERENCES accounts(owner) ON DELETE CASCADE )");
+}
+
+/// Every document beside the one in the middle differs from it in one part of
+/// its name, was written before and after it, and is further.
+#[test]
+fn a_document_is_read_written_and_dropped_by_its_whole_name() {
+    let path = wegwerf("neighbours");
+    let _files = common::Files(path.clone().into());
+    let mut s = Store::open(&path, 2, None).unwrap();
+    // What does not ask for an order gets the other one.
+    s.db.execute_batch("PRAGMA reverse_unordered_selects=ON").unwrap();
+    let beside = [["a", "m", "m"], ["z", "m", "m"], ["m", "a", "m"], ["m", "z", "m"], ["m", "m", "a"], ["m", "m", "z"]];
+    let lay = |s: &Store, [o, k, c]: [&str; 3], version: i64, format: i64| {
+        s.db.execute("INSERT INTO documents VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1.0)",
+                     rusqlite::params![o, k, c, version, format!("{o}{k}{c}{version}").into_bytes(), format]).unwrap();
+    };
+    let others = |s: &Store| -> Vec<(String, i64)> {
+        let mut q = s.db.prepare("SELECT owner || kind || scope, version FROM documents WHERE owner || kind || scope <> 'mmm' ORDER BY 1, 2").unwrap();
+        let all = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        all
+    };
+    for n in beside { for v in [1, 2] { lay(&s, n, v, 7); } }
+    for v in [3, 4] { lay(&s, ["m", "m", "m"], v, 2); }
+    for n in beside { for v in [3, 4, 9] { lay(&s, n, v, 7); } }
+    let before = others(&s);
+
+    let held = s.current("m", "m", "m").unwrap().unwrap();
+    assert_eq!((held.body.as_slice(), held.format, held.etag.as_str()), (&b"mmm4"[..], 2, "4"));
+    assert_eq!(s.versions("m", "m", "m").unwrap(), [3, 4]);
+    let listed = |scope: &str, v: &str, f| (scope.to_string(), v.to_string(), f);
+    assert_eq!(s.scopes("m", "m").unwrap(), [listed("a", "9", 7), listed("m", "4", 2), listed("z", "9", 7)]);
+    let (said, etag) = s.write("m", "m", b"mmm5", 2, "m", Some("4"), false).unwrap();
+    assert!(said.accepted(), "{}", said.reason);
+    assert_eq!(etag.as_deref(), Some("5"));
+    assert_eq!(s.versions("m", "m", "m").unwrap(), [4, 5]);
+    assert_eq!(others(&s), before, "nothing beside it was touched");
+
+    assert_eq!(s.remove_account("m").unwrap().1, 2 + 4 * 5);
+    assert_eq!(others(&s), before.iter().filter(|(n, _)| !n.starts_with('m')).cloned().collect::<Vec<_>>());
+}
+
+/// The rows of `meta` are found by their name, wherever they stand.
+#[test]
+fn what_the_store_remembers_is_found_by_its_name() {
+    let path = wegwerf("meta");
+    let _files = common::Files(path.clone().into());
+    let salt = |s: &mut Store| s.salz_fuer("nobody").unwrap().salt;
+    let (first, key) = {
+        let mut s = Store::open(&path, 10, None).unwrap();
+        s.remember_key("the key").unwrap();
+        (salt(&mut s), s.remembered_key().unwrap())
+    };
+    assert_eq!(key.as_deref(), Some("the key"));
+    for turned in ["key DESC", "key ASC"] {
+        rusqlite::Connection::open(&path).unwrap().execute_batch(&format!(
+            "CREATE TABLE m AS SELECT * FROM meta; DELETE FROM meta; INSERT INTO meta VALUES ('a note', '{}');
+             INSERT INTO meta SELECT * FROM m ORDER BY {turned}; DROP TABLE m;", "ab".repeat(32))).unwrap();
+        let mut s = Store::open(&path, 10, None).expect(turned);
+        assert_eq!((salt(&mut s), s.remembered_key().unwrap()), (first.clone(), key.clone()), "{turned}");
+        s.remember_key("another").unwrap();
+        s.remember_key("the key").unwrap();
+        assert_eq!(salt(&mut Store::open(&path, 10, None).unwrap()), first, "{turned}");
+        s.db.execute("DELETE FROM meta WHERE key='a note'", []).unwrap();
+    }
+}
+
+/// Every row of these tables that is not of this owner.
+fn of_the_others(s: &Store, owner: &str) -> Vec<String> {
+    ["accounts", "tokens", "sign_ins"].iter().flat_map(|t| {
+        let mut q = s.db.prepare(&format!("SELECT * FROM {t} WHERE owner <> ?1 ORDER BY 1, 2")).unwrap();
+        let n = q.column_count();
+        let all: Vec<String> = q.query_map([owner], |r| Ok((0..n).map(|i| format!("{:?}|", r.get_ref(i).unwrap())).collect())).unwrap()
+            .map(Result::unwrap).collect();
+        all
+    }).collect()
+}
+
+#[test]
+fn what_one_account_does_touches_no_other() {
+    use maer_sync::authorization::token_digest;
+    let path = wegwerf("accounts-beside");
+    let _files = common::Files(path.clone().into());
+    let mut s = Store::open(&path, 10, None).unwrap();
+    s.db.execute_batch("PRAGMA reverse_unordered_selects=ON").unwrap();
+    let new = |n: u8| NewPassword { salt: vec![n; 16], rounds: 600_000 + u64::from(n), proof: vec![n; 32] };
+    let change = |s: &mut Store, owner: &str, offer: Offer, n: u8| {
+        let check = s.sign_in_check(owner, "phone", offer, Some(new(n))).unwrap();
+        match s.sign_in_finish(check.derive()).unwrap() { Anmeldung::Zeichen(t) => t, _ => panic!("{owner} did not change") }
+    };
+    let mut tokens = std::collections::BTreeMap::new();
+    // Laid down before and after the one in the middle, one of each form.
+    for owner in ["a", "m", "z"] {
+        s.create_account(owner, &format!("{SECRET} of {owner}")).unwrap();
+        tokens.insert(owner, s.issue_token(owner, &format!("{SECRET} of {owner}"), "tablet").unwrap().unwrap());
+    }
+    tokens.insert("a", change(&mut s, "a", Offer::Secret(format!("{SECRET} of a")), 1));
+    let of_a: Vec<_> = s.geraete("a").unwrap().into_iter().map(|d| (d.0, d.1)).collect();
+    assert_eq!(of_a, [("tablet".into(), "secret".into()), ("phone".into(), "move".into())]);
+    s.db.execute("UPDATE accounts SET moved_at=5.0 WHERE owner='a'", []).unwrap();
+    let before = of_the_others(&s, "m");
+
+    // The password of the one in the middle, twice.
+    let moved = change(&mut s, "m", Offer::Secret(format!("{SECRET} of m")), 7);
+    assert_eq!(s.grund_des_rueckzugs(&token_digest(&tokens["m"])).unwrap().as_deref(), Some("password-changed"));
+    s.db.execute_batch("UPDATE accounts SET moved_at=6.0 WHERE owner='m'; UPDATE tokens SET withdrawn='earlier' WHERE owner='m' AND device='tablet'").unwrap();
+    let again = change(&mut s, "m", Offer::Proof(vec![7; 32]), 8);
+    assert_eq!(s.konto("m").unwrap().unwrap().umgezogen, Some(6.0), "the time it moved stays");
+    assert_eq!(s.grund_des_rueckzugs(&token_digest(&tokens["m"])).unwrap().as_deref(), Some("earlier"), "the first reason stays");
+    assert_eq!(s.grund_des_rueckzugs(&token_digest(&moved)).unwrap().as_deref(), Some("password-changed"));
+    assert_eq!(s.owner_of_token(&token_digest(&again)).unwrap().as_deref(), Some("m"));
+    let salt = s.salz_fuer("m").unwrap();
+    assert_eq!((salt.salt, salt.rounds, salt.form), (vec![8; 16], 600_008, "proof"));
+    assert_eq!(of_the_others(&s, "m"), before);
+
+    // Its devices, the one that signed in first at the beginning.
+    s.db.execute_batch("UPDATE sign_ins SET at=9.0 WHERE owner='m' AND device='phone'; UPDATE sign_ins SET at=8.0 WHERE owner='m' AND device='tablet';
+        INSERT INTO sign_ins VALUES ('m', 'watch', 'proof', 10.0)").unwrap();
+    let devices: Vec<(String, String, f64)> = s.geraete("m").unwrap();
+    assert_eq!(devices, [("tablet".into(), "secret".into(), 8.0), ("phone".into(), "change".into(), 9.0), ("watch".into(), "proof".into(), 10.0)]);
+
+    // A reset, and the change after it.
+    let once = s.zuruecksetzen("m").unwrap().unwrap();
+    assert_eq!(s.grund_des_rueckzugs(&token_digest(&tokens["m"])).unwrap().as_deref(), Some("earlier"));
+    assert_eq!(s.grund_des_rueckzugs(&token_digest(&again)).unwrap().as_deref(), Some("password-changed"));
+    let m = s.konto("m").unwrap().unwrap();
+    assert_eq!((m.form.as_str(), m.betreiber, m.umgezogen), ("secret", true, Some(6.0)));
+    let kept: (Option<String>, Option<i64>) = s.db.query_row("SELECT salt, rounds FROM accounts WHERE owner='m'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(kept, (None, None), "nothing of the old password is left");
+    assert_eq!(s.salz_fuer("m").unwrap().form, "secret");
+    change(&mut s, "m", Offer::Secret(once), 9);
+    assert!(!s.konto("m").unwrap().unwrap().betreiber);
+    let phone = s.geraete("m").unwrap().into_iter().find(|d| d.0 == "phone").unwrap();
+    assert_eq!(phone.1, "reset");
+    assert!(phone.2 > 9.0, "and the time of it");
+    assert_eq!(of_the_others(&s, "m"), before);
+
+    // The others are read as what they are.
+    let a = s.salz_fuer("a").unwrap();
+    assert_eq!((a.salt, a.rounds, a.form), (vec![1; 16], 600_001, "proof"));
+    assert_eq!(s.konto("a").unwrap().unwrap().umgezogen, Some(5.0));
+    let z = s.konto("z").unwrap().unwrap();
+    assert_eq!((z.form.as_str(), z.betreiber, z.umgezogen), ("secret", false, None));
+    for owner in ["a", "z"] { assert_eq!(s.owner_of_token(&token_digest(&tokens[owner])).unwrap().as_deref(), Some(owner)); }
+
+    assert!(s.zuruecksetzen("nobody").unwrap().is_none());
+    s.remove_account("m").unwrap();
+    assert!(!s.knows("m").unwrap());
+    assert_eq!(of_the_others(&s, "m"), before);
+}
+
+#[test]
+fn two_who_draw_the_secret_of_the_salts_at_once_get_the_same() {
+    let path = wegwerf("same-salt");
+    let _files = common::Files(path.clone().into());
+    let mut s = Store::open(&path, 10, None).unwrap();
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch(&format!("BEGIN IMMEDIATE; INSERT INTO meta VALUES ('salt_secret', '{}')", "cd".repeat(32))).unwrap();
+    BESIDE.with(|b| *b.borrow_mut() = Some(other));
+    s.db.busy_handler(Some(|_| ends())).unwrap();
+    let salt = s.salz_fuer("nobody").unwrap().salt;
+    assert!(!ends(), "it waited for the other one");
+    assert_eq!(salt, maer_sync::authorization::schein_salz(&[0xcd; 32], "nobody"));
+    assert_eq!(Store::open(&path, 10, None).unwrap().salz_fuer("nobody").unwrap().salt, salt);
+}
+
+#[test]
+fn a_store_whose_form_is_no_number_is_not_raised() {
+    let path = wegwerf("no-number");
+    let _files = common::Files(path.clone().into());
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(&format!("{FIRST} UPDATE meta SET value='three'")).unwrap();
+    assert!(matches!(Store::open(&path, 10, None), Err(StoreError::Gate(_))));
+    assert!(matches!(Store::open_reading(&path), Err(StoreError::Gate(_))));
+    let form: String = db.query_row("SELECT value FROM meta", [], |r| r.get(0)).unwrap();
+    assert_eq!(form, "three");
+}
+
+#[test]
+fn the_floor_a_store_was_given_is_the_one_that_holds() {
+    for (floor, accepted) in [(None, false), (Some(0.05), true), (Some(0.95), false)] {
+        let mut s = Store::open(":memory:", 10, floor).unwrap();
+        s.write("anna", "stands", &[b'x'; 1000], 1, "", None, false).unwrap();
+        assert_eq!(s.write("anna", "stands", &[b'x'; 100], 1, "", Some("1"), false).unwrap().0.accepted(), accepted, "{floor:?}");
+        let more = Store::open(":memory:", 10, floor).and_then(|mut s| {
+            s.write("anna", "stands", &[b'x'; 1000], 1, "", None, false)?;
+            s.write("anna", "stands", &[b'x'; 900], 1, "", Some("1"), false)
+        }).unwrap().0.accepted();
+        assert_eq!(more, floor != Some(0.95), "{floor:?}, a little less");
+    }
+}
+
+#[test]
+fn a_store_that_is_only_asked_cannot_be_written_to() {
+    let path = wegwerf("asked");
+    let _files = common::Files(path.clone().into());
+    drop(Store::open(&path, 10, None).unwrap());
+    assert!(Store::open_reading(&path).unwrap().db.is_readonly("main").unwrap());
+}
+
+#[test]
+fn a_store_of_this_form_opens_without_waiting_for_somebody_who_writes() {
+    let path = wegwerf("no-wait");
+    let _files = common::Files(path.clone().into());
+    drop(Store::open(&path, 10, None).unwrap());
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE; INSERT INTO meta VALUES ('a note', 'x')").unwrap();
+    BESIDE.with(|b| *b.borrow_mut() = Some(other));
+    let mut db = rusqlite::Connection::open(&path).unwrap();
+    db.busy_handler(Some(|_| ends())).unwrap();
+    Store::over(db, 10, None, LOG_WAIT, &mut || panic!("it has its log")).unwrap();
+    assert!(ends(), "the other one is still at work");
+}
+
+#[test]
+fn what_is_no_name_and_no_secret_opens_nothing() {
+    use maer_sync::authorization::derivations;
+    let mut s = Store::open(":memory:", 10, None).unwrap();
+    assert!(matches!(s.create_account("", SECRET), Err(StoreError::Refused(_))));
+    assert!(matches!(s.remove_account(""), Err(StoreError::Refused(_))));
+    assert!(matches!(s.zuruecksetzen(""), Err(StoreError::Refused(_))));
+    assert!(matches!(s.create_account("anna", ""), Err(StoreError::Refused(_))));
+    s.create_account("anna", SECRET).unwrap();
+    assert!(s.issue_token("anna", "", "d").unwrap().is_none(), "an empty secret signs nobody in");
+    let before = derivations();
+    assert!(s.create_account("anna", SECRET).is_err());
+    assert_eq!(derivations(), before, "a name that is taken costs nothing");
+    assert_eq!(s.decoy().unwrap(), s.decoy().unwrap(), "it is made once");
+}
+
+#[test]
+fn what_stands_in_the_store_and_reads_as_nothing_is_not_guessed() {
+    let mut s = Store::open(":memory:", 10, None).unwrap();
+    s.create_account("anna", SECRET).unwrap();
+    s.db.execute("UPDATE accounts SET form='of a later service'", []).unwrap();
+    assert_eq!(s.salz_fuer("anna").unwrap().form, "proof", "only a form that is known says that the service knows the password");
+    for bad in ["", "no hex", "abcd"] {
+        let mut s = Store::open(":memory:", 10, None).unwrap();
+        s.db.execute("INSERT INTO meta VALUES ('salt_secret', ?1)", [bad]).unwrap();
+        assert!(s.salz_fuer("nobody").is_err(), "{bad:?}: another secret would change the salt of every name");
+    }
+}
+
+// ------------------------------------------------- A step that fails
+
+fn everything(s: &Store) -> Vec<String> {
+    ["accounts", "documents", "tokens", "sign_ins", "meta"].iter().flat_map(|t| {
+        let mut q = s.db.prepare(&format!("SELECT * FROM {t} ORDER BY 1, 2, 3, 4").replace("meta ORDER BY 1, 2, 3, 4", "meta ORDER BY 1")).unwrap();
+        let n = q.column_count();
+        let all: Vec<String> = q.query_map([], |r| Ok((0..n).map(|i| format!("{:?}|", r.get_ref(i).unwrap())).collect())).unwrap()
+            .map(Result::unwrap).collect();
+        all
+    }).collect()
+}
+
+/// Whoever changes something says so when it did not happen, and then nothing
+/// of it did: whether a step on the way fails or only the end of it.
+#[test]
+fn a_change_that_fails_is_an_error_and_changes_nothing() {
+    type Change = fn(&mut Store) -> Result<(), StoreError>;
+    fn new() -> NewPassword { NewPassword { salt: vec![7; 16], rounds: 600_000, proof: vec![9; 32] } }
+    fn signs_in(s: &mut Store, change: Option<NewPassword>) -> Result<(), StoreError> {
+        let check = s.sign_in_check("anna", "phone", Offer::Secret(SECRET.into()), change)?.derive();
+        s.sign_in_finish(check).map(|_| ())
+    }
+    fn removes_what_is_held(s: &mut Store) -> Result<(), StoreError> {
+        let path = wegwerf("held");
+        let _file = common::Files(path.clone().into());
+        let copy = s.copy_beside(&path)?;
+        s.remove_account_held_in("anna", copy).map(|gone| assert_eq!(gone.unwrap().documents, 2))
+    }
+    let changes: [(&str, Change, &[&str]); 10] = [
+        ("a write", |s| s.write("anna", "stands", b"{}", 1, "", Some("2"), false).map(|_| ()),
+         &["INSERT ON documents", "DELETE ON documents"]),
+        ("a write of a device", |s| {
+            s.write_with_token("of the tablet", "anna", "stands", b"{}", 1, "", Some("2"), false).map(|w| assert!(w.is_some()))
+        }, &["INSERT ON documents"]),
+        ("a new account", |s| s.create_account("bodo", SECRET), &["INSERT ON accounts"]),
+        ("a removal", |s| s.remove_account("anna").map(|_| ()), &["DELETE ON documents", "DELETE ON accounts"]),
+        ("a removal after a backup", removes_what_is_held, &["DELETE ON documents", "DELETE ON accounts"]),
+        ("a reset", |s| s.zuruecksetzen("anna").map(|_| ()), &["UPDATE ON accounts", "UPDATE ON tokens"]),
+        ("a sign-in", |s| signs_in(s, None), &["INSERT ON tokens", "INSERT ON sign_ins"]),
+        ("a change of password", |s| signs_in(s, Some(new())),
+         &["UPDATE ON accounts", "UPDATE ON tokens", "INSERT ON tokens", "INSERT ON sign_ins"]),
+        ("a key", |s| s.remember_key("a key"), &["INSERT ON meta"]),
+        ("the secret of the salts", |s| s.salz_fuer("nobody").map(|_| ()), &["INSERT ON meta"]),
+    ];
+    let stored = maer_sync::authorization::hash_secret(SECRET, &[3; 16]).unwrap();
+    let fresh = || {
+        let mut s = Store::open(":memory:", 2, None).unwrap();
+        s.db.execute("INSERT INTO accounts (owner, secret, made_at) VALUES ('anna', ?1, 1.0)", [&stored]).unwrap();
+        s.write("anna", "stands", b"{}", 1, "", None, false).unwrap();
+        s.write("anna", "stands", b"{}", 1, "", Some("1"), false).unwrap();
+        s.db.execute("INSERT INTO tokens (digest, owner, device, made_at) VALUES ('of the tablet', 'anna', 'tablet', 1.0)", []).unwrap();
+        s
+    };
+    for (what, change, steps) in changes {
+        change(&mut fresh()).unwrap_or_else(|e| panic!("{what} works when nothing fails: {e}"));
+        for step in steps {
+            for (when, fails) in [
+                ("on the way", "SELECT RAISE(ABORT, 'not now')"),
+                // A debt that is asked for at the end.
+                ("at the end", "INSERT INTO owed VALUES ('nobody')"),
+            ] {
+                let mut s = fresh();
+                s.db.execute_batch(&format!("CREATE TABLE owed (a TEXT REFERENCES accounts(owner) DEFERRABLE INITIALLY DEFERRED);
+                    CREATE TRIGGER t AFTER {step} BEGIN {fails}; END")).unwrap();
+                let before = everything(&s);
+                assert!(change(&mut s).is_err(), "{what}, {step} fails {when}");
+                assert_eq!(everything(&s), before, "{what}, {step} fails {when}");
+                assert!(s.db.is_autocommit(), "{what}, {step} fails {when}: the next one can begin");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_store_that_cannot_be_laid_out_is_not_opened() {
+    let cases = [
+        ("the documents have no place", "CREATE TABLE t (a); CREATE INDEX documents ON t(a)".to_string()),
+        ("an account cannot get what is new", format!("{FIRST} CREATE VIEW accounts AS SELECT 'anna' AS owner")),
+        ("a token cannot get what is new", format!("{FIRST} CREATE VIEW tokens AS SELECT 'anna' AS owner")),
+        ("a new store cannot say its form", "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TRIGGER t BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'not now'); END".to_string()),
+        ("an older one cannot say its new form", format!("{FIRST} CREATE TRIGGER t BEFORE UPDATE ON meta BEGIN SELECT RAISE(ABORT, 'not now'); END")),
+    ];
+    for (what, sql) in cases {
+        let path = wegwerf("not-laid-out");
+        let _files = common::Files(path.clone().into());
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(&sql).unwrap();
+        assert!(Store::open(&path, 10, None).is_err(), "{what}");
+        let accounts: i64 = db.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='sign_ins'", [], |r| r.get(0)).unwrap();
+        assert_eq!(accounts, 0, "{what}: nothing is left halfway");
+    }
+}
+
+#[test]
+fn the_log_beside_the_store_is_cut_to_what_it_holds() {
+    let s = Store::open(":memory:", 10, None).unwrap();
+    for (name, value) in [("journal_size_limit", 0), ("foreign_keys", 1), ("secure_delete", 1)] {
+        assert_eq!(s.db.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).unwrap(), value, "{name}");
+    }
+}
+
+#[test]
+fn a_copy_that_fails_leaves_nothing_and_says_so() {
+    let path = wegwerf("no-copy");
+    let _files = common::Files(path.clone().into());
+    let folder = std::path::PathBuf::from(wegwerf("no-copy-folder"));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir(&folder).unwrap();
+    let to = folder.join("copy.sqlite");
+    let left = || std::fs::read_dir(&folder).unwrap().count();
+    let s = Store::open(&path, 10, None).unwrap();
+    s.db.execute_batch("BEGIN").unwrap();
+    let said = s.copy_beside(to.to_str().unwrap()).err().expect("SQLite makes no copy inside a step").to_string();
+    s.db.execute_batch("COMMIT").unwrap();
+    assert!(said.contains("transaction") && !said.contains("im-entstehen"), "{said}");
+    assert_eq!(left(), 0);
+    // The file of the store is gone, and with it the rights the copy should get.
+    std::fs::remove_file(&path).unwrap();
+    let said = s.copy_beside(to.to_str().unwrap()).err().expect("no rights to take over").to_string();
+    assert!(said.contains("the rights of the copy cannot be set"), "{said}");
+    assert_eq!(left(), 0);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
