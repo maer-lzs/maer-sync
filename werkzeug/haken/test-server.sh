@@ -762,6 +762,14 @@ verdict "refused:the tagger" "$(direct "0 $("$GIT" rev-parse old-tag) refs/tags/
 verdict accepted "$(direct "0 $("$GIT" rev-parse old-tag) refs/tags/another-name")" "S50 a tag object the server holds, under another name"
 verdict accepted "$(direct "$("$GIT" rev-parse old-tag) $(printf '0%.0s' $(seq 40)) refs/tags/old-tag")" "S50 a tag that goes"
 "$GIT" --git-dir="$ORIGIN" update-ref -d refs/tags/old-tag; "$GIT" tag -d old-tag > /dev/null
+# What the caller sets for git moves no answer, and nothing stays behind.
+fresh; add_line docs/s50.md "a clean line"; CLEAN="$old $("$GIT" rev-parse HEAD) refs/heads/main"
+mkdir "$WORK/left"
+for name in GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE \
+    GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE; do
+    verdict accepted "$(export "$name=1" TMPDIR="$WORK/left"; direct "$CLEAN")" "S50 a clean page while the caller sets $name"
+done
+verdict "" "$(ls -A "$WORK/left")" "S50 the gate leaves nothing in the temporary folder"
 # A commit only a tag of the server reaches is not new on a branch.
 fresh; add_line docs/s50.txt "$L_TOKEN"; note green; HELD="$("$GIT" rev-parse HEAD)"
 HELD="0 $HELD refs/heads/from-a-tag
