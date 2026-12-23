@@ -257,7 +257,10 @@ that a unit written for the earlier Python build gets wrong. See
 It copies the live store through SQLite's backup API, opens the copy the way
 a restore would, compares every document by size, and exits 0 only when the
 copy came back fitting. Schedule it and alarm on the exit code: **a backup
-that was never opened is a file, not a backup.**
+that was never opened is a file, not a backup.** The copy takes the name you
+gave only after it came back fitting, so a backup that already lies there
+stays when the new one fails. A path that holds no store ends in exit 2, and
+nothing is made there.
 
 **A store with nothing in it does not back up as fitting.** It says
 

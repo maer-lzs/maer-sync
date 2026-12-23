@@ -272,7 +272,10 @@ Es kopiert den laufenden Speicher über die Backup-API von SQLite, öffnet die
 Kopie so, wie es eine Wiederherstellung täte, vergleicht jedes Dokument nach
 Größe und endet nur dann mit 0, wenn die Kopie passend zurückkam. Plan es ein
 und alarmier auf den Exit-Code: **eine Sicherung, die nie geöffnet wurde, ist
-eine Datei, keine Sicherung.**
+eine Datei, keine Sicherung.** Die Kopie bekommt den angegebenen Namen erst,
+wenn sie passend zurückkam; eine Sicherung, die dort schon liegt, bleibt also,
+wenn die neue scheitert. Ein Pfad ohne Speicher endet mit Exit-Code 2, und dort
+entsteht nichts.
 
 **Ein Speicher, in dem nichts liegt, sichert nicht als passend.** Er sagt
 

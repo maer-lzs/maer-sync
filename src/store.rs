@@ -109,6 +109,36 @@ pub struct Store {
     salzgeheimnis: Option<Vec<u8>>,
 }
 
+/// A copy of the store that waits beside its target. See `Store::copy_beside`.
+pub struct CopyBeside {
+    beside: String,
+    target: String,
+    placed: bool,
+}
+
+impl CopyBeside {
+    pub fn path(&self) -> &str { &self.beside }
+
+    /// Take the place of what lies at the target. The bytes are on the disk
+    /// first: a rename that survives a power cut its content did not survive
+    /// would trade a good backup for an empty one.
+    pub fn put_in_place(mut self) -> Result<(), StoreError> {
+        std::fs::File::open(&self.beside).and_then(|f| f.sync_all())
+            .and_then(|()| std::fs::rename(&self.beside, &self.target))
+            .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))?;
+        self.placed = true;
+        Ok(())
+    }
+}
+
+impl Drop for CopyBeside {
+    fn drop(&mut self) {
+        if !self.placed {
+            let _ = std::fs::remove_file(&self.beside);
+        }
+    }
+}
+
 /// Der neueste Stand eines Dokuments: Koerper, Format, Etikett.
 pub struct Held {
     pub body: Vec<u8>,
@@ -118,7 +148,26 @@ pub struct Held {
 
 impl Store {
     pub fn open(path: &str, keep: i64, shrink_floor: Option<f64>) -> Result<Self, StoreError> {
-        let db = Connection::open(path)?;
+        Self::over(Connection::open(path)?, keep, shrink_floor)
+    }
+
+    /// A store that is already there. A path that holds none is refused, and
+    /// nothing is made: a command that reads would otherwise answer about an
+    /// empty store that it has just laid down itself.
+    ///
+    /// The sentence comes from the look at the path; that nothing is made
+    /// comes from the flags, also when the file goes away in between.
+    pub fn open_existing(path: &str, keep: i64, shrink_floor: Option<f64>)
+        -> Result<Self, StoreError>
+    {
+        if !std::path::Path::new(path).is_file() {
+            return Err(StoreError::Refused(format!("there is no store at {path}")));
+        }
+        let flags = rusqlite::OpenFlags::default() & !rusqlite::OpenFlags::SQLITE_OPEN_CREATE;
+        Self::over(Connection::open_with_flags(path, flags)?, keep, shrink_floor)
+    }
+
+    fn over(db: Connection, keep: i64, shrink_floor: Option<f64>) -> Result<Self, StoreError> {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "foreign_keys", "ON")?;
         let s = Self { db, keep, shrink_floor, attrappe: None, salzgeheimnis: None };
@@ -391,6 +440,13 @@ impl Store {
     /// die richtige Richtung: eine Sicherung, die eine aeltere ueberschreibt,
     /// ist der Verlust, den sie verhindern soll.
     pub fn backup(&self, pfad: &str) -> Result<(), StoreError> {
+        self.copy_beside(pfad)?.put_in_place()
+    }
+
+    /// The copy, whole but still beside `pfad`. What lies at `pfad` is not
+    /// touched until `put_in_place`, and a copy that is dropped without it is
+    /// gone: whoever rehearses the copy decides in between.
+    pub fn copy_beside(&self, pfad: &str) -> Result<CopyBeside, StoreError> {
         // **Erst daneben schreiben, dann darueberlegen.** `VACUUM INTO`
         // weigert sich, wenn das Ziel schon da ist, und das waere hier der
         // falsche Schutz: ein Betreiber, der taeglich auf DENSELBEN Pfad
@@ -413,11 +469,7 @@ impl Store {
                 // gar nicht mehr gibt.
                 StoreError::Refused(e.to_string().replace(&daneben, pfad))
             })?;
-        std::fs::rename(&daneben, pfad).map_err(|e| {
-            let _ = std::fs::remove_file(&daneben);
-            StoreError::Refused(format!("unable to put the copy in place: {e}"))
-        })?;
-        Ok(())
+        Ok(CopyBeside { beside: daneben, target: pfad.to_string(), placed: false })
     }
 
     // ------------------------------------------------ Der gemerkte Schluessel

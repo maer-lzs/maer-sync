@@ -185,6 +185,11 @@ Vom Dienst sieht ein Betreiber zuerst diese Befehle, und was er sieht, ist ein
 aus einer geglueckten Sicherung eine gescheiterte, und sein Zeitplan alarmiert
 auf die falsche.
 
+**One case is answered differently on purpose:** `backup ohne Speicher` was
+measured with exit 1, because the Python build laid down an empty store and
+copied that. The service refuses a path without a store with exit 2 and makes
+nothing (`tests/operator_backup.rs`). The table keeps what was measured.
+
 Die Faelle teilen sich Speicher: `account` zweimal ist nur dann ein Fall, wenn
 das erste `account` davor lief. Die Tafel nennt deshalb je Fall ihren `lauf`,
 und `werkzeug/befehlsprobe.py` stellt ihn nach.

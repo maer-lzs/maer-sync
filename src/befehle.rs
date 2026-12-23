@@ -51,20 +51,26 @@ pub fn db_pfad() -> String {
 /// Schrieb, der dazwischen landet, erscheint als `differs` mit dem Namen des
 /// Dokuments. Das ist eine Probe zum Wiederholen, kein Fehlalarm zum
 /// Abschalten.
+///
+/// The copy is rehearsed BESIDE its target and takes the place only when it
+/// came back fitting. A copy that opened but holds no documents proves
+/// nothing: it is laid down where nothing lies yet, and never over a backup
+/// that is there.
 pub fn backup_and_rehearse(lebend: &Store, kopie: &str) -> RestoreVerdict {
     let gesichert: BTreeMap<String, i64> = match lebend.sizes() {
         Ok(g) => g,
         Err(e) => return restore_verdict(None, None,
             Some(&format!("the copy did not get written: {}", satz(&e)))),
     };
-    if let Err(e) = lebend.backup(kopie) {
+    let beside = match lebend.copy_beside(kopie) {
+        Ok(c) => c,
         // Der SATZ des Fehlers, nicht seine Debug-Form. `{e:?}` gab
         // `Sql(SqliteFailure(Error { code: ... }))` und damit eine Zeile, die
         // ein Betreiber nicht lesen kann und die mit der Python-Fassung
         // nichts gemein hat.
-        return restore_verdict(None, None,
-            Some(&format!("the copy did not get written: {}", satz(&e))));
-    }
+        Err(e) => return restore_verdict(None, None,
+            Some(&format!("the copy did not get written: {}", satz(&e)))),
+    };
 
     // Die Kopie wird in einem Wegwerf-Verzeichnis geöffnet, genau wie eine
     // Rückkehr sie öffnen würde, und sie muss die Gestaltsprüfung bestehen
@@ -77,18 +83,27 @@ pub fn backup_and_rehearse(lebend: &Store, kopie: &str) -> RestoreVerdict {
     }
     let zurueck = wegwerf.join("restored.sqlite");
     let ergebnis = (|| -> Result<BTreeMap<String, i64>, String> {
-        std::fs::copy(kopie, &zurueck).map_err(|e| e.to_string())?;
+        std::fs::copy(beside.path(), &zurueck).map_err(|e| e.to_string())?;
         let laden = Store::open(zurueck.to_str().unwrap_or(""), crate::store::DEFAULT_KEEP, None)
             .map_err(|e| format!("{e:?}"))?;
         laden.sizes().map_err(|e| format!("{e:?}"))
     })();
     let _ = std::fs::remove_dir_all(&wegwerf);
 
-    match ergebnis {
-        Err(e) => restore_verdict(Some(&gesichert), None,
+    let gelesen = match ergebnis {
+        Err(e) => return restore_verdict(Some(&gesichert), None,
             Some(&format!("the copy did not open as a store: {e}"))),
-        Ok(gelesen) => restore_verdict(Some(&gesichert), Some(&gelesen), None),
+        Ok(g) => g,
+    };
+    let urteil = restore_verdict(Some(&gesichert), Some(&gelesen), None);
+    let empty = gesichert.is_empty() && gelesen.is_empty();
+    if urteil.passed() || (empty && !Path::new(kopie).exists()) {
+        if let Err(e) = beside.put_in_place() {
+            return restore_verdict(None, None,
+                Some(&format!("the copy did not get written: {}", satz(&e))));
+        }
     }
+    urteil
 }
 
 /// `backup <kopie.sqlite>`
@@ -97,9 +112,9 @@ pub fn befehl_backup(pfad: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync backup <copy.sqlite>");
         return 2;
     };
-    let laden = match Store::open(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
+    let laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {e:?}"); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
     };
     let urteil = backup_and_rehearse(&laden, pfad);
     println!("{}: {}", urteil.outcome, urteil.reason);
@@ -145,6 +160,10 @@ pub fn befehl_account(owner: Option<&str>) -> i32 {
 /// **Das Netz schützt Dokumente, die es gibt.** Ein leerer Laden hat nichts zu
 /// verlieren, und seine Probe sagt `not measured` statt `fits`; nur auf
 /// `passed` zu schauen wiese also eine harmlose Entfernung ab.
+///
+/// "The documents could not be read" is a third answer and never "there are
+/// none": the account stays. It also stays when the backup of an empty store
+/// did not reach its place, since the answer names that file.
 pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
     let Some(owner) = owner.filter(|o| !o.is_empty()) else {
         eprintln!("usage: maer-sync account-remove <owner>");
@@ -152,13 +171,19 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
     };
     let db = db_pfad();
     let kopie = format!("{db}.before-remove-{owner}-{}.sqlite", zeitmarke());
-    let mut laden = match Store::open(&db, crate::store::DEFAULT_KEEP, None) {
+    let mut laden = match Store::open_existing(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {e:?}"); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
     };
-    let hatte_dokumente = laden.sizes().map(|s| !s.is_empty()).unwrap_or(false);
+    let hatte_dokumente = match laden.sizes() {
+        Ok(s) => !s.is_empty(),
+        Err(e) => {
+            eprintln!("refused: the documents could not be read ({}); nothing removed", satz(&e));
+            return 1;
+        }
+    };
     let urteil = backup_and_rehearse(&laden, &kopie);
-    if hatte_dokumente && !urteil.passed() {
+    if !urteil.passed() && (hatte_dokumente || !Path::new(&kopie).exists()) {
         eprintln!("refused: the safety backup did not verify ({}); nothing removed",
                   urteil.reason);
         return 1;
@@ -263,9 +288,9 @@ pub fn befehl_reset(owner: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync reset <owner>");
         return 2;
     };
-    let mut laden = match Store::open(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
+    let mut laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {e:?}"); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
     };
     match laden.zuruecksetzen(owner) {
         Err(e) => { eprintln!("refused: {}", satz(&e)); 1 }
@@ -290,9 +315,9 @@ pub fn befehl_devices(owner: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync devices <owner>");
         return 2;
     };
-    let laden = match Store::open(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
+    let laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {e:?}"); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
     };
     let konto = match laden.konto(owner) {
         Ok(Some(k)) => k,
