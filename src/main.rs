@@ -394,7 +394,7 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
     let pot = if allowed.proven { &dienst.proven } else { &dienst.unproven };
     let angekuendigt = kopfzeilen.get("content-length").and_then(|v| v.parse::<usize>().ok());
 
-    let read = match load::read(anfrage.into_body(), allowed.limit, angekuendigt, pot, load::PACE).await {
+    let read = match load::read(anfrage.into_body(), allowed.limit, angekuendigt, pot, allowed.pace()).await {
         Ok(k) => k,
         Err(NotRead::Busy) => {
             let gab = busy();

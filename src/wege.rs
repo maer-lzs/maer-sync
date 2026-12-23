@@ -227,7 +227,9 @@ fn als_bytes(status: u16, body: Vec<u8>, extra: Vec<(String, String)>) -> Antwor
 
 impl Allowance {
     /// How fast its body has to arrive.
-    pub fn pace(&self) -> crate::load::Pace { crate::load::PACE }
+    pub fn pace(&self) -> crate::load::Pace {
+        if self.proven { crate::load::PACE } else { crate::load::PACE_UNPROVEN }
+    }
 }
 
 /// What a request comes to: an answer, or a derivation that is made without

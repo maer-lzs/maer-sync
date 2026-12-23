@@ -57,7 +57,14 @@ pub struct Pace {
     pub whole: Option<Duration>,
 }
 
+/// For signed-in devices: a large document over a slow line takes its time.
 pub const PACE: Pace = Pace { window: Duration::from_secs(30), least: 32 * 1024, whole: None };
+/// For everybody else the whole has an end too, or a body that arrives just
+/// fast enough would keep its share of their pot for hours.
+pub const PACE_UNPROVEN: Pace = Pace { whole: Some(Duration::from_secs(600)), ..PACE };
+
+/// The most a body reserves ahead of its bytes.
+const AHEAD: usize = 1024 * 1024;
 
 /// Memory for bodies that are being read or worked on.
 #[derive(Clone)]
@@ -92,8 +99,9 @@ pub enum NotRead {
 /// Read a body, never more than `limit`, and never more than the pot holds.
 ///
 /// The limit holds WHILE it is read: a body above it is never in memory as a
-/// whole. The share is taken piece by piece as bytes arrive, so announcing a
-/// length takes nothing from anybody.
+/// whole. The share is taken piece by piece as bytes arrive, and memory is
+/// reserved after it, so announcing a length takes nothing from anybody. A host
+/// that has no memory left answers that it is busy instead of ending.
 pub async fn read<B>(mut body: B, limit: usize, announced: Option<usize>, pot: &Pot, pace: Pace)
     -> Result<Read, NotRead>
 where
@@ -102,19 +110,25 @@ where
     if announced.is_some_and(|n| n > limit) {
         return Err(NotRead::TooLarge);
     }
-    let mut bytes: Vec<u8> = Vec::with_capacity(announced.unwrap_or(0));
+    let mut bytes: Vec<u8> = Vec::new();
     let mut share: Option<OwnedSemaphorePermit> = None;
     let mut held = 1;
-    let mut end = tokio::time::Instant::now() + pace.window;
+    let begin = tokio::time::Instant::now();
+    let last = pace.whole.map(|w| begin + w);
+    let mut end = begin + pace.window;
     let mut arrived = 0;
     loop {
         let next = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx));
-        let frame = tokio::time::timeout_at(end, next).await;
-        if tokio::time::Instant::now() >= end {
+        let frame = tokio::time::timeout_at(last.map_or(end, |l| l.min(end)), next).await;
+        let now = tokio::time::Instant::now();
+        if last.is_some_and(|l| now >= l) && !matches!(frame, Ok(None)) {
+            return Err(NotRead::Incomplete);
+        }
+        if now >= end {
             if arrived < pace.least && !matches!(frame, Ok(None)) {
                 return Err(NotRead::Incomplete);
             }
-            end = tokio::time::Instant::now() + pace.window;
+            end = now + pace.window;
             arrived = 0;
         }
         let data = match frame {
@@ -136,6 +150,12 @@ where
                 None => share = Some(more),
             }
             held = need;
+        }
+        if size > bytes.capacity() {
+            // Doubling while it is small, then a fixed step: never more ahead
+            // than has arrived, and never more than AHEAD.
+            let ahead = bytes.len().min(AHEAD).min(announced.unwrap_or(limit).saturating_sub(size));
+            bytes.try_reserve_exact(data.len() + ahead).map_err(|_| NotRead::Busy)?;
         }
         arrived += data.len();
         bytes.extend_from_slice(&data);
