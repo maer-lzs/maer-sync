@@ -26,6 +26,11 @@ removed: `reset` signs the devices of the account out first, or stop the
 service. Once the account is gone its tokens open nothing, neither for a device that is
 connected nor for a later account of the same name, which begins empty.
 
+**A name with documents but without an account gets none.** A store from before
+the accounts, or one somebody worked on by hand, can hold such documents. The
+new account would find them, so `account` ends with exit code 1 and names
+`account-remove`, which drops them after a backup.
+
 ### Signing in (version 6)
 
 The exact wire stands in `CONTRACT.md`; this is what an operator needs to

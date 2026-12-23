@@ -798,21 +798,30 @@ impl Store {
         if owner.is_empty() {
             return Err(StoreError::Refused("an account has an owner".into()));
         }
-        let taken = || StoreError::Refused(format!("an account named '{owner}' is already here"));
-        let da: Option<i64> = self.db
-            .query_row("SELECT 1 FROM accounts WHERE owner=?1", params![owner], |r| r.get(0))
-            .optional()?;
-        if da.is_some() {
-            return Err(taken());
-        }
+        Self::name_is_free(&self.db, owner)?;
         let salz = crate::authorization::zufall(crate::authorization::SALT_BYTES)
             .map_err(StoreError::Refused)?;
         let form = crate::authorization::hash_secret(secret, &salz).map_err(StoreError::Refused)?;
-        // Somebody else may have laid it down since the look above.
-        let made = self.db.execute("INSERT INTO accounts (owner, secret, made_at) VALUES (?1, ?2, ?3) \
-                                    ON CONFLICT(owner) DO NOTHING",
-                                   params![owner, form, crate::clock::seconds()])?;
-        if made == 0 { return Err(taken()); }
+        // Somebody else may have taken it since the look above.
+        let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        Self::name_is_free(&tx, owner)?;
+        tx.execute("INSERT INTO accounts (owner, secret, made_at) VALUES (?1, ?2, ?3)",
+                   params![owner, form, crate::clock::seconds()])?;
+        Ok(tx.commit()?)
+    }
+
+    /// Whether a new account may have this name, or the reason why not. Documents
+    /// without an account belong to nobody, and a new account would find them.
+    fn name_is_free(db: &Connection, owner: &str) -> Result<(), StoreError> {
+        let lies_in = |table: &str| db.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE owner=?1)"), [owner], |r| r.get::<_, bool>(0));
+        if lies_in("accounts")? {
+            return Err(StoreError::Refused(format!("an account named '{owner}' is already here")));
+        }
+        if lies_in("documents")? {
+            return Err(StoreError::Refused(format!("there is no account named '{owner}', but documents lie under \
+that name, and a new account would get them; `account-remove {owner}` drops them after a backup")));
+        }
         Ok(())
     }
 

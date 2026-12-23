@@ -147,8 +147,11 @@ fn a_store_from_before_the_accounts_opens_and_takes_one() {
     rusqlite::Connection::open(&path).unwrap().execute_batch(FIRST).unwrap();
     let mut s = Store::open(&path, 10, None).expect("the first form opens");
     holds_its_documents(&s);
-    s.create_account("anna", SECRET).unwrap();
-    assert!(s.issue_token("anna", SECRET, "d").unwrap().is_some());
+    // Nobody can tell whose they are, so they are no part of a new account.
+    assert!(s.create_account("anna", SECRET).is_err());
+    holds_its_documents(&s);
+    s.create_account("bodo", SECRET).unwrap();
+    assert!(s.issue_token("bodo", SECRET, "d").unwrap().is_some());
     let _ = std::fs::remove_file(&path);
 }
 
@@ -299,6 +302,38 @@ fn a_name_somebody_takes_in_the_same_moment_is_said_to_be_taken() {
     assert_eq!(said, "an account named 'anna' is already here");
     let held: String = s.db.query_row("SELECT secret FROM accounts", [], |r| r.get(0)).unwrap();
     assert_eq!(held, "of the other");
+}
+
+/// Documents without an account belong to nobody. Whoever got their name would
+/// read them, so there is no account of that name before they are gone, also
+/// when they come in the moment the account is made.
+#[test]
+fn a_new_account_never_gets_documents_that_were_there_before_it() {
+    const LEFT: &str = "INSERT INTO documents VALUES ('dora', 'stands', 'g1', 1, x'7b7d', 1, 1.0)";
+    const REFUSED: &str = "there is no account named 'dora', but documents lie under that name, and a new account would get them; \
+`account-remove dora` drops them after a backup";
+    for in_the_same_moment in [false, true] {
+        let path = wegwerf("left-behind");
+        let _files = common::Files(path.clone().into());
+        let mut s = Store::open(&path, 10, None).unwrap();
+        let other = rusqlite::Connection::open(&path).unwrap();
+        if in_the_same_moment {
+            other.execute_batch(&format!("BEGIN IMMEDIATE; {LEFT}")).unwrap();
+            BESIDE.with(|b| *b.borrow_mut() = Some(other));
+            s.db.busy_handler(Some(|_| ends())).unwrap();
+        } else {
+            other.execute_batch(LEFT).unwrap();
+        }
+        assert_eq!(s.create_account("dora", SECRET).unwrap_err().to_string(), REFUSED);
+        assert!(!ends(), "it waited for the other one");
+        assert!(s.db.is_autocommit(), "the store is free for the next one");
+        assert!(s.konto("dora").unwrap().is_none());
+        assert!(s.current("dora", "stands", "g1").unwrap().is_some(), "nothing was dropped");
+        s.create_account("bodo", SECRET).expect("another name is free");
+        assert_eq!(s.remove_account("dora").unwrap(), (0, 1));
+        s.create_account("dora", SECRET).unwrap();
+        assert_eq!(s.scopes("dora", "stands").unwrap(), []);
+    }
 }
 
 // ------------------------------------------------- What the store is made of

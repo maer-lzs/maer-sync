@@ -26,6 +26,11 @@ meldet `reset` zuerst die Geräte des Kontos ab, oder du stoppst den Dienst. Ist
 Tokens nichts mehr, weder für ein verbundenes Gerät noch bei einem späteren Konto
 desselben Namens, und dieses beginnt leer.
 
+**Ein Name mit Dokumenten, aber ohne Konto, bekommt keines.** Ein Speicher aus der
+Zeit vor den Konten oder einer, an dem jemand von Hand gearbeitet hat, kann solche
+Dokumente enthalten. Das neue Konto fände sie, also endet `account` mit Code 1 und
+nennt `account-remove`, das sie nach einer Sicherung entfernt.
+
 ### Anmelden (Version 6)
 
 Die genaue Leitung steht in `CONTRACT.md`; hier steht, was jemand, der den Dienst betreibt, davon

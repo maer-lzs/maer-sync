@@ -43,6 +43,13 @@ impl Place {
     fn run(&self, words: &[&str]) -> Output {
         self.command(&self.store(), &self.0.join("tmp"), words).output().expect("the binary runs")
     }
+    /// The same with a secret on its input.
+    fn told_a_secret(&self, words: &[&str]) -> Output {
+        let mut child = self.command(&self.store(), &self.0.join("tmp"), words)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let _ = child.stdin.take().unwrap().write_all(b"a long enough secret\n");
+        child.wait_with_output().unwrap()
+    }
     fn backup(&self) -> Output { self.run(&["backup", self.copy().to_str().unwrap()]) }
     fn account(&self, owner: &str) {
         let mut kind = self.command(&self.store(), &self.0.join("tmp"), &["account", owner])
@@ -590,9 +597,15 @@ fn documents_without_an_account_can_still_be_removed_and_are_named() {
     let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
     s.db.execute_batch("DELETE FROM accounts WHERE owner='anna'").unwrap();
     drop(s);
+    let o = p.told_a_secret(&["account", "anna"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).starts_with("refused: there is no account named 'anna', but documents lie under that name"), "{}", said(&o));
+    assert!(said(&o).contains("`account-remove anna`"), "{}", said(&o));
     let o = p.run(&["account-remove", "anna"]);
     assert_eq!(o.status.code(), Some(0), "{}", said(&o));
     assert!(said(&o).contains("no account named 'anna', but documents under that name dropped: 1"), "{}", said(&o));
+    p.account("anna");
+    assert!(all_under(&rusqlite::Connection::open(p.store()).unwrap(), "anna").iter().all(|r| !r.starts_with("documents")));
     assert_eq!(p.holding(".before-remove-anna-").len(), 1);
 }
 
