@@ -14,14 +14,20 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::clock;
-use crate::kennung::{adopt, key_path, make_new, read_key, standing};
+use crate::kennung::{adopt, make_new, read_key, standing};
 use crate::identity::{ADOPT, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
+use crate::settings;
 use crate::store::Store;
 
-/// Where the store is, from the environment or the default.
-pub fn db_pfad() -> String {
-    std::env::var("MAER_SYNC_DB").unwrap_or_else(|_| "maer-sync.sqlite".into())
+/// A setting, or the end of the command that reads it.
+macro_rules! set {
+    ($setting:expr) => {
+        match $setting {
+            Ok(v) => v,
+            Err(e) => { eprintln!("{e}"); return settings::UNREADABLE.into(); }
+        }
+    };
 }
 
 /// Copy the store and rehearse its return **in the same run**. A copy nobody
@@ -114,7 +120,7 @@ pub fn befehl_backup(pfad: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync backup <copy.sqlite>");
         return 2;
     };
-    let laden = match Store::open_reading(&db_pfad()) {
+    let laden = match Store::open_reading(&set!(settings::store())) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
@@ -132,6 +138,7 @@ pub fn befehl_account(owner: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync account <owner>   (secret on stdin)");
         return 2;
     };
+    let db = set!(settings::store());
     let mut roh = String::new();
     if std::io::stdin().read_to_string(&mut roh).is_err() {
         eprintln!("no secret given");
@@ -142,7 +149,7 @@ pub fn befehl_account(owner: Option<&str>) -> i32 {
         eprintln!("no secret given");
         return 2;
     }
-    let mut laden = match Store::open(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
+    let mut laden = match Store::open(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
@@ -182,7 +189,7 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync account-remove <owner>");
         return 2;
     };
-    let db = db_pfad();
+    let db = set!(settings::store());
     let kopie = format!("{db}.before-remove-{}-{}.sqlite", name_in_file(owner), clock::mark());
     let mut laden = match Store::open_existing(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
@@ -255,7 +262,7 @@ pub fn gesund(antwort: &[u8]) -> bool {
 /// **For the container**, which holds this program and nothing else, so it asks
 /// itself. Written out over TCP: one request, one answer, three seconds.
 pub fn befehl_health() -> i32 {
-    let bindung = std::env::var("MAER_SYNC_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
+    let bindung = set!(settings::bind());
     let Some(ziel) = ziel_aus_bindung(&bindung) else {
         eprintln!("not healthy: MAER_SYNC_BIND is not an address: {bindung}");
         return 1;
@@ -301,7 +308,7 @@ pub fn befehl_reset(owner: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync reset <owner>");
         return 2;
     };
-    let mut laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
+    let mut laden = match Store::open_existing(&set!(settings::store()), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
@@ -328,7 +335,7 @@ pub fn befehl_devices(owner: Option<&str>) -> i32 {
         eprintln!("usage: maer-sync devices <owner>");
         return 2;
     };
-    let laden = match Store::open_reading(&db_pfad()) {
+    let laden = match Store::open_reading(&set!(settings::store())) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
@@ -369,8 +376,8 @@ pub fn befehl_key(uebernehmen: bool, neu: bool) -> i32 {
         eprintln!("--adopt takes the key that is there, --new makes one. Not both.");
         return 2;
     }
-    let db = db_pfad();
-    let pfad = key_path(Some(&db));
+    let db = set!(settings::store());
+    let pfad = set!(settings::key(&db));
     if !uebernehmen && !neu {
         return show_key(&db, &pfad);
     }

@@ -83,6 +83,9 @@ Bestätigung gilt nur für diesen Lauf; der nächste große Verlust wird wieder
 abgewiesen. Steckt das Programm gerade in einem eigenen Lauf, endet der
 Befehl sofort mit 1 und `grund=Belegt`, nichts abgerufen oder geschrieben;
 führ ihn erneut aus, sobald der laufende Lauf beendet ist.
+Ist `MAER_SYNC_KATALOG` kein Text in UTF-8, endet das Abrufprogramm mit 6 und einer
+Zeile, die die Variable nennt, und der Dienst ebenso: Die Vorgabe an seiner Stelle
+würde einen Katalog füllen, den niemand liest.
 Dass nur ein Lauf zur Zeit läuft, hält die Datei `katalog.db.lauf` neben dem Katalog fest.
 
 **Wenn die Seiten einer Quelle nicht enden.** Ein Durchlauf liest höchstens

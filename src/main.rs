@@ -13,9 +13,10 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 
 use maer_sync::befehle;
-use maer_sync::kennung::{key_path, open_identity};
+use maer_sync::kennung::open_identity;
+use maer_sync::settings;
 use maer_sync::store::{Store, DEFAULT_KEEP};
-use maer_sync::wege::{read_settings, App, GRENZE, PLAIN_WAYS};
+use maer_sync::wege::App;
 use maer_sync::wire::Dienst;
 
 /// A line to stdout, at once: whoever reads along does not wait for a buffer.
@@ -31,7 +32,13 @@ fn zeile_schreiben(zeile: &str) {
 ///
 /// Names, arguments and **exit codes** are fixed in `vektoren/befehle.json`.
 fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = match settings::arguments() {
+        Ok(a) => a,
+        Err(satz) => {
+            eprintln!("{satz}");
+            return std::process::ExitCode::from(2);
+        }
+    };
     let wort = |i: usize| args.get(i).map(|s| s.as_str());
     match wort(0) {
         Some("backup") =>
@@ -76,17 +83,13 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
         }
     }
 
-    let wo = std::env::var("MAER_SYNC_DB").unwrap_or_else(|_| "maer-sync.sqlite".into());
-    let adresse = std::env::var("MAER_SYNC_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
-    // Before everything else: a list that cannot be read stops the start instead
-    // of growing shorter silently (see `versuche::vertraute_aus`).
-    let vertraut = match maer_sync::versuche::vertraute_aus(
-        std::env::var(maer_sync::versuche::VERTRAUT_VAR).ok().as_deref())
-    {
-        Ok(v) => v,
+    // Before everything else: a value that cannot be read stops the start instead
+    // of standing for its default, and a list instead of growing shorter silently.
+    let settings::Serve { store: wo, bind: adresse, key: pfad, catalog, trusted, switches } = match settings::serve() {
+        Ok(s) => s,
         Err(satz) => {
             eprintln!("{satz}");
-            return std::process::ExitCode::from(6);
+            return std::process::ExitCode::from(settings::UNREADABLE);
         }
     };
 
@@ -100,7 +103,6 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
     // The identity is opened HERE and not in `App`: making one has consequences
     // for every device, so it belongs where a service is put together on purpose. A
     // service that cannot say who it is must not come up.
-    let pfad = key_path(Some(&wo));
     let (privat, abdruck) = match open_identity(&mut laden, &pfad) {
         Ok(k) => k,
         Err(e) => {
@@ -110,22 +112,15 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
     };
 
     let mut app = App::neu(laden).mit_kennung(privat, &abdruck);
-    let settings = {
-        // A value that is no text at all is as unreadable as a wrong word.
-        let of = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-        read_settings(of(PLAIN_WAYS).as_deref(), of(GRENZE).as_deref())
-    };
-    for sentence in &settings.unread { eprintln!("{sentence}"); }
-    app.plain_ways = settings.plain_ways;
-    app.max_body_bytes = settings.max_body_bytes;
-    // The catalog (addition katalog-1 to contract version 6), read only; without the variable the
-    // service carries none and answers its paths with 404.
-    if let Some(k) = std::env::var("MAER_SYNC_KATALOG").ok().filter(|k| !k.is_empty()) {
-        app = app.mit_katalog(&k);
-    }
+    for sentence in &switches.unread { eprintln!("{sentence}"); }
+    app.plain_ways = switches.plain_ways;
+    app.max_body_bytes = switches.max_body_bytes;
+    // The catalog (addition katalog-1 to contract version 6), read only; without
+    // one its paths answer 404.
+    if let Some(k) = catalog { app = app.mit_katalog(&k); }
     eprintln!("trusting X-Real-IP from: {}",
-              vertraut.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "));
-    app.vertraute_proxys = vertraut;
+              trusted.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "));
+    app.vertraute_proxys = trusted;
     let dienst = match Dienst::new(app, Box::new(zeile_schreiben)) {
         Ok(d) => d,
         Err(e) => {

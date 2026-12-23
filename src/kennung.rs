@@ -30,19 +30,6 @@ pub const KEY_MODE: u32 = 0o600;
 #[derive(Debug)]
 pub struct RefusedToServe(pub String);
 
-/// Where the key lies: `MAER_SYNC_KEY`, otherwise beside the database.
-pub fn key_path(db_path: Option<&str>) -> PathBuf {
-    if let Ok(genannt) = std::env::var("MAER_SYNC_KEY") {
-        if !genannt.is_empty() {
-            return PathBuf::from(genannt);
-        }
-    }
-    let db = db_path.map(PathBuf::from).unwrap_or_else(|| {
-        PathBuf::from(std::env::var("MAER_SYNC_DB").unwrap_or_else(|_| "maer-sync.sqlite".into()))
-    });
-    db.parent().unwrap_or(Path::new(".")).join(KEY_NAME)
-}
-
 /// The private key from its file, or nothing when there is none.
 ///
 /// A file that IS there and does not read as a key is **not** absence. Absent

@@ -77,6 +77,9 @@ holds for that run only; the next large loss is refused again. While the
 program is in a run of its own, the command ends at once with 1 and
 `grund=Belegt`, nothing fetched or written; run it again once the running
 run has ended.
+If `MAER_SYNC_KATALOG` is not text in UTF-8, the fetch program ends with 6 and
+one line that names the variable, and the service does the same: the default in
+its place would fill a catalog nobody reads.
 One run at a time holds the file `katalog.db.lauf` beside the catalog.
 
 **When the pages of a source do not end.** A pass reads at most the pages

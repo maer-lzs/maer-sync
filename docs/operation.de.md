@@ -147,7 +147,9 @@ nächsten `up` aus einer anderen Shell weg.
 `MAER_SYNC_PLAIN_WAYS` und `MAER_SYNC_MAX_BODY_BYTES` gilt dann die Vorgabe, und eine
 Zeile nennt die Variable; eine Grenze von `0` gilt als unlesbar, ein leerer Wert als
 nicht gesetzt. Ein unlesbarer Eintrag in `MAER_SYNC_TRUSTED_PROXIES` hält dagegen den
-Start an (Exit-Code 6).
+Start an (Exit-Code 6). Dasselbe tut ein Wert jeder anderen Variablen, der kein Text in
+UTF-8 ist, bei jedem Befehl, der sie liest: Die Vorgabe an seiner Stelle wäre ein leerer
+Speicher in einem anderen Ordner. Die eine Zeile nennt die Variable.
 
     MAER_SYNC_PLAIN_WAYS: 'of' is neither on nor off; the plain ways stay on
 

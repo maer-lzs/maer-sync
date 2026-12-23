@@ -31,6 +31,7 @@ pub mod paths;
 pub mod protokoll;
 pub mod restore;
 pub mod sessions;
+pub mod settings;
 pub mod signin;
 pub mod sitzungsladen;
 pub mod store;

@@ -109,7 +109,8 @@ does not say why would be the failure the gates are built to prevent.
 - **`src/wege.rs`**: the ways, and the tunnel through them. `GET`/`PUT`
   `/v1/doc/<kind>[?scope=]` with `ETag`/`If-Match`, the listing, the token
   exchange and `/v1/health`, each as a decision without I/O.
-- **`src/main.rs`**: the program, with its commands, settings and address;
+- **`src/main.rs`**: the program, with its commands and address; **`src/settings.rs`**:
+  the one place that reads what the operator sets;
   **`src/wire.rs`**: the wire, where the decision meets the connection;
   `src/aufstieg.rs`, `src/horcher.rs` and `src/listeners.rs` carry the
   changes socket at `/v1/changes` that announces every accepted write.

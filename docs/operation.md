@@ -149,7 +149,9 @@ next `up` from another shell.
 `MAER_SYNC_PLAIN_WAYS` and `MAER_SYNC_MAX_BODY_BYTES` the default then holds,
 and a line names the variable; a limit of `0` counts as unreadable, an empty
 value as not set. An unreadable entry in `MAER_SYNC_TRUSTED_PROXIES` stops the
-start instead (exit code 6).
+start instead (exit code 6). So does a value of any other variable that is not
+text in UTF-8, for every command that reads it: the default in its place would
+be an empty store in another folder. The one line names the variable.
 
     MAER_SYNC_PLAIN_WAYS: 'of' is neither on nor off; the plain ways stay on
 
