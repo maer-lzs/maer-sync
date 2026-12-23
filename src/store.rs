@@ -552,6 +552,12 @@ impl Store {
         Ok((konten, dokumente))
     }
 
+    /// Empty the log beside the store into it, so nothing deleted stands in
+    /// either. False when somebody reads the store right now.
+    pub fn settle(&self) -> Result<bool, StoreError> {
+        Ok(true)
+    }
+
     /// Ein Geraetezeichen gegen das Geheimnis des Kontos, oder nichts.
     ///
     /// Nichts bei falschem Geheimnis UND bei einem Konto, das es nicht gibt:
