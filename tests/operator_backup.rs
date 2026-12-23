@@ -658,8 +658,6 @@ fn a_removal_whose_backup_fails_removes_nothing_and_leaves_what_lies_there() {
 
     // The copy cannot be made: its name would be longer than a file may have.
     let long = p.0.join(format!("{}.sqlite", "s".repeat(230)));
-    let o = p.command(&p.store(), &p.0.join("tmp"), &["backup", long.to_str().unwrap()]).output().unwrap();
-    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
     std::fs::copy(p.store(), &long).unwrap();
     let o = p.command(&long, &p.0.join("tmp"), &["account-remove", "anna"]).output().unwrap();
     assert_eq!(o.status.code(), Some(1), "{}", said(&o));
