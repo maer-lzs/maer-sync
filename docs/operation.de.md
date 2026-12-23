@@ -38,7 +38,7 @@ vorherige Binärdatei zurücklegen, die Sicherung an die Stelle des Speichers le
 **Alles, was nach dieser Sicherung geschrieben wurde, ist verloren**, und das ist der Preis des
 Rückwegs, kein Unfall dabei. Ein neuerer Build kann das Schema angehoben haben,
 und ein älterer Build weist einen Speicher ab, den ein neuerer geschrieben hat; er sagt das
-und bedient nicht. Also geht die Sicherung zurück, nicht die Datei, die der neuere Build
+und läuft nicht. Also geht die Sicherung zurück, nicht die Datei, die der neuere Build
 angefasst hat.
 
 **Der Speicher besteht aus bis zu drei Dateien, und sie kommen zusammen beiseite.**
@@ -123,7 +123,7 @@ antwortet mit einem Status und mit nichts sonst.
 
 ## Betrieb
 
-**Nur hinter TLS.** Das Token reist in einem Header, und über reines http ist ein
+**Nur hinter TLS.** Das Token reist in einem Header, und über unverschlüsseltes http ist ein
 Header für alles lesbar, was zwischen dem Gerät und dem Dienst sitzt. Der
 Dienst selbst bindet an `127.0.0.1`, und ein Proxy mit einem Zertifikat steht
 davor; dieser Proxy muss das WebSocket-Upgrade auf
@@ -159,7 +159,7 @@ festhalten kann, und `/v1/session` und `/v2/session` tauschen einen Noise-Handsh
 und genau das lässt eine Anmeldung schützen: eine Anmeldung trägt das Geheimnis des
 Kontos und geschieht, bevor es irgendein Token gibt, mit dem sich etwas beweisen ließe.
 
-**`/v2/key` ist der Kanal für Vertrauen beim ersten Kontakt, und über eine reine Verbindung
+**`/v2/key` ist der Kanal für Vertrauen beim ersten Kontakt, und über eine unverschlüsselte Verbindung
 kann jeder, der dazwischensitzt, mit seinem eigenen Schlüssel antworten.** Das ist der
 gewählte Übergang: beim ersten Mal vertrauen, danach festhalten. Das Festhalten
 geschieht auf dem Gerät, und es macht aus einem späteren Austausch ein Ereignis.
@@ -221,14 +221,14 @@ Sobald ein Gerät den Schlüssel hält, öffnet es einen Handshake auf `/v1/sess
 von da an jede gewöhnliche Anfrage VERSIEGELT: `POST /v1/session` mit dem
 Namen der Sitzung in `X-Maer-Session` und einem versiegelten Rahmen als Body. Der Rahmen
 ist die gewöhnliche Leitung, ganz (Methode, Ziel, Header, Body), der Dienst schickt
-ihn durch dieselben Türen, durch die eine reine Anfrage geht, und die Antwort kommt
+ihn durch dieselben Türen, durch die eine unverschlüsselte Anfrage geht, und die Antwort kommt
 versiegelt zurück. Niemand zwischen dem Gerät und diesem Prozess liest das Token, den
 Pfad oder das Dokument. Die genaue Form steht in `CONTRACT.md`.
 
 **Die fünf älteren Wege antworten weiter im Klartext, bis du sie abschaltest.**
 Ein Gerät, das nicht aktualisiert wurde, spricht im Klartext, und es muss weiter abgleichen,
 bis es aktualisiert ist. Wenn jedes Gerät innen spricht, setz `MAER_SYNC_PLAIN_WAYS=off`:
-eine reine Anfrage bekommt dann ein `426` mit einem Satz, und `/v1/health`,
+eine unverschlüsselte Anfrage bekommt dann ein `426` mit einem Satz, und `/v1/health`,
 `/v2/key`, `/v1/session` und `/v2/session` antworten weiter. Im Container gehört die Zeile in
 `.env`, siehe oben. Die Suite fährt beide Einstellungen;
 **welche deine Geräte brauchen, wird an ihnen gemessen, nicht hier.**
@@ -240,12 +240,12 @@ neuen Versuch, und niemand sieht einen Satz.
 
 **Ein Socket, der nicht öffnen darf, wird vor dem Upgrade abgewiesen, mit einem `403` und
 einem leeren Body**, was auch immer der Grund ist: ein falscher Pfad, kein Token, ein unbekanntes
-Token oder ein reiner Socket, während die reinen Wege aus sind. Der Grund geht nicht verloren:
+Token oder ein unverschlüsselter Socket, während die unverschlüsselten Wege aus sind. Der Grund geht nicht verloren:
 die Log-Zeile nennt ihn, mit dem Close-Code, für den er steht (zum Beispiel 4401
-für ein fehlendes Token, 4426 für einen reinen Socket).
+für ein fehlendes Token, 4426 für einen unverschlüsselten Socket).
 Ein Client liest das `403` als „nicht berechtigt“, genauso wie ein REST-401, nie als
 „nicht erreichbar“; seine REST-Aufrufe tragen dasselbe Token und antworten zuerst, also wird
-der Stand der Berechtigung dort gefahren, und der Socket ist nur ein still
+der Stand der Berechtigung dort geführt, und der Socket ist nur ein still
 wieder geöffneter Beschleuniger.
 
 **Jede Abweisung hinterlässt eine Zeile** im Log (`maer.sync`): die Quelladresse,

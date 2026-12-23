@@ -136,7 +136,7 @@ Argument für jeden anderen Prozess auf der Maschine sichtbar ist und in der
 Shell-History landet. Der Dienst speichert einen scrypt-Hash, nie das
 Passwort.
 
-**Dieses Passwort kennt der Betreiber, also öffnet es nur je einen Wechsel.**
+**Dieses Passwort kennt der Betreiber, also öffnet es immer nur einen Wechsel.**
 Das Konto beginnt in der Form `secret`; das erste Gerät, das sich anmeldet,
 liest das und setzt im selben Schritt ein neues Passwort, und ab dann meldet
 nur noch das neue an, als Nachweis, den der Dienst nicht in ein Passwort
@@ -245,7 +245,7 @@ siehe [Im Container betreiben](container.de.md).
 berechtigt“ und nicht „falsches Netz“; siehe den Vertrag, der diesen
 Unterschied ausbuchstabiert, weil man ihn leicht falsch herum liest.
 
-**Nur hinter TLS.** Das Token reist in einem Header, und über einfaches http
+**Nur hinter TLS.** Das Token reist in einem Header, und über unverschlüsseltes http
 ist ein Header für alles lesbar, was zwischen dem Gerät und dem Dienst liegt.
 
 ### 8. Es von selbst starten lassen
@@ -405,9 +405,9 @@ keinen Fehler zu finden, weil aus Sicht des Dienstes nichts schiefging.
 
 `MAER_SYNC_PLAIN_WAYS` liest `off`, `0`, `no` und `false` als aus, ohne
 Rücksicht auf Groß- und Kleinschreibung und ohne die Leerzeichen um den Wert.
-Jedes andere Wort lässt die einfachen Wege an, und der Dienst sagt das beim
+Jedes andere Wort lässt die unverschlüsselten Wege an, und der Dienst sagt das beim
 Start mit dem Namen der Variable. Ob es gewirkt hat, zeigt das Verhalten: mit
-abgeschalteten einfachen Wegen antwortet `/v1/doc/...` mit **426** statt 401,
+abgeschalteten unverschlüsselten Wegen antwortet `/v1/doc/...` mit **426** statt 401,
 und das sogar mit einem gültigen Token, weil die Sperre vor der Token-Prüfung
 sitzt.
 

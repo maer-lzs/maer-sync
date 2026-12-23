@@ -21,7 +21,7 @@ wissen muss.
 
 - **Drei Pfade, nur innerhalb einer Sitzung.** `/v1/salt` nennt einem Gerät das Salz
   und die Form eines Kontos, `/v1/token` tauscht einen Nachweis gegen ein Token,
-  `/v1/password` ändert das Passwort. Eine reine Anfrage bekommt `426`.
+  `/v1/password` ändert das Passwort. Eine unverschlüsselte Anfrage bekommt `426`.
 - **Der Dienst hält einen Nachweis, noch einmal mit scrypt gestreckt**, nie ein
   Passwort. Wer den Speicher stiehlt, kann weiter Passwörter raten, zum Preis
   beider Streckungen je Versuch; der laufende Dienst erfährt nichts, womit er
