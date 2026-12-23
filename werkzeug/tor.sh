@@ -34,14 +34,40 @@ step() {
     echo "$rc $(($(date +%s) - begin))" > "$parts/$name.result"
 }
 
+# The cases of a Rust suite. Other output can stand in front of a result on its
+# line or cut it apart, so a result is looked for anywhere, and all of them
+# together have to account for the cases the test files announced. Where they do
+# not, the count is 0, which is red, and the log says why.
+rust_cases() {
+    awk -v step="$1" '
+        { line = $0
+          while (match(line, /running [0-9]+ tests?/)) {
+              split(substr(line, RSTART, RLENGTH), word, " ")
+              files++; announced += word[2]
+              line = substr(line, RSTART + RLENGTH)
+          }
+          line = $0
+          while (match(line, /test result: ok\. [0-9]+ passed; 0 failed; [0-9]+ ignored/)) {
+              split(substr(line, RSTART, RLENGTH), word, " ")
+              results++; passed += word[4]; ignored += word[8]
+              line = substr(line, RSTART + RLENGTH)
+          } }
+        END {
+            if (files == results && announced == passed + ignored) { print passed + 0; exit }
+            printf "step %s: the results do not add up: %d files announced %d cases, %d green results name %d\n",
+                step, files, announced, results, passed + ignored > "/dev/stderr"
+            print 0
+        }' "$2" 2>> "$log"
+}
+
 # The cases a step measured, after the last lines of its program. A case that
 # left itself out was not measured.
 count() {
     case "$1" in
-        service|fetch) awk '/^test result: ok\. [0-9]+ passed/ { n += $4 } END { print n + 0 }' "$2" ;;
+        service|fetch) rust_cases "$1" "$2" ;;
         fences) awk '/^Ran [0-9]+ tests? in / { n = $2 }
-                     /^OK \(.*skipped=[0-9]+/ { sub(/.*skipped=/, ""); n -= $0 + 0 }
-                     END { print n + 0 }' "$2" ;;
+                     /^OK( \(.*\))?$/ { read = 1; if (sub(/.*skipped=/, "")) n -= $0 + 0 }
+                     END { print read ? n + 0 : 0 }' "$2" ;;
         hooks|gate) awk '/^cases: [0-9]+, failures: 0$/ { n = $2 } END { print n + 0 }' "$2" ;;
     esac
 }

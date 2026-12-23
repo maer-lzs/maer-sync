@@ -26,10 +26,10 @@ BUILD = """#!/bin/sh
 case "$*" in *--manifest-path*) r="$FETCH"; lock=abruf/Cargo.lock ;; *) r="$SERVICE"; lock=Cargo.lock ;; esac
 case "$*" in *--locked*) ;; *) echo moved >> "$lock" ;; esac
 case "$r" in
-  ok*) echo "test result: ok. ${r#ok } passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"; exit 0 ;;
+  ok*) echo "running ${r#ok } tests"; echo "test result: ok. ${r#ok } passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"; exit 0 ;;
   broken) echo "error[E0425]: cannot find value"; exit 101 ;;
   away) echo "error: failed to download from https://static.crates.io/crates/x"; exit 101 ;;
-  touches) echo "test result: ok. 1 passed; 0 failed"; echo changed >> Cargo.toml; exit 0 ;;
+  touches) echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored"; echo changed >> Cargo.toml; exit 0 ;;
 esac
 exit 0
 """
