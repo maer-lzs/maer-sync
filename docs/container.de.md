@@ -35,7 +35,8 @@ langsameren dauern sie länger.
 **2. Den Schlüssel notieren und eine Kopie davon behalten.** Der erste Start
 erzeugt den Schlüssel dieses Dienstes und sagt das im Log. Jedes Gerät pinnt
 ihn beim ersten Kontakt; geht der Schlüssel verloren, muss jedes Gerät dem
-Dienst erneut vertrauen.
+Dienst erneut vertrauen, und eine App kann verlieren, was nur auf dem Gerät
+lag, zum Beispiel den Hörverlauf.
 
     docker compose logs --no-log-prefix maer-sync | grep 'answers as'
 
@@ -148,7 +149,8 @@ den Speicher damit, bevor du das nächste baust.**
     mkdir -p -m 700 ~/maer-sync-backup
     docker compose cp maer-sync:/var/lib/maer-sync/before-update.sqlite ~/maer-sync-backup/before-update.sqlite
 
-Mach weiter, wenn da `fits` steht. (Ein Speicher ohne Dokumente sagt
+Die Sicherung enthält nur die Datenbank; die Kopie von `identity.key` aus
+Schritt 2 des Schnellstarts ist die andere Hälfte. Mach weiter, wenn da `fits` steht. (Ein Speicher ohne Dokumente sagt
 `not_measured`; die Kopie mit seinen Konten entsteht trotzdem, wenn dort noch
 keine liegt.) Dann die neue Version:
 
@@ -311,8 +313,10 @@ lesen könnte):
     docker compose cp -a ~/maer-sync-identity.key maer-sync:/var/lib/maer-sync/identity.key
     docker compose up -d
 
-Oder erzeuge mit Absicht eine neue Identität, im Wissen, dass jedes
-Gerät erneut fragen wird:
+Nur wenn die alte Schlüsseldatei endgültig weg ist, erzeuge eine neue
+Identität. Jedes Gerät weist den Dienst dann ab, bis jemand dort den neuen
+Schlüssel annimmt, und eine App kann verlieren, was nur auf dem Gerät lag, zum
+Beispiel den Hörverlauf:
 
     docker compose run --rm maer-sync key --new
     docker compose up -d

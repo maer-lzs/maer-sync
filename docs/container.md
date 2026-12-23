@@ -34,7 +34,8 @@ longer on a slower one.
 
 **2. Note the key, and keep a copy of it.** The first start makes the key of
 this service and says so in the log. Every device pins it on first contact;
-losing the key means every device has to trust the service again.
+losing the key means every device has to trust the service again, and an app
+may lose what only that device held, its listening history for example.
 
     docker compose logs --no-log-prefix maer-sync | grep 'answers as'
 
@@ -146,7 +147,8 @@ store with it, before you build the next one.**
     mkdir -p -m 700 ~/maer-sync-backup
     docker compose cp maer-sync:/var/lib/maer-sync/before-update.sqlite ~/maer-sync-backup/before-update.sqlite
 
-Go on when it says `fits`. (A store without documents says `not_measured`;
+The backup holds the database only; the copy of `identity.key` from step 2 of
+the quick start is the other half. Go on when it says `fits`. (A store without documents says `not_measured`;
 the copy with its accounts is made all the same when none lies there yet.)
 Then the new version:
 
@@ -302,8 +304,9 @@ user of the service, who could not read it otherwise):
     docker compose cp -a ~/maer-sync-identity.key maer-sync:/var/lib/maer-sync/identity.key
     docker compose up -d
 
-Or make a new identity on
-purpose, knowing that every device will ask again:
+Only when the old key file is gone for good, make a new identity. Every device
+then refuses the service until somebody accepts the new key there, and an app
+may lose what only that device held, its listening history for example:
 
     docker compose run --rm maer-sync key --new
     docker compose up -d

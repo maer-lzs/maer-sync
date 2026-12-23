@@ -23,7 +23,8 @@ the copy. If it answers 200, no device needs to sign in again.
 
 1. Stop the service and **measure** that the port is free, do not assume it.
 2. Back up the store while it is stopped, with the binary that was serving,
-   and check that the backup says `fits`.
+   and check that the backup says `fits`. It holds the database only: make sure
+   a copy of `identity.key` lies somewhere else too.
 3. Put the new binary in place and keep the previous one aside, under its own
    name.
 4. Keep the key file where it is. A new binary is not a new identity.
@@ -174,16 +175,19 @@ to it.
 
 (inside the container, the fingerprint left out.)
 
+Without a switch the command only shows: it makes no key and no store and
+records nothing.
+
 **The private half is a file beside the store, and deliberately not in the
 database.** A copy of the database travels to wherever backups travel, and a
 private key in it would let anybody holding an old copy answer as this
 service to every device that ever pinned it. The store remembers only the
 fingerprint, which names without proving and may sit in a backup safely.
 
-**So the key file belongs in your backup separately**, and a restore then
-says the right thing by itself. Restored onto the same machine the key is
-still there and nothing is asked. Restored onto a new one the key is not
-there, and this is a different service now.
+**So a backup is two things, the database and the key file, kept apart.**
+Restored onto the same machine the key is still there and nothing is asked.
+On a new machine put both back, the database and `identity.key`: then no
+device notices the move. With the database alone the service refuses to start.
 
 **A key that changed or went missing stops the service instead of growing a
 new one.** The refusal names the fingerprint it expected, the one it found,
@@ -195,9 +199,17 @@ will ever change an identity:
     maer-sync key --adopt   # the key here is the right one now
     maer-sync key --new     # make a new identity
 
+**Another key costs something, with either command.** Every device refuses the
+service until somebody accepts the new key there, and an app may then start
+over and lose what only that device held, its listening history for example.
+**If the old key file still exists, put it back instead of making a new one.**
+Where the store already remembers another key, `key --adopt` takes the old one
+back.
+
 `--adopt` is for moving a service onto a machine that keeps its own key.
 `--new` is a deliberate rotation: **every device that pinned the old key
-will refuse this service until somebody accepts the new one.** It keeps the
+will refuse this service until somebody accepts the new one.** The
+new key is whole on the disk before the old one moves aside. It keeps the
 previous key file beside the new one as `identity.key.was-<date>-<time>`,
 because a rotation done by mistake must not be unrecoverable. **Every
 rotation keeps its own file**, so the second one does not write over what

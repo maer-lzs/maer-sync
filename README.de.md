@@ -54,7 +54,7 @@ Gefahren am 28.11.2026 aus einem frischen Klon bei `v0.4.0` auf einem Debian-Wir
 
        healthy: 127.0.0.1:8099
 
-2. Bewahre eine Kopie des Schlüssels deines Dienstes auf, außerhalb des Klons und dann weg vom Wirt. Jedes Gerät hält ihn fest; geht er verloren, muss jedes Gerät dem Dienst neu vertrauen:
+2. Bewahre eine Kopie des Schlüssels deines Dienstes auf, außerhalb des Klons und dann weg vom Wirt. Jedes Gerät hält ihn fest; geht er verloren, muss jedes Gerät dem Dienst neu vertrauen, und eine App kann verlieren, was nur auf dem Gerät lag, zum Beispiel den Hörverlauf:
 
        docker compose cp maer-sync:/var/lib/maer-sync/identity.key ~/maer-sync-identity.key
 
@@ -81,7 +81,7 @@ Was ein Gerät bei der Anmeldung tut und wie ein vergessenes Passwort zurückkom
 ## Sicherungen und Aktualisieren
 
 - `maer-sync backup <datei>` kopiert den Speicher, öffnet die Kopie wie eine Wiederherstellung und endet nur dann mit 0, wenn jedes Dokument zurückkam. Ein Speicher ohne Inhalt meldet `not_measured` und endet mit 1, mit Absicht.
-- Die Schlüsseldatei ist mit Absicht nicht in dieser Sicherung; kopier sie getrennt.
+- **Zur Sicherung gehören zwei Dinge: die Datenbank und die Schlüsseldatei.** Die Schlüsseldatei ist mit Absicht nicht in der Sicherung der Datenbank; kopier sie getrennt, einmal und nach jedem Wechsel des Schlüssels. Mit der Datenbank allein muss jedes Gerät einem neuen Schlüssel vertrauen.
 - Bewahre vor einem Update das Abbild oder Programm, das gerade dient, unter einem eigenen Namen auf. Ein älterer Tag lässt sich vielleicht nicht mehr bauen (gemessen: `v0.3.0` baut nicht mehr, weil sein Baupaket aus Alpine verschwunden ist), also ist das aufbewahrte Abbild der Rückweg.
 - Geht die Sicherung zurück, kommen der Speicher und seine Nebendateien `-wal` und `-shm` zusammen beiseite. Bleiben sie liegen, bringen sie den neueren Stand in den zurückgespielten Speicher.
 

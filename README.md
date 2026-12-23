@@ -54,7 +54,7 @@ Run on 28.11.2026 from a fresh clone at `v0.4.0` on a Debian host; `v0.4.1` chan
 
        healthy: 127.0.0.1:8099
 
-2. Keep a copy of the key of your service, outside the clone and then away from the host. Every device pins it; losing it means every device has to trust the service again:
+2. Keep a copy of the key of your service, outside the clone and then away from the host. Every device pins it; losing it means every device has to trust the service again, and an app may lose what only that device held, its listening history for example:
 
        docker compose cp maer-sync:/var/lib/maer-sync/identity.key ~/maer-sync-identity.key
 
@@ -81,7 +81,7 @@ What a device does when it signs in, and how a forgotten password comes back: [d
 ## Backups and updates
 
 - `maer-sync backup <file>` copies the store, opens the copy as a restore would and exits 0 only when every document came back. A store with nothing in it says `not_measured` and exits 1, on purpose.
-- The key file is not in that backup, on purpose; copy it separately.
+- **A backup is two things: the database and the key file.** The key file is not in the database backup, on purpose; copy it separately, once and after every change of the key. With the database alone, every device has to trust a new key.
 - Before an update, keep the image or binary that is serving under a name of its own. An older tag may no longer build (measured: `v0.3.0` does not, since its build package left Alpine), so the kept image is the way back.
 - When the backup goes back, the store and its side files `-wal` and `-shm` go aside together. Left where they are, they bring the newer state back into the restored store.
 

@@ -108,7 +108,10 @@ To make the key before the first start, or to replace it on purpose:
 
 It prints the fingerprint. **Copy that key file somewhere safe now.** Clients
 pin the fingerprint on first contact, so losing the key means every device has
-to trust the service again from scratch.
+to trust the service again from scratch, and an app may lose what only that
+device held, its listening history for example. Replacing a key that devices
+already know costs the same: if the old key file still exists, put it back
+instead.
 
 ### 6. Lay down an account
 
@@ -296,7 +299,8 @@ as the service user, or give the store a group that may read.
 
 **It copies the store and NOT the service's key file**, on purpose: a
 private key inside a backup would let anybody holding an old copy answer as
-this service. Copy `identity.key` separately, and keep it somewhere a
+this service. A backup is therefore two things: the database and the key
+file. Copy `identity.key` separately, and keep it somewhere a
 database backup does not go. See [The identity of this service](operation.md#the-identity-of-this-service).
 
 **Run it with the binary that is serving, not with a newer one.** Opening a

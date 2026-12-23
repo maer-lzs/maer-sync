@@ -117,7 +117,9 @@ Um den Schlüssel vor dem ersten Start zu machen oder ihn bewusst zu ersetzen:
 Er gibt den Fingerabdruck aus. **Kopier diese Schlüsseldatei jetzt an einen
 sicheren Ort.** Clients nageln den Fingerabdruck beim ersten Kontakt fest, also
 heißt ein verlorener Schlüssel, dass jedes Gerät dem Dienst wieder von vorn
-vertrauen muss.
+vertrauen muss, und eine App kann verlieren, was nur auf dem Gerät lag, zum
+Beispiel den Hörverlauf. Einen Schlüssel zu ersetzen, den Geräte schon kennen,
+kostet dasselbe: gibt es die alte Schlüsseldatei noch, leg sie zurück.
 
 ### 6. Ein Konto anlegen
 
@@ -315,7 +317,8 @@ Gruppe, die lesen darf.
 
 **Es kopiert den Speicher und NICHT die Schlüsseldatei des Dienstes**, mit
 Absicht: ein privater Schlüssel in einer Sicherung ließe jeden, der eine alte
-Kopie hat, als dieser Dienst antworten. Kopier `identity.key` getrennt und
+Kopie hat, als dieser Dienst antworten. Zur Sicherung gehören also zwei
+Dinge: die Datenbank und die Schlüsseldatei. Kopier `identity.key` getrennt und
 bewahr sie dort auf, wo keine Datenbanksicherung hingeht. Siehe
 [Einen laufenden Wirt betreiben, Abschnitt „Die Identität dieses Dienstes“](operation.de.md).
 

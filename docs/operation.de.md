@@ -23,7 +23,8 @@ Antwortet er 200, muss sich kein Gerät neu anmelden.
 
 1. Stopp den Dienst und **miss**, dass der Port frei ist; nimm es nicht an.
 2. Sichere den Speicher, solange er gestoppt ist, mit der Binärdatei, die bedient hat,
-   und prüf, dass die Sicherung `fits` sagt.
+   und prüf, dass die Sicherung `fits` sagt. Sie enthält nur die Datenbank: sorg dafür,
+   dass auch eine Kopie von `identity.key` anderswo liegt.
 3. Leg die neue Binärdatei an ihren Platz und heb die vorherige daneben auf, unter ihrem eigenen
    Namen.
 4. Lass die Schlüsseldatei, wo sie ist. Eine neue Binärdatei ist keine neue Identität.
@@ -172,16 +173,19 @@ ihn fest.
 
 (im Container ohne den Fingerabdruck.)
 
+Ohne Schalter zeigt der Befehl nur: er macht keinen Schlüssel und keinen Speicher und
+hält nichts fest.
+
 **Die private Hälfte ist eine Datei neben dem Speicher, und mit Absicht nicht in der
 Datenbank.** Eine Kopie der Datenbank reist dorthin, wohin Sicherungen reisen, und ein
 privater Schlüssel darin ließe jeden, der eine alte Kopie hält, als dieser
 Dienst jedem Gerät antworten, das ihn je festgehalten hat. Der Speicher merkt sich nur den
 Fingerabdruck, der benennt, ohne zu beweisen, und gefahrlos in einer Sicherung liegen darf.
 
-**Also gehört die Schlüsseldatei getrennt in deine Sicherung**, und ein Zurückspielen
-sagt dann von selbst das Richtige. Auf dieselbe Maschine zurückgespielt, ist der Schlüssel
-noch da, und nichts wird gefragt. Auf eine neue zurückgespielt, ist der Schlüssel nicht
-da, und das ist jetzt ein anderer Dienst.
+**Also gehören zur Sicherung zwei Dinge, die Datenbank und die Schlüsseldatei, getrennt
+aufbewahrt.** Auf dieselbe Maschine zurückgespielt, ist der Schlüssel noch da, und nichts
+wird gefragt. Auf einer neuen Maschine leg beide zurück, die Datenbank und `identity.key`:
+dann merkt kein Gerät den Umzug. Mit der Datenbank allein startet der Dienst nicht.
 
 **Ein Schlüssel, der sich geändert hat oder fehlt, stoppt den Dienst, statt einen
 neuen wachsen zu lassen.** Die Abweisung nennt den Fingerabdruck, den sie erwartet hat, den,
@@ -193,9 +197,16 @@ Zwei Befehle sagen, dass eine Änderung gewollt ist, und nichts anderes im Diens
     maer-sync key --adopt   # the key here is the right one now
     maer-sync key --new     # make a new identity
 
+**Ein anderer Schlüssel kostet etwas, bei beiden Befehlen.** Jedes Gerät weist den Dienst
+ab, bis jemand dort den neuen Schlüssel annimmt, und eine App kann dann von vorn beginnen und
+verlieren, was nur auf dem Gerät lag, zum Beispiel den Hörverlauf. **Gibt es die alte
+Schlüsseldatei noch, leg sie zurück, statt einen neuen Schlüssel zu machen.** Merkt sich der
+Speicher schon einen anderen, nimmt `key --adopt` den alten wieder an.
+
 `--adopt` ist dafür, einen Dienst auf eine Maschine umzuziehen, die ihren eigenen Schlüssel behält.
 `--new` ist ein bewusster Wechsel: **jedes Gerät, das den alten Schlüssel festgehalten hat,
-weist diesen Dienst ab, bis jemand den neuen annimmt.** Er bewahrt die
+weist diesen Dienst ab, bis jemand den neuen annimmt.** Der neue Schlüssel liegt
+ganz auf der Platte, bevor der alte beiseitegeht. Der Befehl bewahrt die
 vorherige Schlüsseldatei neben der neuen als `identity.key.was-<date>-<time>` auf,
 weil ein versehentlicher Wechsel nicht unumkehrbar sein darf. **Jeder
 Wechsel behält seine eigene Datei**, also schreibt der zweite nicht über das, was
