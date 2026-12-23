@@ -17,11 +17,10 @@ use std::rc::Rc;
 use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::gutenberg::{rdf_lesen, Rdf, Rechte};
 use maer_sync_abruf::lauf::{
-    gutenberg_rdf_url, lauf, Einstellungen, Laufbericht, LaufFehler, OHNE_DELTA, GUTENBERG_KATALOG, GUTENBERG_RDF_DECKEL, LAUF_GRENZE_S,
+    gutenberg_rdf_url, lauf, Einstellungen, Laufbericht, LaufFehler, GUTENBERG_KATALOG, GUTENBERG_RDF_DECKEL, LAUF_GRENZE_S,
 };
 use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::Art;
-use maer_sync_abruf::programm::QUELLEN;
 
 fn vektor(name: &str) -> Vec<u8> {
     std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vektoren/katalog/gutenberg").join(name)).unwrap()
@@ -223,15 +222,11 @@ fn r9_a_delta_of_gutenberg_asks_nothing() {
     assert_eq!(lauf(&mut a.netz, &mut a.k, "gutenberg", Art::Voll, &e()).ausgang, Ok(()));
     let vorher = (a.log.borrow().len(), a.k.version("gutenberg").unwrap());
     let b = lauf(&mut a.netz, &mut a.k, "gutenberg", Art::Delta, &e());
+    // The records are read weekly: as a source without a delta (`OHNE_DELTA`)
+    // the mirror would be asked for all of them every day.
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!((a.log.borrow().len(), a.k.version("gutenberg").unwrap()), vorher, "a delta asked the mirror or wrote");
     assert!(b.zeile().contains("art=delta gelesen=0"), "{}", b.zeile());
-}
-
-#[test]
-fn r10_gutenberg_is_planned_weekly() {
-    assert!(QUELLEN.contains(&"gutenberg"), "{QUELLEN:?}");
-    assert!(!OHNE_DELTA.contains(&"gutenberg"), "in OHNE_DELTA the full pass would run daily");
 }
 
 #[test]

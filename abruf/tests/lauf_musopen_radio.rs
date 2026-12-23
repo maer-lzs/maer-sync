@@ -276,12 +276,6 @@ fn radio_a_later_is_not_carried_to_the_next_name_of_the_machine() {
 }
 
 #[test]
-fn radio_servers_as_the_app() {
-    // iOS dev 4887e253, `RadioBrowserClient.mirrors`.
-    assert_eq!(&maer_sync_abruf::radio::SERVER[..], &["https://de1.api.radio-browser.info", "https://all.api.radio-browser.info"][..]);
-}
-
-#[test]
 fn the_weightiest_error_counts() {
     // As the app (`RadioBrowserClient.weightiest`, SourceOutageTests): a
     // server that answered says most, one that timed out or refused more
@@ -327,6 +321,7 @@ fn radio_all_servers_fail_and_the_catalog_stays() {
     let b = lauf(&mut down, &mut k, "radio", Art::Voll, &e(3));
     assert!(matches!(b.ausgang, Err(LaufFehler::Holen(_))), "{:?}", b.ausgang);
     let hosts: Vec<String> = log.borrow().iter().map(|a| a.url.split('/').nth(2).unwrap().to_string()).collect();
+    // The servers of the app, in its order (iOS `RadioBrowserClient.mirrors`).
     assert_eq!(hosts, ["de1.api.radio-browser.info", "all.api.radio-browser.info"]);
     assert_eq!(k.version("radio").unwrap(), 1, "a refused run wrote");
     assert_eq!(live(&k, "radio").len(), 3, "the stations of the last run are gone");
