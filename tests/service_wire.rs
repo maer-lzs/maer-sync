@@ -264,3 +264,66 @@ fn an_access_line_carries_the_time_of_its_own_request() {
         for (line, seen) in lines.iter().zip(&took) { assert!(line <= seen, "{from}: {line} ms, and it took {seen}"); }
     }
 }
+
+/// What a device does while the operator removes its account, and what it can
+/// do afterwards, on every way it has.
+#[test]
+fn a_removal_beside_the_running_service_keeps_what_a_device_writes_and_ends_its_ways() {
+    let r = start("127.0.0.1", "127.0.0.1");
+    let db = r.dir.join("s.sqlite");
+    let token = r.token("anna");
+    let (mut sealed, mut receive) = sealed_listener(&r, &token);
+    let mut clear = listen(connect(r.at), &token);
+    let mut s = connect(r.at);
+    on_the_list(&mut s, &token, "clear", || heard(&mut clear));
+    let mut session = Device::new(r.at);
+    let first = put(&mut s, &token, "g1", None);
+
+    // The device writes when the backup has been made and nothing is removed yet.
+    let mut store = maer_sync::store::Store::open(db.to_str().unwrap(), 10, None).unwrap();
+    let mut backups = 0;
+    let done = maer_sync::befehle::remove_with_backup(&mut store, "anna", r.dir.join("kept.sqlite").to_str().unwrap(), &mut || {
+        backups += 1;
+        if backups == 1 {
+            let (status, said) = session.ask("PUT", "/v1/doc/stands?scope=of-the-session", Some(&token), b"{\"b\": 2}");
+            assert_eq!(status, 200, "{said}");
+            put(&mut s, &token, "g1", Some(&first));
+        }
+    });
+    let maer_sync::befehle::Removal::Done(gone) = done else { panic!("not removed") };
+    assert_eq!(backups, 2);
+    let kept = maer_sync::store::Store::open_reading(&gone.backup).unwrap();
+    assert_eq!(kept.versions("anna", "stands", "g1").unwrap(), [1, 2]);
+    assert_eq!(kept.current("anna", "stands", "of-the-session").unwrap().unwrap().body, b"{\"b\": 2}");
+
+    // The next one of that name has a document of its own.
+    let ends = |s: &mut std::net::TcpStream, session: &mut Device| {
+        for (method, path) in [("GET", "/v1/doc/stands?scope=g1"), ("PUT", "/v1/doc/stands?scope=late"), ("GET", "/v1/docs/stands"), ("GET", "/v1/changes-of-nothing")] {
+            assert_eq!(ask(s, method, path, &bearer(&token), b"{}").unwrap().status, 401, "{method} {path}");
+            assert_eq!(session.ask(method, path, Some(&token), b"{}").0, 401, "sealed, {method} {path}");
+        }
+        assert_eq!(upgrade(&mut connect(r.at), &bearer(&token)).status, 403);
+    };
+    ends(&mut s, &mut session);
+    assert!(!store.knows("anna").unwrap());
+    store.create_account("anna", SECRET).unwrap();
+    ends(&mut s, &mut session);
+    let new = r.token("anna");
+    let listing = ask(&mut s, "GET", "/v1/docs/stands", &bearer(&new), b"").unwrap();
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&listing.body).unwrap()["documents"], json!([]));
+    assert_eq!(ask(&mut s, "GET", "/v1/doc/stands?scope=g1", &bearer(&new), b"").unwrap().status, 404);
+
+    // The sockets of the old one stand open and hear nothing: what the next one
+    // writes closes them.
+    put(&mut s, &new, "of-the-next", None);
+    let close = |socket: &mut Socket, open: &mut dyn FnMut(&[u8]) -> String| loop {
+        match socket.read() {
+            Ok(Message::Close(Some(c))) => { assert_eq!(u16::from(c.code), 4401); return; }
+            Ok(Message::Text(t)) => assert!(!t.contains("of-the-next"), "{t}"),
+            Ok(Message::Binary(b)) => { let t = open(&b); assert!(!t.contains("of-the-next"), "{t}"); }
+            other => panic!("no close: {other:?}"),
+        }
+    };
+    close(&mut clear, &mut |_| unreachable!("a socket in the clear"));
+    close(&mut sealed, &mut |b| String::from_utf8(receive.decrypt_with_ad(b"", b).unwrap()).unwrap());
+}

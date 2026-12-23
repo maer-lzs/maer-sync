@@ -160,3 +160,50 @@ fn a_service_nobody_gave_a_clock_reads_the_one_of_the_host() {
     let l = &h.app.sessions.limits;
     assert_eq!((l.idle_seconds, l.unproven_idle_seconds, l.max_age_seconds, l.capacity), (3600.0, 60.0, 86400.0, 4096));
 }
+
+// What is left of an account that an operator removed while the service runs.
+
+thread_local! {
+    /// The operator in another process, in the middle of a removal.
+    static REMOVING: std::cell::RefCell<Option<maer_sync::store::Store>> = const { std::cell::RefCell::new(None) };
+}
+
+#[test]
+fn a_write_that_waited_for_the_removal_leaves_nothing_under_the_name() {
+    let mut h = Host::new();
+    let token = h.token();
+    let operator = h.beside();
+    operator.db.execute_batch("BEGIN IMMEDIATE; DELETE FROM accounts WHERE owner='anna'").unwrap();
+    REMOVING.with(|r| *r.borrow_mut() = Some(operator));
+    // The request has shown its token when it meets the lock, and the removal
+    // comes to its end while it waits.
+    h.app.store.db.busy_handler(Some(|_| REMOVING.with(|r| match r.borrow_mut().take() {
+        Some(o) => { o.db.execute_batch("COMMIT").unwrap(); true }
+        None => false,
+    }))).unwrap();
+    let a = h.plain("PUT", "/v1/doc/stands", "", &token, b"{}");
+    assert!(REMOVING.with(|r| r.borrow().is_none()), "the write waited for the removal");
+    assert_eq!(a.status, 401);
+    assert!(a.ansagen.is_empty());
+    assert!(h.lines().1.iter().any(|l| l.contains("unauthorized")));
+    assert!(!h.app.store.knows("anna").unwrap(), "a later account of this name would find it");
+}
+
+#[test]
+fn an_answer_that_was_begun_before_the_removal_shows_nothing_of_the_next_account() {
+    let mut h = Host::new();
+    let token = h.token();
+    let mut ask = maer_sync::wege::Anfrage::neu("GET", "/v1/doc/stands");
+    ask.headers.insert("authorization".into(), format!("Bearer {token}"));
+    let mut operator = h.beside();
+    let a = h.app.for_token(&ask, |app, owner, _| {
+        operator.remove_account("anna").unwrap();
+        operator.create_account("anna", "another secret").unwrap();
+        assert!(operator.write("anna", "stands", b"\"of the next\"", 1, "", None, false).unwrap().0.accepted());
+        let mut found = maer_sync::wege::Antwort { status: 200, headers: vec![], body: vec![], ansagen: vec![], proves: false };
+        found.body = app.store.current(&owner, "stands", "").unwrap().unwrap().body;
+        found
+    });
+    assert_eq!(a.status, 401);
+    assert!(!String::from_utf8_lossy(&a.body).contains("of the next"));
+}

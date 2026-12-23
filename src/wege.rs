@@ -588,30 +588,43 @@ impl App {
             return grund(426, "this service speaks only inside a session");
         }
 
-        let caller = match self.store.caller(a.headers.get("authorization").map(|s| s.as_str())) {
+        self.for_token(a, |app, owner, digest| app.for_owner(a, owner, digest))
+    }
+
+    /// Answer a request whose token holds, with `work`.
+    ///
+    /// The token is asked again when the answer is there. An operator command is
+    /// another process and may take the account away in between; what was read
+    /// then may already belong to the next one of that name. A write is not asked
+    /// again: it asked in its own step, and it stands.
+    pub fn for_token(&mut self, a: &Anfrage, work: impl FnOnce(&mut Self, String, &str) -> Antwort) -> Antwort {
+        let header = a.headers.get("authorization").map(|s| s.as_str());
+        let caller = match self.store.caller(header) {
             Ok(c) => c,
             Err(e) => return self.failed("looking up who asks", &e),
         };
-        if !caller.authorized() {
-            self.protokoll.push(Zeile::warnung(format!(
-                "unauthorized from={} method={} path={}",
-                woher(a.client.as_deref()), field(&a.method), field(&a.path))));
-            let mut kopf = vec![("www-authenticate".to_string(), "Bearer".to_string())];
-            // A WITHDRAWN token says why: otherwise the device asks for the password as
-            // if nothing had happened.
-            if let Some(g) = self.rueckzug_von(a.headers.get("authorization").map(|s| s.as_str())) {
-                kopf.push(("x-maer-refusal".into(), g));
-            }
-            return als_json(401, json!({ "reason": caller.reason }), kopf);
-        }
-        let owner = caller.owner.unwrap();
-        let mut gab = self.for_owner(a, owner);
+        let digest = crate::authorization::bearer(header).map(crate::authorization::token_digest).unwrap_or_default();
+        let Some(owner) = caller.owner else { return self.unauthorized(a) };
+        let mut gab = work(self, owner.clone(), &digest);
         gab.proves = true;
         gab
     }
 
+    fn unauthorized(&mut self, a: &Anfrage) -> Antwort {
+        self.protokoll.push(Zeile::warnung(format!(
+            "unauthorized from={} method={} path={}",
+            woher(a.client.as_deref()), field(&a.method), field(&a.path))));
+        let mut kopf = vec![("www-authenticate".to_string(), "Bearer".to_string())];
+        // A WITHDRAWN token says why: otherwise the device asks for the password as
+        // if nothing had happened.
+        if let Some(g) = self.rueckzug_von(a.headers.get("authorization").map(|s| s.as_str())) {
+            kopf.push(("x-maer-refusal".into(), g));
+        }
+        als_json(401, json!({ "reason": crate::authorization::DENIED }), kopf)
+    }
+
     /// What an accepted token opens.
-    fn for_owner(&mut self, a: &Anfrage, owner: String) -> Antwort {
+    fn for_owner(&mut self, a: &Anfrage, owner: String, digest: &str) -> Antwort {
         if a.path == KATALOG_PATH || a.path.starts_with(&format!("{KATALOG_PATH}/")) {
             return self.katalog_weg(a);
         }
@@ -629,7 +642,7 @@ impl App {
         }
         match a.method.as_str() {
             "GET" => self.holen(&owner, &sorte, &bereich),
-            "PUT" => self.legen(a, &owner, &sorte, &bereich),
+            "PUT" => self.legen(a, digest, &owner, &sorte, &bereich),
             _ => falsche_methode(&a.method),
         }
     }
@@ -949,7 +962,7 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
         }
     }
 
-    fn legen(&mut self, a: &Anfrage, owner: &str, sorte: &str, bereich: &str) -> Antwort {
+    fn legen(&mut self, a: &Anfrage, digest: &str, owner: &str, sorte: &str, bereich: &str) -> Antwort {
         // To GUESS a format would let every device that forgets the header replace
         // documents a newer version has written.
         let Some(format) = a.headers.get("x-maer-format").and_then(|v| v.parse::<i64>().ok()).filter(|f| *f >= 1)
@@ -982,12 +995,13 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
             return grund(400, "the write is not readable as a document");
         }
 
-        let geschrieben = self.store.write(
-            owner, sorte, &a.body, format, bereich,
+        let geschrieben = self.store.write_with_token(
+            digest, owner, sorte, &a.body, format, bereich,
             a.headers.get("if-match").map(|s| s.as_str()),
             a.headers.get("x-maer-declared-shrink").map(|s| s == "1").unwrap_or(false));
         let (urteil, etikett) = match geschrieben {
-            Ok(g) => g,
+            Ok(Some(g)) => g,
+            Ok(None) => return self.unauthorized(a),
             // Without a body: the contract names no sentence for a 500.
             Err(e) => return self.failed("writing a document", &e),
         };

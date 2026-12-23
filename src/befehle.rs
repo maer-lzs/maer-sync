@@ -18,7 +18,7 @@ use crate::kennung::{adopt, make_new, read_key, standing};
 use crate::identity::{ADOPT, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::settings;
-use crate::store::Store;
+use crate::store::{CopyBeside, Removed, Store};
 
 /// A setting, or the end of the command that reads it.
 macro_rules! set {
@@ -48,22 +48,8 @@ pub fn backup_and_rehearse(lebend: &Store, kopie: &str) -> RestoreVerdict {
 /// The same, with something that happens between the sizes and the copy. For
 /// witnesses: that is where a device writes.
 pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
-    rehearsed(lebend, &Target::Over(kopie), between).0
-}
-
-/// Where a copy goes.
-enum Target<'a> {
-    /// To this place, over the backup of yesterday: a schedule names one place
-    /// for every day.
-    Over(&'a str),
-    /// To this name or one counted up, never over anything.
-    New(&'a str),
-}
-
-/// The verdict, and the place the copy got if it got one.
-fn rehearsed(lebend: &Store, kopie: &Target, between: &mut dyn FnMut()) -> (RestoreVerdict, Option<String>) {
     let first = one_backup(lebend, kopie, between);
-    if first.0.outcome != crate::restore::DIFFERS {
+    if first.outcome != crate::restore::DIFFERS {
         return first;
     }
     // A device may have written between the sizes and the copy: then the copy is
@@ -83,8 +69,19 @@ pub fn rehearsal_folder(parent: &Path) -> std::io::Result<std::path::PathBuf> {
     Ok(folder)
 }
 
-fn one_backup(lebend: &Store, target: &Target, between: &mut dyn FnMut()) -> (RestoreVerdict, Option<String>) {
-    let (Target::Over(kopie) | Target::New(kopie)) = *target;
+fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
+    match rehearsed_copy(lebend, kopie, between) {
+        (urteil, Some(beside)) if urteil.passed() || !Path::new(kopie).exists() => match beside.put_in_place() {
+            Ok(()) => urteil,
+            Err(e) => restore_verdict(None, None, Some(&format!("the copy did not get written: {e}"))),
+        },
+        (urteil, _) => urteil,
+    }
+}
+
+/// The verdict, and the copy still beside its target when it may be kept: it
+/// came back fitting, or neither it nor the store holds a document.
+fn rehearsed_copy(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> (RestoreVerdict, Option<CopyBeside>) {
     let none = |held: Option<&BTreeMap<String, i64>>, why: String| (restore_verdict(held, None, Some(&why)), None);
     let gesichert: BTreeMap<String, i64> = match lebend.sizes() {
         Ok(g) => g,
@@ -116,17 +113,8 @@ fn one_backup(lebend: &Store, target: &Target, between: &mut dyn FnMut()) -> (Re
         Ok(g) => g,
     };
     let urteil = restore_verdict(Some(&gesichert), Some(&gelesen), None);
-    let empty = gesichert.is_empty() && gelesen.is_empty();
-    let placed = match target {
-        Target::Over(_) if urteil.passed() || (empty && !Path::new(kopie).exists()) =>
-            beside.put_in_place().map(|()| kopie.to_string()),
-        Target::New(_) if urteil.passed() || empty => beside.put_at_a_new_name(),
-        _ => return (urteil, None),
-    };
-    match placed {
-        Ok(name) => (urteil, Some(name)),
-        Err(e) => none(None, format!("the copy did not get written: {e}")),
-    }
+    let kept = urteil.passed() || (gesichert.is_empty() && gelesen.is_empty());
+    (urteil, kept.then_some(beside))
 }
 
 /// `backup <kopie.sqlite>`
@@ -188,17 +176,68 @@ fn name_in_file(owner: &str) -> String {
     format!("{}%~{}", &whole[..MOST / 3], crate::authorization::token_digest(owner))
 }
 
-/// `account-remove <owner>`, but only after a dated backup that has rehearsed
-/// its own return: a slip in the name must not cost a history there is no way
-/// back to.
+/// How often a removal makes its backup before it gives up. A device writes for
+/// a moment and is quiet again; an account that is written to through all of
+/// these is in use.
+pub const REMOVAL_TRIES: usize = 5;
+
+/// What became of a removal.
+pub enum Removal {
+    /// There is no account of this name, and no document under it.
+    Nobody,
+    Done(Removed),
+    /// Everything is as it was, for this reason.
+    Refused(String),
+}
+
+/// Take away an account and everything under it, but only after a backup that
+/// has rehearsed its own return: a slip in the name must not cost a history
+/// there is no way back to.
+///
+/// **Only what the backup holds goes.** The service may be running, and what a
+/// device writes after the copy was made is not in it. So the store compares the
+/// two in the step that removes, and where they differ the backup is made anew.
 ///
 /// **The backup guards documents that exist.** An empty store has nothing to
 /// lose, and its rehearsal says `not measured` and not `fits`; looking only at
 /// `passed` would refuse a harmless removal.
 ///
 /// "The documents could not be read" is a third answer and never "there are
-/// none": the account stays. It also stays when the backup of an empty store
-/// did not reach its place, since the answer names that file.
+/// none": the account stays. It also stays when the backup did not reach its
+/// place, since the answer names that file.
+///
+/// `between` happens after the backup and before the removal. For witnesses:
+/// that is where a device writes.
+pub fn remove_with_backup(laden: &mut Store, owner: &str, kopie: &str, between: &mut dyn FnMut()) -> Removal {
+    let mut why = String::new();
+    for _ in 0..REMOVAL_TRIES {
+        // Asked before the backup: without the account there is nothing to guard.
+        match laden.knows(owner) {
+            Ok(true) => {}
+            Ok(false) => return Removal::Nobody,
+            Err(e) => return Removal::Refused(format!("the store could not be read ({e})")),
+        }
+        if let Err(e) = laden.sizes() {
+            return Removal::Refused(format!("the documents could not be read ({e})"));
+        }
+        let (urteil, copy) = rehearsed_copy(laden, kopie, &mut || ());
+        let Some(copy) = copy else {
+            why = format!("the safety backup did not verify ({})", urteil.reason);
+            if urteil.outcome == crate::restore::DIFFERS { continue; }
+            return Removal::Refused(why);
+        };
+        between();
+        match laden.remove_account_held_in(owner, copy) {
+            Ok(Some(gone)) => return Removal::Done(gone),
+            Ok(None) => why = format!("the account '{owner}' was written to during each of {REMOVAL_TRIES} backups; \
+stop the service or sign its devices out, then try again"),
+            Err(e) => return Removal::Refused(e.to_string()),
+        }
+    }
+    Removal::Refused(why)
+}
+
+/// `account-remove <owner>`. See `remove_with_backup`.
 pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
     let Some(owner) = owner.filter(|o| !o.is_empty()) else {
         eprintln!("usage: maer-sync account-remove <owner>");
@@ -210,46 +249,24 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
-    // Asked before the backup: without the account there is nothing to guard, and
-    // a copy without it would only stand beside the one that has it.
-    match laden.knows(owner) {
+    let Removed { accounts, documents, backup } = match remove_with_backup(&mut laden, owner, &kopie, &mut || ()) {
+        Removal::Done(gone) => gone,
+        Removal::Nobody => { println!("no account named '{owner}', nothing removed"); return 0; }
+        Removal::Refused(why) => { eprintln!("refused: {why}; nothing removed"); return 1; }
+    };
+    if accounts == 0 {
+        println!("no account named '{owner}', but documents under that name dropped: {documents}; backup at {backup}");
+    } else {
+        println!("account {owner} removed, documents dropped: {documents} \
+(its tokens fell with it); backup at {backup}");
+    }
+    match laden.settle() {
         Ok(true) => {}
-        Ok(false) => { println!("no account named '{owner}', nothing removed"); return 0; }
-        Err(e) => { eprintln!("refused: the store could not be read ({e}); nothing removed"); return 1; }
-    }
-    let hatte_dokumente = match laden.sizes() {
-        Ok(s) => !s.is_empty(),
-        Err(e) => {
-            eprintln!("refused: the documents could not be read ({e}); nothing removed");
-            return 1;
-        }
-    };
-    let (urteil, kept) = rehearsed(&laden, &Target::New(&kopie), &mut || ());
-    let Some(kopie) = kept.filter(|_| urteil.passed() || !hatte_dokumente) else {
-        eprintln!("refused: the safety backup did not verify ({}); nothing removed",
-                  urteil.reason);
-        return 1;
-    };
-    match laden.remove_account(owner) {
-        Err(e) => { eprintln!("refused: {e}"); 1 }
-        // Another removal was faster, and has a backup of its own.
-        Ok((0, 0)) => { println!("no account named '{owner}' (backup at {kopie} kept)"); 0 }
-        Ok((0, dokumente)) => {
-            println!("no account named '{owner}', but documents under that name dropped: {dokumente}; backup at {kopie}");
-            0
-        }
-        Ok((_, dokumente)) => {
-            println!("account {owner} removed, documents dropped: {dokumente} \
-(its tokens fell with it); backup at {kopie}");
-            match laden.settle() {
-                Ok(true) => {}
-                Ok(false) => eprintln!("the store is being read right now; the deleted text leaves its files \
+        Ok(false) => eprintln!("the store is being read right now; the deleted text leaves its files \
 with the next checkpoint of the service"),
-                Err(e) => eprintln!("the deleted text may still stand in the files of the store: {e}"),
-            }
-            0
-        }
+        Err(e) => eprintln!("the deleted text may still stand in the files of the store: {e}"),
     }
+    0
 }
 
 /// Where `health` asks: the address the service is bound to. A service bound to

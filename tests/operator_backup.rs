@@ -13,8 +13,8 @@
 
 mod common;
 
-use common::{FIRST, SECOND};
-use maer_sync::befehle::rehearsal_folder;
+use common::{Tokens, FIRST, SECOND};
+use maer_sync::befehle::{rehearsal_folder, remove_with_backup, Removal};
 use maer_sync::store::{Store, DEFAULT_KEEP};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -694,4 +694,113 @@ fn a_backup_goes_to_the_file_it_was_told_whatever_the_name_begins_with() {
         assert_eq!(accounts_in(&p.0.join(name)), ["anna", "bodo"], "{name}");
         assert!(p.holding("im-entstehen").is_empty(), "{name}");
     }
+}
+
+// The service may run while an account is removed, and a device may write.
+
+/// Every row under this name, to the last byte.
+fn all_under(db: &rusqlite::Connection, owner: &str) -> Vec<String> {
+    ["accounts", "documents", "tokens", "sign_ins"].iter().flat_map(|table| {
+        let mut s = db.prepare(&format!("SELECT * FROM {table} WHERE owner=?1 ORDER BY 1, 2, 3, 4")).unwrap();
+        let columns = s.column_count();
+        let rows: Vec<String> = s.query_map([owner], |r| Ok((0..columns).map(|i| format!("{:?}|", r.get_ref(i).unwrap())).collect::<String>()))
+            .unwrap().map(|r| format!("{table}|{}", r.unwrap())).collect();
+        rows
+    }).collect()
+}
+
+/// Two accounts; the one to remove has two versions of a document, two devices
+/// and a token that was withdrawn.
+fn in_use() -> (Place, Store) {
+    let p = Place::with_two();
+    let mut s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    assert!(s.write("anna", "stands", b"{\"a\":1}", 1, "", None, false).unwrap().0.accepted());
+    assert!(s.write("anna", "stands", b"{\"a\":2}", 1, "", Some("1"), false).unwrap().0.accepted());
+    for device in ["phone", "tablet"] { s.issue_token("anna", common::SECRET, device).unwrap().unwrap(); }
+    s.db.execute("UPDATE tokens SET withdrawn='password-changed' WHERE device='tablet'", []).unwrap();
+    (p, s)
+}
+
+fn remove_anna(p: &Place, s: &mut Store, between: &mut dyn FnMut()) -> Removal {
+    remove_with_backup(s, "anna", p.0.join("store.sqlite.before-remove-anna.sqlite").to_str().unwrap(), between)
+}
+
+#[test]
+fn only_what_the_backup_holds_is_removed() {
+    let changes: [(&str, &str); 10] = [
+        ("a new state as large as the one before",
+         "INSERT INTO documents SELECT owner, kind, scope, 3, x'7b2261223a337d', format, 9.0 FROM documents WHERE version=2"),
+        ("another document", "INSERT INTO documents VALUES ('anna', 'stands', 'new', 1, x'7b7d', 1, 9.0)"),
+        ("a document emptied", "INSERT INTO documents VALUES ('anna', 'stands', 'g1', 2, x'', 1, 9.0)"),
+        ("an earlier version, as large as before", "UPDATE documents SET body=x'7b2261223a397d' WHERE owner='anna' AND scope='' AND version=1"),
+        ("the format of a version", "UPDATE documents SET format=2 WHERE owner='anna' AND scope='' AND version=2"),
+        ("an earlier version dropped", "DELETE FROM documents WHERE owner='anna' AND scope='' AND version=1"),
+        ("a password", "UPDATE accounts SET operator=1 WHERE owner='anna'"),
+        ("a token withdrawn", "UPDATE tokens SET withdrawn='password-changed' WHERE device='phone'"),
+        ("a sign-in", "INSERT INTO sign_ins VALUES ('anna', 'watch', 'secret', 9.0)"),
+        ("a token", "INSERT INTO tokens (digest, owner, device, made_at) VALUES ('00', 'anna', 'watch', 9.0)"),
+    ];
+    for (what, sql) in changes {
+        let (p, mut s) = in_use();
+        let device = rusqlite::Connection::open(p.store()).unwrap();
+        let (mut backups, mut written) = (0, Vec::new());
+        let done = remove_anna(&p, &mut s, &mut || {
+            backups += 1;
+            if backups == 1 {
+                assert_eq!(device.execute(sql, []).unwrap(), 1, "{what}");
+                written = all_under(&device, "anna");
+            }
+        });
+        let Removal::Done(gone) = done else { panic!("{what}: not removed") };
+        assert_eq!(backups, 2, "{what}: the backup is made anew, once");
+        let backup = rusqlite::Connection::open(&gone.backup).unwrap();
+        assert_eq!(all_under(&backup, "anna"), written, "{what}");
+        assert_eq!(gone.accounts, 1, "{what}");
+        assert_eq!(gone.documents, written.iter().filter(|r| r.starts_with("documents")).count(), "{what}");
+        assert!(all_under(&s.db, "anna").is_empty(), "{what}");
+        assert_eq!(accounts_in(&p.store()), ["bodo"], "{what}");
+        assert_eq!(p.holding("before-remove").len(), 1, "{what}: no backup that was given up is left");
+        assert!(p.holding("im-entstehen").is_empty(), "{what}");
+    }
+}
+
+#[test]
+fn what_somebody_else_writes_does_not_hold_a_removal_up() {
+    let (p, mut s) = in_use();
+    let mut device = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let mut backups = 0;
+    let done = remove_anna(&p, &mut s, &mut || {
+        backups += 1;
+        assert!(device.write("bodo", "stands", b"{}", 1, "", None, false).unwrap().0.accepted());
+    });
+    assert!(matches!(done, Removal::Done(_)));
+    assert_eq!(backups, 1);
+    assert_eq!(s.current("bodo", "stands", "").unwrap().unwrap().body, b"{}");
+}
+
+#[test]
+fn an_account_that_is_written_to_all_the_time_stays_and_the_reason_is_said() {
+    let (p, mut s) = in_use();
+    let mut device = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let mut backups = 0;
+    let done = remove_anna(&p, &mut s, &mut || {
+        let etag = (backups + 2).to_string();
+        backups += 1;
+        assert!(device.write("anna", "stands", b"{\"a\":3}", 1, "", Some(&etag), false).unwrap().0.accepted());
+    });
+    let Removal::Refused(why) = done else { panic!("removed although it is written to") };
+    assert!(why.contains("'anna' was written to during each of 5 backups"), "{why}");
+    assert_eq!(backups, 5);
+    assert_eq!(accounts_in(&p.store()), ["anna", "bodo"]);
+    assert_eq!(s.versions("anna", "stands", "").unwrap(), [1, 2, 3, 4, 5, 6, 7]);
+    assert!(p.holding("before-remove").is_empty() && p.holding("im-entstehen").is_empty());
+}
+
+#[test]
+fn an_account_that_is_gone_when_its_turn_comes_leaves_no_second_backup() {
+    let (p, mut s) = in_use();
+    let mut other = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let done = remove_anna(&p, &mut s, &mut || assert_eq!(other.remove_account("anna").unwrap(), (1, 3)));
+    assert!(matches!(done, Removal::Nobody));
+    assert!(p.holding("before-remove").is_empty() && p.holding("im-entstehen").is_empty());
 }

@@ -184,6 +184,13 @@ impl Drop for CopyBeside {
     }
 }
 
+/// What a removal took away, and where it lies now.
+pub struct Removed {
+    pub accounts: usize,
+    pub documents: usize,
+    pub backup: String,
+}
+
 /// The newest state of a document.
 pub struct Held {
     pub body: Vec<u8>,
@@ -428,6 +435,43 @@ impl Store {
         if_match: Option<&str>,
         declared_shrink: bool,
     ) -> Result<(WriteDecision, Option<String>), StoreError> {
+        Ok(self.write_checked(owner, kind, body, writer_format, scope, if_match, declared_shrink, None)?
+            .expect("no token was asked about"))
+    }
+
+    /// The same for a device, or nothing when its token does not hold any more.
+    ///
+    /// The token is asked in the step that writes. An account that was removed
+    /// since the request began, or that got a new password, is not written to:
+    /// the document would lie under a name nobody has, and whoever gets that name
+    /// next would find it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_with_token(
+        &mut self,
+        digest: &str,
+        owner: &str,
+        kind: &str,
+        body: &[u8],
+        writer_format: i64,
+        scope: &str,
+        if_match: Option<&str>,
+        declared_shrink: bool,
+    ) -> Result<Option<(WriteDecision, Option<String>)>, StoreError> {
+        self.write_checked(owner, kind, body, writer_format, scope, if_match, declared_shrink, Some(digest))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn write_checked(
+        &mut self,
+        owner: &str,
+        kind: &str,
+        body: &[u8],
+        writer_format: i64,
+        scope: &str,
+        if_match: Option<&str>,
+        declared_shrink: bool,
+        _digest: Option<&str>,
+    ) -> Result<Option<(WriteDecision, Option<String>)>, StoreError> {
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
 
         let held = tx.query_row(
@@ -456,7 +500,7 @@ impl Store {
         if !decision.accepted() {
             // No write, so no trace either.
             tx.rollback()?;
-            return Ok((decision, None));
+            return Ok(Some((decision, None)));
         }
 
         let version: i64 = stored_etag.as_deref()
@@ -486,7 +530,7 @@ impl Store {
         }
 
         tx.commit()?;
-        Ok((decision, Some(version.to_string())))
+        Ok(Some((decision, Some(version.to_string()))))
     }
 
     // ------------------------------------------------ For the rehearsed return
@@ -617,10 +661,30 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
         }
         // ONE step: an interruption must leave no account without its documents.
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let dokumente = tx.execute("DELETE FROM documents WHERE owner=?1", params![owner])?;
-        let konten = tx.execute("DELETE FROM accounts WHERE owner=?1", params![owner])?;
+        let gone = Self::drop_all_under(&tx, owner)?;
         tx.commit()?;
+        Ok(gone)
+    }
+
+    fn drop_all_under(db: &Connection, owner: &str) -> Result<(usize, usize), StoreError> {
+        let dokumente = db.execute("DELETE FROM documents WHERE owner=?1", params![owner])?;
+        let konten = db.execute("DELETE FROM accounts WHERE owner=?1", params![owner])?;
         Ok((konten, dokumente))
+    }
+
+    /// The same, but only what this copy holds goes: under the lock no other
+    /// writer gets past, everything under the name is compared with the copy, and
+    /// only then the copy gets its place and the account goes. Nothing when the
+    /// two differ; then nothing was removed, and the copy is gone.
+    pub fn remove_account_held_in(&mut self, owner: &str, copy: CopyBeside) -> Result<Option<Removed>, StoreError> {
+        use rusqlite::OpenFlags;
+        let held = Connection::open_with_flags(copy.path(), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        drop(held);
+        let backup = copy.put_at_a_new_name()?;
+        let (accounts, documents) = Self::drop_all_under(&tx, owner)?;
+        tx.commit()?;
+        Ok(Some(Removed { accounts, documents, backup }))
     }
 
     /// Empty the log beside the store into it, so nothing deleted stands in
@@ -850,7 +914,11 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
     /// Whom a token belongs to, for as long as it holds. A withdrawn one belongs to
     /// nobody any more.
     pub fn owner_of_token(&self, digest: &str) -> Result<Option<String>, StoreError> {
-        Ok(self.db
+        Self::holder(&self.db, digest)
+    }
+
+    fn holder(db: &Connection, digest: &str) -> Result<Option<String>, StoreError> {
+        Ok(db
             .query_row("SELECT owner FROM tokens WHERE digest=?1 AND withdrawn IS NULL",
                        params![digest], |r| r.get(0))
             .optional()?)
