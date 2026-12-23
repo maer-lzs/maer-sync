@@ -366,11 +366,11 @@ impl App {
         };
         let nach = frage.get("nach").map(|s| s.as_str());
         let art = if seit.is_some() { "delta" } else { "voll" };
-        let zeile = |status: u16| Zeile::hinweis(format!("katalog quelle={quelle} art={art} status={status}"));
+        let zeile = |status: u16| Zeile::hinweis(format!("katalog quelle={} art={art} status={status}", field(&quelle)));
         let k = match Katalog::open_read(&pfad) {
             Ok(k) => k,
             Err(e) => {
-                self.protokoll.push(Zeile::warnung(format!("katalog quelle={quelle} unreadable: {e}")));
+                self.protokoll.push(Zeile::warnung(format!("katalog quelle={} unreadable: {e}", field(&quelle))));
                 return als_json(503, json!({ "reason": "the catalog cannot be read right now" }),
                                 vec![("retry-after".into(), "300".into())]);
             }
@@ -404,7 +404,7 @@ impl App {
         let zeilen: Vec<Value> = page.zeilen.iter().map(|s| katalog_zeile(s, delta, &mut unlesbar)).collect();
         if let Some(erste) = unlesbar.first() {
             self.protokoll.push(Zeile::warnung(format!(
-                "katalog quelle={quelle}: tief unreadable in {} rows, first id={}; sent as null", unlesbar.len(), field(erste))));
+                "katalog quelle={}: tief unreadable in {} rows, first id={}; sent as null", field(&quelle), unlesbar.len(), field(erste))));
         }
         self.protokoll.push(zeile(200));
         als_json(200, json!({
@@ -414,7 +414,7 @@ impl App {
     }
 
     fn katalog_fehler(&mut self, quelle: &str, e: crate::katalog::KatalogError) -> Antwort {
-        self.protokoll.push(Zeile::warnung(format!("katalog quelle={quelle} unreadable: {e}")));
+        self.protokoll.push(Zeile::warnung(format!("katalog quelle={} unreadable: {e}", field(quelle))));
         als_json(503, json!({ "reason": "the catalog cannot be read right now" }),
                  vec![("retry-after".into(), "300".into())])
     }
@@ -956,10 +956,11 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
         else {
             return grund(400, "the write named no format");
         };
+        let written = format!("from={} owner={} kind={} scope={}",
+                              woher(a.client.as_deref()), field(owner), field(sorte), field(bereich));
         if a.body.len() > self.max_body_bytes {
             self.protokoll.push(Zeile::warnung(format!(
-                "write too large from={} owner={owner} kind={sorte} scope={bereich} limit={}",
-                woher(a.client.as_deref()), self.max_body_bytes)));
+                "write too large {written} limit={}", self.max_body_bytes)));
             return grund(413, "the document is larger than this host takes");
         }
         // The one incompleteness that can still be seen here: an announced length
@@ -968,8 +969,7 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
         if let Some(angekuendigt) = a.headers.get("content-length").and_then(|v| v.parse::<usize>().ok()) {
             if angekuendigt != a.body.len() {
                 self.protokoll.push(Zeile::warnung(format!(
-                    "incomplete write from={} owner={owner} kind={sorte} scope={bereich} \
-announced={angekuendigt}", woher(a.client.as_deref()))));
+                    "incomplete write {written} announced={angekuendigt}")));
                 return grund(400, "the write ended before the body did");
             }
         }
@@ -978,8 +978,7 @@ announced={angekuendigt}", woher(a.client.as_deref()))));
         // its own for it.
         if !a.body.is_empty() && serde_json::from_slice::<Value>(&a.body).is_err() {
             self.protokoll.push(Zeile::warnung(format!(
-                "unreadable write from={} owner={owner} kind={sorte} scope={bereich} bytes={}",
-                woher(a.client.as_deref()), a.body.len())));
+                "unreadable write {written} bytes={}", a.body.len())));
             return grund(400, "the write is not readable as a document");
         }
 
@@ -995,8 +994,7 @@ announced={angekuendigt}", woher(a.client.as_deref()))));
 
         if !urteil.accepted() {
             self.protokoll.push(Zeile::warnung(format!(
-                "refused from={} owner={owner} kind={sorte} scope={bereich} status={} reason={}",
-                woher(a.client.as_deref()), urteil.status, urteil.reason)));
+                "refused {written} status={} reason={}", urteil.status, urteil.reason)));
             // The refusal stands without the tag too; the device reads anew.
             let gehalten = self.store.current(owner, sorte, bereich).unwrap_or_else(|e| {
                 self.protokoll.push(store_failed("reading the version a write was refused for", &e));

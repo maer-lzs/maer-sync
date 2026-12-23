@@ -224,8 +224,9 @@ fn no_statement_that_logs_names_a_token_a_secret_or_a_body() {
 }
 
 /// What may stand in a line by its name alone: numbers, an address the service
-/// has read itself, and words of the service.
-const PLAIN: [&str; 8] = ["von", "status", "sekunden", "angekuendigt", "art", "what", "doing", "e"];
+/// has read itself, words of the service, and the part of a line about a write
+/// that `a_refused_write_names_its_owner_as_one_value` drives.
+const PLAIN: [&str; 9] = ["von", "status", "sekunden", "angekuendigt", "art", "what", "doing", "e", "written"];
 
 /// The first value a statement puts into its line by name that is not one of
 /// `PLAIN`. A value goes through `field`, and then it has no name there.
