@@ -141,7 +141,7 @@ fn ziel(location: &str) -> String {
     let (zugang, rest) = rest.rsplit_once('@').map_or(("", rest), |(_, r)| ("***@", r));
     let rest = rest.split(['?', '#']).next().unwrap_or("");
     let schema = if schema.is_empty() { String::new() } else { format!("{schema}://") };
-    format!("{schema}{zugang}{rest}").chars().take(GRUND_ZEICHEN / 2).collect()
+    format!("{schema}{zugang}{rest}")
 }
 
 impl From<HolFehler> for LaufFehler {
