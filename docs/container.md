@@ -222,6 +222,21 @@ Run on 23.12.2026, after the update:
 
 Go on after the second line only when it says `fits`.
 
+**`before-update.sqlite` and `compact.sqlite` stay in the volume.** They do no
+harm there, and the next backup of the same name replaces them. But each keeps
+what counted when it was made: text deleted since then still stands in it,
+longest in `before-update.sqlite`. Once the copy lies in `~/maer-sync-backup`,
+empty the one in the volume; the service may keep running:
+
+    : > ~/maer-sync-backup/empty
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/before-update.sqlite
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/compact.sqlite
+
+A file of 0 bytes remains, because the image has no shell to delete it with.
+Take only the names of backups here, never `store.sqlite`. The copies in
+`~/maer-sync-backup` hold the same text: delete them when you no longer need
+the way back. Run on 23.12.2026 with `before-update.sqlite`.
+
 ### The catalog index in the container
 
 Run in the probe on 28.11.2026 at `v0.4.0`; it took 72 seconds to build

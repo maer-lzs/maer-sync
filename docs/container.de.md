@@ -228,6 +228,21 @@ räumt ihn weg. Gelaufen am 23.12.2026, nach dem Update:
 
 Mach nach der zweiten Zeile nur weiter, wenn da `fits` steht.
 
+**`before-update.sqlite` und `compact.sqlite` bleiben im Volume liegen.** Sie
+schaden dort nicht, und die nächste Sicherung mit demselben Namen ersetzt sie.
+Aber jede behält, was galt, als sie entstand: Text, der seitdem gelöscht wurde,
+steht noch in ihr, am längsten in `before-update.sqlite`. Sobald die Kopie in
+`~/maer-sync-backup` liegt, leer die im Volume; der Dienst darf dabei laufen:
+
+    : > ~/maer-sync-backup/empty
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/before-update.sqlite
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/compact.sqlite
+
+Eine Datei mit 0 Bytes bleibt übrig, weil das Abbild keine Shell hat, um sie zu
+löschen. Nimm hier nur die Namen von Sicherungen, nie `store.sqlite`. Die Kopien
+in `~/maer-sync-backup` enthalten denselben Text: lösch sie, wenn du den Rückweg
+nicht mehr brauchst. Gelaufen am 23.12.2026 mit `before-update.sqlite`.
+
 ### Der Katalog-Index im Container
 
 Gelaufen in der Probe am 28.11.2026 bei `v0.4.0`; der Bau des
