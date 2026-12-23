@@ -131,6 +131,15 @@ fn attempts_under_way_count_before_they_have_failed() {
     assert_eq!(v.begin("one more", "b", 0.0), Entry::Open);
 }
 
+/// The witnesses here take the limits by their names, so they would follow a
+/// slip in one of them. The first three stand in `CONTRACT.md`.
+#[test]
+fn the_limits_are_these_numbers() {
+    assert_eq!((GRENZE, PER_ADDRESS, FENSTER_S), (10, 60, 15.0 * 60.0));
+    assert_eq!((DECKEL, maer_sync::wege::DEFAULT_MAX_BODY_BYTES), (10_000, 64 * 1024 * 1024));
+    assert_eq!(maer_sync::authorization::EINMAL_LAENGE, 24);
+}
+
 /// A lock says the seconds that are left, and ends with its window.
 #[test]
 fn a_lock_says_how_long_it_lasts_and_ends_to_the_second() {
