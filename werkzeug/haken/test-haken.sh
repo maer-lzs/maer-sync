@@ -544,9 +544,12 @@ verdict pass   "$(run_push "$green")" "P7 push of dev after a green run"
 [ "$("$GIT" rev-parse origin/dev 2>/dev/null)" = "$("$GIT" rev-parse dev)" ] && got=pass || got=refuse
 verdict pass "$got" "P7 the remote holds the measured commit"
 verdict "refuse:main moves only through a release" "$(run_push "$green" main)" "P7 push.sh does not push main"
+RUN="$green" "$PUSH" >/dev/null 2>"$WORK/err"
+verdict 2 "$?" "P7 push.sh without a branch"
+verdict 1 "$(grep -c "^usage: " "$WORK/err")" "P7 push.sh without a branch names its use"
 verdict "refuse:no branch nowhere" "$(run_push "$green" nowhere)" "P7 push.sh for a branch that is not here"
 "$GIT" branch -q beside
-verdict pass "$(run_push "$green" beside)" "P7 push.sh for another branch at the same commit"
+verdict pass "$(cd docs && run_push "$green" beside)" "P7 push.sh for another branch at the same commit, called below the top"
 "$GIT" checkout -q --detach && "$GIT" branch -q -f beside HEAD~
 verdict "refuse:HEAD is not beside" "$(run_push "$green" beside)" "P7 push.sh for a branch the checkout does not hold"
 "$GIT" checkout -q dev && "$GIT" branch -q -D beside && "$GIT" push -q --no-verify origin :beside
@@ -906,6 +909,14 @@ verdict "refuse:has no hooks" "$(run_push "$green")" "P14 push from a clone with
 mkdir "$WORK/half"; cp "$HAKEN/pre-commit" "$HAKEN/pre-push" "$WORK/half/"
 "$GIT" config core.hooksPath "$WORK/half"
 verdict "refuse:are not whole" "$(run_push "$green")" "P14 push from a clone whose hooks lack the rules"
+cp "$HAKEN/rules.py" "$WORK/half/"
+for hook in pre-commit pre-push; do
+    chmod 644 "$WORK/half/$hook"
+    verdict "refuse:are not whole" "$(run_push "$green")" "P14 push from a clone whose $hook cannot run"
+    rm -f "$WORK/half/$hook"
+    verdict "refuse:are not whole" "$(run_push "$green")" "P14 push from a clone without its $hook"
+    cp "$HAKEN/$hook" "$WORK/half/"
+done
 "$GIT" config core.hooksPath "$HAKEN"
 verdict pass "$(run_push "$green")" "P16 a clean commit made without the hooks passes once they are set"
 "$GIT" fetch -q origin
@@ -1015,6 +1026,8 @@ verdict "refuse:breaks the rules of the content" "$(hook_alone)" "N4 the push ho
 "$GIT" config core.hooksPath "$NUR"
 verdict "refuse:push.sh: commit" "$(run_push "$green")" "N4 push.sh reads no module of the caller"
 "$GIT" config core.hooksPath "$HAKEN"
+"$GIT" reset -q --hard origin/dev; echo "a line nobody commits" >> docs/base.md
+verdict "refuse:not committed" "$(run_push "$green")" "N4 push.sh compares the checkout without the modules of the caller"
 unset PYTHONPATH
 "$GIT" reset -q --hard origin/dev
 
