@@ -25,11 +25,13 @@ use std::rc::Rc;
 
 use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::lauf::{base_query, gutenberg_rdf_url, lauf, Einstellungen, LaufFehler, GUTENBERG_KATALOG};
-use maer_sync_abruf::netz::{decode_params, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
+use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::Art;
 use serde_json::{json, Value};
 
+mod adresse;
 mod archiv;
+use adresse::decode_params;
 use archiv::Echo;
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;

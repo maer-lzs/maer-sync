@@ -18,12 +18,14 @@ use std::time::{Duration, Instant};
 
 use maer_sync::katalog::{Katalog, KatalogError, MAX_PAGE};
 use maer_sync_abruf::lauf::{lauf, Einstellungen, LaufFehler};
-use maer_sync_abruf::netz::{decode_params, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
+use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::{Art, BACKOFF_S, MIN_SCHLAF_S};
 use maer_sync_abruf::programm::{Programm, QUELLEN};
 use serde_json::{json, Value};
 
+mod adresse;
 mod archiv;
+use adresse::decode_params;
 use archiv::wie_archive;
 
 // ---------------------------------------------------------------- the fake
@@ -175,14 +177,20 @@ fn markiere() {
     std::fs::write(std::env::var("LS_MARKE").unwrap(), b"da").unwrap();
 }
 
+/// The file a helper was sent to. Started by hand (`--ignored`) it has no
+/// orders and proves nothing, so it is red and says so.
+fn orders() -> String {
+    std::env::var("LS_DATEI").unwrap_or_else(|_| panic!("a helper of the witnesses in this file, started by them; nothing was measured"))
+}
+
 fn ms() -> u64 { std::env::var("LS_MS").unwrap().parse().unwrap() }
 
 // ---------------------------------------------------------------- helpers (the second process)
 
 #[test]
 #[ignore]
-fn helfer_haelt_die_laufsperre() {
-    let Ok(path) = std::env::var("LS_DATEI") else { return };
+fn helper_holds_the_run_lock() {
+    let path = orders();
     let _sperre = Katalog::laufsperre(&path).expect("the helper got no lock");
     // As a run of the service's neighbour would: a write transaction too.
     let _schreiber = std::env::var("LS_AUCH_SCHREIBEN").is_ok().then(|| {
@@ -196,8 +204,8 @@ fn helfer_haelt_die_laufsperre() {
 
 #[test]
 #[ignore]
-fn helfer_bestaetigt() {
-    let Ok(path) = std::env::var("LS_DATEI") else { return };
+fn helper_confirms() {
+    let path = orders();
     let n: usize = std::env::var("LS_ZEILEN").unwrap().parse().unwrap();
     let mut p = Programm::new(netz(n, None).netz, &path).unwrap();
     let b = p.bestaetigt("librivox");
@@ -207,13 +215,20 @@ fn helfer_bestaetigt() {
 
 #[test]
 #[ignore]
-fn helfer_liest() {
-    let Ok(path) = std::env::var("LS_DATEI") else { return };
+fn helper_reads() {
+    let path = orders();
     // The service's way: read only, one connection.
     let k = Katalog::open_read(&path).unwrap();
     let vorher = k.full("librivox", None, MAX_PAGE).unwrap();
     println!("HELFER vorher {} {}", vorher.zeilen.len(), vorher.version);
     markiere();
+    // Until the run has written; then it stays for `LS_MS` more, so that the
+    // run meets it when it closes.
+    let t = Instant::now();
+    while k.version("librivox").unwrap() == vorher.version {
+        assert!(t.elapsed() < Duration::from_secs(30), "the run never wrote");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     std::thread::sleep(Duration::from_millis(ms()));
     let danach = k.full("librivox", None, MAX_PAGE).unwrap();
     println!("HELFER danach {} {}", danach.zeilen.len(), danach.version);
@@ -222,11 +237,22 @@ fn helfer_liest() {
 // ---------------------------------------------------------------- the witnesses
 
 #[test]
+fn a_helper_without_orders_is_red() {
+    for name in ["helper_holds_the_run_lock", "helper_confirms", "helper_reads"] {
+        let o = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", name]).env_remove("LS_DATEI").output().unwrap();
+        let text = String::from_utf8_lossy(&o.stdout).into_owned();
+        assert!(!o.status.success(), "{name} passed without a measurement: {text}");
+        assert!(text.contains("nothing was measured"), "{name}: {text}");
+    }
+}
+
+#[test]
 fn a_run_finds_the_catalog_taken_and_fetches_nothing() {
     let path = bereit("taken", 100);
     let _weg = Weg(path.clone());
     let v = Katalog::open_read(&path).unwrap().version("librivox").unwrap();
-    let h = helfer("helfer_haelt_die_laufsperre", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
+    let h = helfer("helper_holds_the_run_lock", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
     let n = netz(99, None);
     let anfragen = n.anfragen.clone();
     let mut p = Programm::new(n.netz, &path).unwrap();
@@ -246,7 +272,7 @@ fn a_run_finds_the_catalog_taken_and_fetches_nothing() {
 fn the_program_takes_a_taken_catalog_as_later() {
     let path = bereit("later", 100);
     let _weg = Weg(path.clone());
-    let mut h = helfer("helfer_haelt_die_laufsperre", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
+    let mut h = helfer("helper_holds_the_run_lock", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
     let n = netz(99, None);
     let scheitert = n.scheitert.clone();
     let mut p = Programm::new(n.netz, &path).unwrap();
@@ -270,7 +296,7 @@ fn a_confirmed_run_ends_when_the_catalog_is_taken() {
     let path = bereit("confirmed-taken", 100);
     let _weg = Weg(path.clone());
     let v = Katalog::open_read(&path).unwrap().version("librivox").unwrap();
-    let mut h = helfer("helfer_haelt_die_laufsperre", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
+    let mut h = helfer("helper_holds_the_run_lock", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
     let n = netz(10, None);
     let anfragen = n.anfragen.clone();
     let mut p = Programm::new(n.netz, &path).unwrap();
@@ -297,7 +323,7 @@ fn no_two_runs_interleave() {
     let helfer_zeile = Rc::new(RefCell::new(String::new()));
     let hz = helfer_zeile.clone();
     let vor_seite: Box<dyn FnMut()> = Box::new(move || {
-        let h = helfer("helfer_bestaetigt", &[("LS_DATEI", p2.clone()), ("LS_ZEILEN", "50".into())]);
+        let h = helfer("helper_confirms", &[("LS_DATEI", p2.clone()), ("LS_ZEILEN", "50".into())]);
         *hz.borrow_mut() = ausgabe(h);
     });
     let mut p = Programm::new(netz(150, Some(vor_seite)).netz, &path).unwrap();
@@ -315,7 +341,7 @@ fn no_two_runs_interleave() {
 fn the_lock_goes_with_its_process() {
     let path = bereit("dies", 10);
     let _weg = Weg(path.clone());
-    let mut h = helfer("helfer_haelt_die_laufsperre", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
+    let mut h = helfer("helper_holds_the_run_lock", &[("LS_DATEI", path.clone()), ("LS_MS", "20000".into())]);
     // While it lives, the lock is taken.
     assert!(matches!(Katalog::laufsperre(&path), Err(KatalogError::Busy)), "the lock is not held by its process");
     // Killed, it releases nothing itself; the system does.
@@ -328,7 +354,7 @@ fn the_lock_goes_with_its_process() {
 fn the_program_starts_beside_a_run() {
     let path = bereit("start", 10);
     let _weg = Weg(path.clone());
-    let mut h = helfer("helfer_haelt_die_laufsperre", &[
+    let mut h = helfer("helper_holds_the_run_lock", &[
         ("LS_DATEI", path.clone()), ("LS_MS", "20000".into()), ("LS_AUCH_SCHREIBEN", "1".into())]);
     let neu = Programm::new(netz(10, None).netz, &path);
     h.kill().unwrap();
@@ -352,7 +378,7 @@ fn a_whole_run_closes_clean_beside_a_reader() {
     let l2 = leser.clone();
     let vor_seite: Box<dyn FnMut()> = Box::new(move || {
         // The run has opened the catalog (WAL) by now; the reader opens after it.
-        *l2.borrow_mut() = Some(helfer("helfer_liest", &[("LS_DATEI", p2.clone()), ("LS_MS", "1500".into())]));
+        *l2.borrow_mut() = Some(helfer("helper_reads", &[("LS_DATEI", p2.clone()), ("LS_MS", "500".into())]));
     });
     let mut p = Programm::new(netz(99, Some(vor_seite)).netz, &path).unwrap();
     let (b, _) = p.schritt();

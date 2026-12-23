@@ -26,12 +26,14 @@ use std::rc::Rc;
 
 use maer_sync::katalog::Katalog;
 use maer_sync_abruf::lauf::{echo_gleich, lauf, Einstellungen, LaufFehler};
-use maer_sync_abruf::netz::{decode_params, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
+use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::{Art, BACKOFF_S};
 use maer_sync_abruf::programm::{Meldung, Programm};
 use serde_json::{json, Value};
 
+mod adresse;
 mod archiv;
+use adresse::decode_params;
 use archiv::Echo;
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;

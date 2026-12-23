@@ -127,7 +127,7 @@ fn musopen_licence_as_the_app() {
 /// The cases of iOS `MovementNumberTests` (1d254baa).
 #[test]
 fn musopen_movement_number_as_the_app() {
-    let table: [(&str, Option<i64>); 13] = [
+    let table: [(&str, Option<i64>); 14] = [
         ("Suite - IX. Air", Some(9)),
         ("Suite - XII. Gigue", Some(12)),
         ("Suite - IV) Bourrée", Some(4)),
@@ -141,13 +141,12 @@ fn musopen_movement_number_as_the_app() {
         ("Bach, J. S. - Air", None),
         ("Suite in D major BWV 1068 - XII. Satz 12", Some(12)),
         ("Suite in D major BWV 1068 - 12. Satz 12", Some(12)),
+        // A number with nothing before it names no movement.
+        (" - IX. Air", None),
     ];
     for (t, n) in table {
         assert_eq!(musopen::movement_number(t), n, "{t}");
     }
-    assert_eq!(musopen::work_stem("String Quartet op. 95 - ii. largo"), musopen::work_stem("String Quartet op. 95 - iii. allegretto"));
-    assert_eq!(musopen::work_stem("Nocturne Op. 9, I. Allegro"), musopen::work_stem("Nocturne Op. 9, II. Andante"));
-    assert!(musopen::work_stem("Nocturne Op. 9, I. Allegro").is_some());
 }
 
 /// The cases of iOS `MusopenComposerTests.fieldForms` (1d254baa).

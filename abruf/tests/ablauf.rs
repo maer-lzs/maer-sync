@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use maer_sync::katalog::{Katalog, KatalogError, Row, MAX_PAGE};
 use maer_sync_abruf::netz::{
-    decode_params, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr, MAX_BYTES, MAX_REDIRECTS, MIN_GAP_MS, USER_AGENT,
+    Anfrage, Antwort, HolFehler, Holer, Netz, Uhr, MAX_BYTES, MAX_REDIRECTS, MIN_GAP_MS, USER_AGENT,
 };
 use maer_sync_abruf::lauf::{
     base_query, datum, keep_known_shelves, lauf, lauf_bestaetigt, regale_der_app, Einstellungen, LaufFehler,
@@ -23,7 +23,9 @@ use maer_sync_abruf::programm::{befehl, Befehl};
 use maer_sync_abruf::plan::{faellig, naechster, schlaf_s, wann, Art, Zustand, BACKOFF_S, DELTA_S, VOLL_S};
 use serde_json::{json, Value};
 
+mod adresse;
 mod archiv;
+use adresse::decode_params;
 use archiv::wie_archive;
 
 // ---------------------------------------------------------------- the fake

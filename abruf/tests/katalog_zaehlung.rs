@@ -21,11 +21,13 @@ use std::rc::Rc;
 
 use maer_sync::katalog::Katalog;
 use maer_sync_abruf::lauf::{lauf, Einstellungen, LaufFehler, Laufbericht};
-use maer_sync_abruf::netz::{decode_params, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
+use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::Art;
 use serde_json::{json, Value};
 
+mod adresse;
 mod archiv;
+use adresse::decode_params;
 use archiv::wie_archive;
 
 #[derive(Clone)]

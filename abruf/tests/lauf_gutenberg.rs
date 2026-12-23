@@ -37,7 +37,7 @@ impl Uhr for Clock {
 struct Spiegel {
     clock: Clock,
     log: Rc<RefCell<Vec<(String, i64)>>>,
-    csv: Rc<RefCell<Vec<u8>>>,
+    csv: Vec<u8>,
     rdf: Rc<RefCell<BTreeMap<String, Option<(String, i64)>>>>,
 }
 
@@ -47,7 +47,7 @@ impl Holer for Spiegel {
         self.log.borrow_mut().push((a.url.clone(), now));
         *self.clock.0.borrow_mut() += 50;
         if a.url == GUTENBERG_KATALOG {
-            return Ok(Antwort { status: 200, koerper: self.csv.borrow().clone(), ..Default::default() });
+            return Ok(Antwort { status: 200, koerper: self.csv.clone(), ..Default::default() });
         }
         let n = a.url.rsplit("/pg").next().unwrap().trim_end_matches(".rdf").to_string();
         assert_eq!(a.url, gutenberg_rdf_url(&n), "an address off the mirror");
@@ -83,7 +83,6 @@ const CR: &str = "Copyrighted. Read the copyright notice inside this book for de
 struct Aufbau {
     netz: Netz<Spiegel, Clock>,
     log: Rc<RefCell<Vec<(String, i64)>>>,
-    csv: Rc<RefCell<Vec<u8>>>,
     rdf: Rc<RefCell<BTreeMap<String, Option<(String, i64)>>>>,
     k: Katalog,
 }
@@ -91,12 +90,11 @@ struct Aufbau {
 fn aufbau(name: &str, werke: &[(u32, &str)], rdf: &[(u32, Option<(&str, i64)>)]) -> Aufbau {
     let clock = Clock(Rc::new(RefCell::new(1_764_000_000_000)));
     let log = Rc::new(RefCell::new(vec![]));
-    let csv = Rc::new(RefCell::new(dump(werke)));
     let rdf = Rc::new(RefCell::new(rdf.iter().map(|(n, r)| (n.to_string(), r.map(|(a, d)| (a.to_string(), d)))).collect()));
-    let netz = Netz::new(Spiegel { clock: clock.clone(), log: log.clone(), csv: csv.clone(), rdf: rdf.clone() }, clock);
+    let netz = Netz::new(Spiegel { clock: clock.clone(), log: log.clone(), csv: dump(werke), rdf: rdf.clone() }, clock);
     let p = std::env::temp_dir().join(format!("maer-sync-gut-{name}-{}", std::process::id()));
     for s in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{s}", p.display())); }
-    Aufbau { netz, log, csv, rdf, k: Katalog::open(p.to_str().unwrap()).unwrap() }
+    Aufbau { netz, log, rdf, k: Katalog::open(p.to_str().unwrap()).unwrap() }
 }
 
 fn e() -> Einstellungen { Einstellungen { scrape_count: 10_000, adv_rows: 10_000, kalenderjahr: 2026 } }
@@ -226,5 +224,4 @@ fn r12_a_living_work_whose_record_fails_keeps_the_last_run() {
     let b = lauf(&mut a.netz, &mut a.k, "gutenberg", Art::Voll, &e());
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!(zeilen(&a.k)["gut:3"], vorher, "a living work lost its rights or step");
-    let _ = &a.csv;
 }

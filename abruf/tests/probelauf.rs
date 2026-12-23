@@ -12,13 +12,13 @@
 //! and only this probe can see such a fault before a host does). No witness
 //! here reaches the network unless both are given.
 
-use std::time::Duration;
-
 use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::programm::Programm;
-use maer_sync_abruf::netz::{Netz, SystemUhr, Uhr};
+use maer_sync_abruf::netz::{SystemUhr, Uhr};
 use maer_sync_abruf::plan::Art;
-use maer_sync_abruf::ureq_holer::UreqHoler;
+
+mod probe;
+use probe::{real_net, real_net_or_red};
 
 #[test]
 fn the_system_clock_moves_and_sleeps() {
@@ -30,35 +30,27 @@ fn the_system_clock_moves_and_sleeps() {
     assert!(b - a >= 30, "{a} {b}");
     u.schlafe_ms(-5);
     assert!(u.jetzt_ms() - b < 1_000);
-    let _ = Duration::ZERO;
-}
-
-/// Whether the probe run may reach archive.org; without the variable it
-/// says what is missing.
-fn probe_wanted(v: Option<&str>) -> Result<(), String> {
-    if v == Some("1") { Ok(()) } else { Err("the probe run needs MAER_PROBELAUF=1; nothing was fetched".into()) }
 }
 
 #[test]
 fn the_probe_run_without_its_variable_says_what_is_missing() {
     // Run with `--ignored` but without the variable, the probe run ended
     // green without a request: a green without a measurement.
-    let e = probe_wanted(None).unwrap_err();
+    // The memory run of Radio Browser asks through the same door.
+    let e = real_net(None).err().expect("the real net without its variable");
     assert!(e.contains("MAER_PROBELAUF=1"), "{e}");
-    assert!(probe_wanted(Some("0")).is_err());
-    assert!(probe_wanted(Some("1")).is_ok());
+    assert!(real_net(Some("0")).is_err());
+    assert!(real_net(Some("1")).is_ok());
 }
 
 #[test]
 #[ignore]
 fn probe_run_librivox_against_archive_org() {
-    if let Err(e) = probe_wanted(std::env::var("MAER_PROBELAUF").ok().as_deref()) {
-        panic!("{e}");
-    }
+    let netz = real_net_or_red();
     let p = std::env::temp_dir().join(format!("maer-sync-probelauf-{}", std::process::id()));
     let _weg = Weg(p.clone());
     // As the program runs: under the run lock, closed cleanly.
-    let mut prog = Programm::new(Netz::new(UreqHoler::new(), SystemUhr), p.to_str().unwrap()).unwrap();
+    let mut prog = Programm::new(netz, p.to_str().unwrap()).unwrap();
     let b = prog.ein_lauf("librivox", Art::Voll, false);
     println!("PROBELAUF {}", b.zeile());
     // A run that failed is no measurement; the line above says why.

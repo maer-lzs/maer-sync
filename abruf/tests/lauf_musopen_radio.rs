@@ -14,10 +14,12 @@ use std::rc::Rc;
 
 use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::lauf::{lauf, Einstellungen, LaufFehler};
-use maer_sync_abruf::netz::{decode_params, gewichtigster, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr, USER_AGENT};
+use maer_sync_abruf::netz::{gewichtigster, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr, USER_AGENT};
 use maer_sync_abruf::plan::Art;
-use maer_sync_abruf::programm::QUELLEN;
 use serde_json::{json, Value};
+
+mod adresse;
+use adresse::decode_params;
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
 
@@ -58,11 +60,6 @@ fn e(rows: usize) -> Einstellungen { Einstellungen { scrape_count: 10_000, adv_r
 
 fn live(k: &Katalog, q: &str) -> Vec<String> {
     k.full(q, None, MAX_PAGE).unwrap().zeilen.into_iter().map(|s| s.row.id).collect()
-}
-
-#[test]
-fn eight_sources_are_planned() {
-    assert_eq!(QUELLEN, ["archive-buch", "gutenberg", "librivox", "musopen", "netlabel", "otr", "radio", "schellack"]);
 }
 
 // ---------------------------------------------------------------- Musopen
@@ -249,8 +246,6 @@ fn radio_falls_back_to_the_next_server_of_the_list() {
     assert!(hosts[1..].iter().all(|h| h == "all.api.radio-browser.info"), "{hosts:?}");
 }
 
-/// When every server of the list fails, the run is refused and the stations
-/// of the last good run stay as they were.
 #[test]
 fn radio_servers_as_the_app() {
     // iOS dev 4887e253, `RadioBrowserClient.mirrors`.
@@ -290,6 +285,8 @@ fn radio_reports_the_weightiest_error() {
     assert_eq!(b.ausgang, Err(LaufFehler::Holen(HolFehler::Zeit)), "{}", b.zeile());
 }
 
+/// When every server of the list fails, the run is refused and the stations
+/// of the last good run stay as they were.
 #[test]
 fn radio_all_servers_fail_and_the_catalog_stays() {
     let st = Rc::new(RefCell::new((0..3).map(station).collect::<Vec<_>>()));

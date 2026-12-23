@@ -142,6 +142,27 @@ fn the_plain_http_holer_stays_in_the_witnesses() {
     }
 }
 
+#[test]
+fn no_switch_turns_verification_off() {
+    let src = read("src/ureq_holer.rs");
+    // Reading the setting is allowed (`disable_verification()`); setting it is not.
+    for (i, _) in src.match_indices("disable_verification(") {
+        let after = &src[i + "disable_verification(".len()..];
+        assert!(after.starts_with(')'), "the holer sets disable_verification: {}", &after[..after.len().min(20)]);
+    }
+    assert!(!src.contains("danger"), "the holer names a dangerous option");
+}
+
+#[test]
+fn a_witness_reaches_the_real_net_through_one_door() {
+    // tests/probe asks for its variable first. holer.rs and proxy.rs build
+    // the holer of the program to read its settings and ask 127.0.0.1 only.
+    let places: Vec<String> = witness_files().into_iter()
+        .filter(|(_, t)| t.contains("UreqHoler::new()") || t.contains("UreqHoler::default()"))
+        .map(|(n, _)| n).collect();
+    assert_eq!(places, ["holer.rs", "probe/mod.rs", "proxy.rs"]);
+}
+
 fn packages(lock: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut name = None;

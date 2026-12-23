@@ -254,11 +254,10 @@ pub fn shown_title(object_name: Option<&str>, file_title: &str) -> String {
 
 // ---------------------------------------------------------------- movement
 
-/// The work stem and the movement number of a title (iOS
-/// `MusopenOrder.movement`): after the last " - ", else the last ", ", a
+/// The movement number of a title (iOS `MusopenOrder.movement`): after the last " - ", else the last ", ", a
 /// Roman number in capitals or in small letters, or digits, then "." or ")"
 /// and a space; only 1 to 40, and only with something before it.
-fn movement(title: &str) -> Option<(String, i64)> {
+pub fn movement_number(title: &str) -> Option<i64> {
     for sep in [" - ", ", "] {
         let Some(at) = title.rfind(sep) else { continue };
         let rest = &title[at + sep.len()..];
@@ -275,21 +274,12 @@ fn movement(title: &str) -> Option<(String, i64)> {
             let v: Vec<i64> = token.to_uppercase().chars().map(|c| match c { 'I' => 1, 'V' => 5, 'X' => 10, 'L' => 50, _ => 100 }).collect();
             (0..v.len()).map(|i| if i + 1 < v.len() && v[i] < v[i + 1] { -v[i] } else { v[i] }).sum()
         };
-        let stem = trim_spaces(&folded(&title[..at])).to_string();
-        if !(1..=40).contains(&number) || stem.is_empty() {
+        if !(1..=40).contains(&number) || trim_spaces(&title[..at]).is_empty() {
             continue;
         }
-        return Some((stem, number));
+        return Some(number);
     }
     None
-}
-
-pub fn movement_number(title: &str) -> Option<i64> {
-    movement(title).map(|m| m.1)
-}
-
-pub fn work_stem(title: &str) -> Option<String> {
-    movement(title).map(|m| m.0)
 }
 
 // ---------------------------------------------------------------- composer

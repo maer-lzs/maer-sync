@@ -15,12 +15,14 @@ use std::rc::Rc;
 
 use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::lauf::{lauf, Einstellungen, LaufFehler};
-use maer_sync_abruf::netz::{decode_params, Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
+use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::{Art, BACKOFF_S};
-use maer_sync_abruf::programm::{Programm, QUELLEN};
+use maer_sync_abruf::programm::Programm;
 use serde_json::{json, Value};
 
+mod adresse;
 mod archiv;
+use adresse::decode_params;
 use archiv::wie_archive;
 
 type Handler = Box<dyn FnMut(&Anfrage, &BTreeMap<String, String>) -> Result<Antwort, HolFehler>>;
@@ -142,21 +144,19 @@ fn side_files(dir: &std::path::Path) -> Vec<String> {
 }
 
 #[test]
-fn only_sources_with_a_reader_are_planned() {
-    assert_eq!(QUELLEN, ["archive-buch", "gutenberg", "librivox", "musopen", "netlabel", "otr", "radio", "schellack"]);
-}
-
-#[test]
 fn a_step_runs_the_due_source_and_answers_the_sleep() {
     let mut a = aufbau("step", archive(3, 1920), T0_MS);
     let (b, schlaf) = a.programm.schritt();
     let b = b.expect("a new catalog has a source due");
     assert_eq!((b.quelle.as_str(), b.art, b.ausgang.clone()), ("archive-buch", Art::Voll, Ok(())));
     assert!((60..=3_600).contains(&schlaf), "{schlaf}");
-    // All eight run one after another, then nothing is due for a day.
+    // All eight run one after another, then nothing is due for a day. Each
+    // has a reader: a planned source without one would be refused.
     let mut done = vec![b.quelle];
     for _ in 0..7 {
-        done.push(a.programm.schritt().0.expect("still due").quelle);
+        let b = a.programm.schritt().0.expect("still due");
+        assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+        done.push(b.quelle);
     }
     assert_eq!(done, ["archive-buch", "gutenberg", "librivox", "musopen", "netlabel", "otr", "radio", "schellack"]);
     let (none, schlaf) = a.programm.schritt();
@@ -225,7 +225,7 @@ fn the_calendar_year_comes_from_the_clock() {
     assert!(rows.iter().all(|s| s.row.rechte_kennung == "pd" && !s.row.laden), "{:?}", rows[0].row);
 }
 
-// ---------------------------------------------------------------- the run, from the reviewer's notes
+// ---------------------------------------------------------------- the counts of a run, and the shelves of a delta
 
 fn settings() -> Einstellungen { Einstellungen { scrape_count: 10_000, adv_rows: 10_000, kalenderjahr: 2026 } }
 
