@@ -201,9 +201,11 @@ impl CopyBeside {
 
     /// A second name for the same file, then the first one goes. A rename would
     /// replace what lies there, and looking before it would only make that rare.
+    /// With its name the copy is there, also when the working name stays.
     fn name_it(&self, name: &str) -> std::io::Result<()> {
         (self.link)(&self.beside, name)?;
-        std::fs::remove_file(&self.beside)
+        let _ = std::fs::remove_file(&self.beside);
+        Ok(())
     }
 }
 
