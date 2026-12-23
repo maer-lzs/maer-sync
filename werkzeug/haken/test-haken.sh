@@ -438,9 +438,26 @@ setting "the lever: no setting" env
 for pair in diff.interHunkContext=9 diff.context=7 diff.noprefix=true diff.mnemonicPrefix=true diff.orderFile=/nowhere color.ui=always diff.algorithm=patience; do
     "$GIT" config "${pair%%=*}" "${pair#*=}"; setting "the setting ${pair%%=*}" env; "$GIT" config --unset "${pair%%=*}"
 done
+(
+    cd docs || exit 2
+    if python3 -I "$HAKEN/rules.py" staged >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+) > "$WORK/i26"
+verdict "refuse:an access value: docs/numbers.txt:9" "$(cat "$WORK/i26")" "I26 rules.py called in a folder of the repository"
 setting "GIT_DIFF_OPTS in the environment" env GIT_DIFF_OPTS=--unified=9
 setting "GIT_EXTERNAL_DIFF in the environment" env GIT_EXTERNAL_DIFF=true
 setting "GIT_GLOB_PATHSPECS in the environment" env GIT_GLOB_PATHSPECS=1
+"$GIT" reset -q --hard origin/dev
+# The commit of another repository in the tree, with a setting that takes it
+# out of a difference: from the tree itself, and from the clone.
+"$GIT" update-index --add --cacheinfo "160000,$("$GIT" rev-parse HEAD),docs/other"
+for where in .gitmodules .git/config; do
+    "$GIT" config -f "$where" submodule.other.path docs/other
+    "$GIT" config -f "$where" submodule.other.ignore all
+    [ "$where" = .git/config ] || "$GIT" add "$where"
+    if "$GIT" commit -q -m "Take in another repository" >/dev/null 2>"$WORK/err"; then got=pass; "$GIT" reset -q --soft HEAD~; else got=refuse; fi
+    verdict "refuse:cannot be read as text: docs/other" "$got" "I26 the commit of another repository, left out by $where"
+done
+"$GIT" config --remove-section submodule.other
 "$GIT" reset -q --hard origin/dev
 
 # I15b and I16b: the crates of the fetch program, its own package with its own lock file.
@@ -666,7 +683,7 @@ verdict "$((before + 3))" "$(notes_there)" "P31 origin holds the note of every p
 # P32: a question git does not answer is no clean answer. The git here fails
 # for the command BREAK names, from the moment the file DUMB is there.
 mkdir "$WORK/dumb"; DUMB="$WORK/dumb/on"
-printf '#!/bin/bash\n[ -e "$DUMB" ] && case "$*" in $BREAK) exit 128 ;; esac\nexec %s "$@"\n' "$GIT" > "$WORK/dumb/git"
+printf '#!/bin/bash\n[ -e "$DUMB" ] && case "$*" in $BREAK) exit 128 ;; esac; [ -e "$DUMB" ] && case "SILENT$*" in $BREAK) exit 0 ;; esac\nexec %s "$@"\n' "$GIT" > "$WORK/dumb/git"
 chmod 755 "$WORK/dumb/git"
 export DUMB
 unanswered() {
@@ -721,6 +738,7 @@ done <<'QUESTIONS'
 *--name-status*|the staged paths cannot be read
 *cat-file blob*|cannot be read as text
 *--text*|the staged change of docs/a.md cannot be read
+SILENT*--text*|the staged change of docs/a.md cannot be read
 *cat-file commit*|the commit HEAD cannot be read
 QUESTIONS
 rm -f "$DUMB"

@@ -707,6 +707,14 @@ S51="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add a commit" "encoding UTF
 verdict "refused:not readable" "$(push_result origin dev refs/notes/lauf)" "S51 a commit whose message is in another encoding"
 verdict refused "$(rules_verdict)" "S51 rules.py: a commit whose message is in another encoding"
 
+fresh; "$GIT" update-index --add --cacheinfo "160000,$("$GIT" rev-parse HEAD),docs/other"
+"$GIT" commit -q -m "Take in another repository"; note green
+for lever in none all; do
+    "$GIT" --git-dir="$ORIGIN" config submodule.other.path docs/other; "$GIT" --git-dir="$ORIGIN" config submodule.other.ignore "$lever"
+    verdict "refused:not measurable" "$(push_result origin dev refs/notes/lauf)" "S51 the commit of another repository, server setting $lever"
+done
+"$GIT" --git-dir="$ORIGIN" config --remove-section submodule.other
+
 # S52: a path is compared as a whole. Neither one with a line break, of which
 # one line is an exempt file, nor one that lists files is that file.
 named() {
