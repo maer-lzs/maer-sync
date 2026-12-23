@@ -12,6 +12,8 @@
 # cases hold rules.py and the gate to the same verdicts on the same lines.
 # Prints one line per case; exits non-zero when any case goes the wrong way
 # or could not be run.
+# The parts run side by side, each in a copy of one base; PARTS="<name> ..."
+# runs these alone.
 set -u
 HAKEN="$(cd "$(dirname "$0")" && pwd)"
 SOURCE="$(cd "$HAKEN/../.." && pwd)"

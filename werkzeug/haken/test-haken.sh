@@ -10,6 +10,8 @@
 # must let through. A refusal is named with its reason, and one for another
 # reason counts as a failure. Prints one line per case; exits non-zero when
 # any case goes the wrong way or could not be run.
+# The parts run side by side, each in a copy of one base; PARTS="<name> ..."
+# runs these alone.
 set -u
 HAKEN="$(cd "$(dirname "$0")" && pwd)"
 SOURCE="$(cd "$HAKEN/../.." && pwd)"
