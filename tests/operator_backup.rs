@@ -1,0 +1,221 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+//! The operator commands around a backup, run as the binary an operator runs.
+//!
+//! What they have in common: a backup that is already there and good is never
+//! traded for one that has not proven itself, a store that is not there is
+//! never made by asking for a copy of it, and "could not be read" is not
+//! "there is nothing".
+
+use maer_sync::store::{Store, DEFAULT_KEEP};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+struct Place(PathBuf);
+
+impl Place {
+    fn new() -> Self {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!("operator-backup-{}-{}", std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("tmp")).unwrap();
+        std::fs::create_dir_all(d.join("copies")).unwrap();
+        Place(d)
+    }
+    fn store(&self) -> PathBuf { self.0.join("store.sqlite") }
+    fn copy(&self) -> PathBuf { self.0.join("copies").join("copy.sqlite") }
+
+    fn command(&self, db: &Path, tmp: &Path, words: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_maer-sync"));
+        c.args(words).env("MAER_SYNC_DB", db).env("TMPDIR", tmp).current_dir(&self.0);
+        c
+    }
+    fn run(&self, words: &[&str]) -> Output {
+        self.command(&self.store(), &self.0.join("tmp"), words).output().expect("the binary runs")
+    }
+    fn backup(&self) -> Output { self.run(&["backup", self.copy().to_str().unwrap()]) }
+    fn account(&self, owner: &str) {
+        let mut kind = self.command(&self.store(), &self.0.join("tmp"), &["account", owner])
+            .stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        kind.stdin.take().unwrap().write_all(b"a long enough secret\n").unwrap();
+        assert!(kind.wait().unwrap().success());
+    }
+    fn document(&self, scope: &str, body: &[u8]) {
+        let s = Store::open(self.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        s.db.execute("INSERT INTO documents (owner, kind, scope, version, body, format, written_at) \
+                      VALUES ('anna', 'stands', ?1, 1, ?2, 1, 0.0)",
+                     rusqlite::params![scope, body]).unwrap();
+    }
+    /// A row whose version is a word: every reading of the sizes stops at it.
+    fn unreadable_document(&self) {
+        let s = Store::open(self.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        s.db.execute("INSERT INTO documents (owner, kind, scope, version, body, format, written_at) \
+                      VALUES ('anna', 'stands', 'g1', 'broken', x'00', 1, 0.0)", []).unwrap();
+        assert!(s.sizes().is_err(), "the lever holds: the sizes cannot be read");
+    }
+    fn accounts(&self) -> i64 {
+        let s = Store::open(self.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        s.db.query_row("SELECT count(*) FROM accounts", [], |r| r.get(0)).unwrap()
+    }
+    fn beside_the_copy(&self) -> Vec<String> {
+        let mut n: Vec<String> = std::fs::read_dir(self.0.join("copies")).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        n.sort();
+        n
+    }
+    /// A store with one document and a backup of it that passed.
+    fn with_good_backup() -> (Self, Vec<u8>) {
+        let p = Self::new();
+        p.account("anna");
+        p.document("g1", b"abcdefgh");
+        let o = p.backup();
+        assert_eq!(o.status.code(), Some(0), "the good backup: {}", said(&o));
+        let bytes = std::fs::read(p.copy()).unwrap();
+        (p, bytes)
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+}
+
+fn said(o: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+}
+
+#[test]
+fn a_good_backup_stays_when_the_new_one_cannot_be_rehearsed() {
+    let (p, good) = Place::with_good_backup();
+    p.document("g2", b"later");
+    // The rehearsal has nowhere to open the copy: its directory is a file.
+    let blocked = p.0.join("no-directory");
+    std::fs::write(&blocked, b"").unwrap();
+    let o = p.command(&p.store(), &blocked, &["backup", p.copy().to_str().unwrap()]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("the copy did not open as a store"), "the expected reason: {}", said(&o));
+    assert!(std::fs::read(p.copy()).unwrap() == good, "the good backup is untouched");
+    assert_eq!(p.beside_the_copy(), ["copy.sqlite"], "no working file is left");
+}
+
+#[test]
+fn a_good_backup_stays_when_the_store_has_become_empty() {
+    let (p, good) = Place::with_good_backup();
+    std::fs::remove_file(p.store()).unwrap();
+    for end in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(p.0.join(format!("store.sqlite{end}")));
+    }
+    p.account("anna");
+    let o = p.backup();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("the backup held no documents"), "{}", said(&o));
+    assert!(std::fs::read(p.copy()).unwrap() == good, "the good backup is untouched");
+    assert_eq!(p.beside_the_copy(), ["copy.sqlite"], "no working file is left");
+}
+
+#[test]
+fn a_failed_first_backup_leaves_nothing_behind() {
+    let p = Place::new();
+    p.account("anna");
+    p.document("g1", b"abcdefgh");
+    let blocked = p.0.join("no-directory");
+    std::fs::write(&blocked, b"").unwrap();
+    let o = p.command(&p.store(), &blocked, &["backup", p.copy().to_str().unwrap()]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert_eq!(p.beside_the_copy(), Vec::<String>::new(),
+               "a copy that proved nothing does not lie there under the name of a backup");
+}
+
+#[test]
+fn a_store_that_is_not_there_is_not_made_by_a_command_that_reads_it() {
+    let (p, good) = Place::with_good_backup();
+    let nowhere = p.0.join("nowhere.sqlite");
+    let copy = p.copy();
+    for words in [vec!["backup", copy.to_str().unwrap()], vec!["account-remove", "anna"],
+                  vec!["reset", "anna"], vec!["devices", "anna"]] {
+        let o = p.command(&nowhere, &p.0.join("tmp"), &words).output().unwrap();
+        assert_eq!(o.status.code(), Some(2), "{words:?}: {}", said(&o));
+        assert!(said(&o).contains("there is no store at"), "{words:?}: {}", said(&o));
+        assert!(!nowhere.exists(), "{words:?} made a store");
+    }
+    assert!(std::fs::read(&copy).unwrap() == good, "the good backup is untouched");
+    let made: Vec<String> = std::fs::read_dir(&p.0).unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("nowhere")).collect();
+    assert!(made.is_empty(), "nothing is laid beside it: {made:?}");
+}
+
+#[test]
+fn an_account_whose_documents_cannot_be_read_is_not_removed() {
+    let p = Place::new();
+    p.account("anna");
+    p.unreadable_document();
+    let o = p.run(&["account-remove", "anna"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("the documents could not be read"), "the expected reason: {}", said(&o));
+    assert!(said(&o).contains("nothing removed"), "{}", said(&o));
+    assert_eq!(p.accounts(), 1, "the account is still there");
+}
+
+#[test]
+fn an_account_without_documents_is_not_removed_when_its_backup_is_not_there() {
+    let p = Place::new();
+    p.account("anna");
+    let blocked = p.0.join("no-directory");
+    std::fs::write(&blocked, b"").unwrap();
+    let o = p.command(&p.store(), &blocked, &["account-remove", "anna"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("the safety backup did not verify"), "{}", said(&o));
+    assert_eq!(p.accounts(), 1, "the account is still there");
+}
+
+// What has to keep getting through.
+
+#[test]
+fn backing_up_twice_to_the_same_path_replaces_the_first() {
+    let (p, first) = Place::with_good_backup();
+    p.document("g2", b"later");
+    let o = p.backup();
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert!(said(&o).contains("fits: 2 documents"), "{}", said(&o));
+    assert!(std::fs::read(p.copy()).unwrap() != first, "the new one is in place");
+    let back = Store::open(p.copy().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    assert_eq!(back.sizes().unwrap().len(), 2);
+    assert_eq!(p.beside_the_copy().iter().filter(|n| !n.starts_with("copy.sqlite")).count(), 0);
+}
+
+#[test]
+fn an_empty_store_still_lays_down_its_first_copy_and_says_it_measured_nothing() {
+    let p = Place::new();
+    p.account("anna");
+    let o = p.backup();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).contains("the backup held no documents"), "{}", said(&o));
+    assert_eq!(p.beside_the_copy(), ["copy.sqlite"]);
+}
+
+#[test]
+fn an_account_without_documents_is_removed_and_its_backup_is_there() {
+    let p = Place::new();
+    p.account("anna");
+    let o = p.run(&["account-remove", "anna"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert_eq!(p.accounts(), 0);
+    let kept = std::fs::read_dir(&p.0).unwrap()
+        .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains(".before-remove-anna-"))
+        .count();
+    assert_eq!(kept, 1, "the backup it names exists");
+}
+
+#[test]
+fn an_account_with_documents_is_removed_after_a_backup_that_passed() {
+    let (p, _) = Place::with_good_backup();
+    let o = p.run(&["account-remove", "anna"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert!(said(&o).contains("documents dropped: 1"), "{}", said(&o));
+    assert_eq!(p.accounts(), 0);
+}
