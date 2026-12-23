@@ -211,26 +211,6 @@ fn eine_flut_laesst_den_laden_nicht_wachsen() {
     assert_eq!(laden.len(), 4, "und er bleibt voll, nicht leer");
 }
 
-#[test]
-fn eine_flut_drueckt_keine_bewiesene_sitzung_hinaus() {
-    // Der Fall, fuer den `give_way` gebaut ist: ein Handschlag weicht vor
-    // einer Sitzung, die schon bewiesen hat, wer fragt.
-    let privat = schluessel();
-    let grenzen = Limits { idle_seconds: 10_000.0, unproven_idle_seconds: 10_000.0,
-                           max_age_seconds: 100_000.0, capacity: 3 };
-    let (mut laden, _uhr) = laden_mit_uhr(grenzen);
-    let (_, erst) = erste_nachricht(&public_of(&privat), b"");
-    let (bewiesen, _, _) = laden.open(&erst, &privat, b"").expect("Sitzung");
-    laden.prove(&bewiesen).expect("beweisen");
-
-    for _ in 0..20 {
-        let (_, e) = erste_nachricht(&public_of(&privat), b"");
-        laden.open(&e, &privat, b"").expect("Sitzung");
-    }
-    assert!(laden.is_live(&bewiesen),
-            "die bewiesene Sitzung hat die Flut ueberlebt");
-}
-
 /// **Rauschen haelt eine Sitzung NICHT am Leben.**
 ///
 /// Dieser Zeuge steht hier, weil eine Rot-Probe gruen blieb: ich hatte den

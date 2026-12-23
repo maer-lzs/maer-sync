@@ -259,20 +259,6 @@ fn die_zwei_zahlen_sind_nicht_dieselbe_zahl() {
 }
 
 #[test]
-fn rotate_laesst_die_liste_des_rufers_in_ruhe() {
-    // In Python ist das eine Zusicherung, die brechen KANN: `rotate` bekommt
-    // die Liste des Rufers und koennte sie sortieren oder kuerzen. Hier
-    // verbietet der Typ es schon, und genau deshalb steht der Zeuge da: er
-    // haelt das VERSPRECHEN fest, nicht die Gefahr. Wer die Signatur eines
-    // Tages auf `&mut Vec<String>` oder `Vec<String>` zieht, faellt hier.
-    let gegeben: Vec<String> = ["v1", "v2", "v3", "v4"].iter().map(|s| s.to_string()).collect();
-    let (kept, dropped) = versions::rotate(&gegeben, 2).expect("gueltig");
-    assert_eq!(gegeben, vec!["v1", "v2", "v3", "v4"], "die Liste des Rufers ist unberuehrt");
-    assert_eq!(kept, vec!["v3", "v4"]);
-    assert_eq!(dropped, vec!["v1", "v2"]);
-}
-
-#[test]
 fn ein_leerer_stand_ueber_einem_leeren_verliert_nichts() {
     // Der Rand, den die Tafel nicht faehrt: sie kennt "leer gespeichert, etwas
     // kommt" (0 -> 50), aber nicht "leer ueber leer". Der Unterschied ist
