@@ -441,13 +441,15 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         }
 
         // Inside a session the first line shows who listens. Until it is here,
-        // the socket is a stranger's, and a stranger does not keep a place.
+        // the socket is a stranger's, and a stranger does not keep a place. The
+        // wait ends once: a ping is no line, and buys no time.
+        let end = tokio::time::Instant::now() + load::FIRST_LINE_WAIT;
         let mut known = horcher.besitzer().is_some();
         let mut written = false;
         loop {
             let next = async {
                 if known { liest.next().await } else {
-                    tokio::time::timeout(load::FIRST_LINE_WAIT, liest.next()).await.unwrap_or(None)
+                    tokio::time::timeout_at(end, liest.next()).await.unwrap_or(None)
                 }
             };
             // The writer ends when an announcement closed this socket. Then the
