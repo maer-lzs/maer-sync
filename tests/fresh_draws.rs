@@ -192,6 +192,9 @@ fn every_stored_form_has_a_salt_of_its_own() {
 fn a_one_time_password_is_drawn_at_every_place_and_for_every_reset() {
     let drawn: Vec<_> = (0..24).map(|_| einmal_passwort().unwrap().into_bytes()).collect();
     every_place_moves("the one-time password", &drawn);
+    // Of 2400 letters one of the 22 is missing by chance once in 10^47.
+    let letters: std::collections::BTreeSet<u8> = (0..100).flat_map(|_| einmal_passwort().unwrap().into_bytes()).collect();
+    assert!(letters.iter().eq(maer_sync::authorization::EINMAL_ALPHABET), "every letter of the alphabet: {letters:?}");
     let mut h = Host::new();
     let mut reset = || h.app.store.zuruecksetzen("anna").unwrap().unwrap();
     assert_ne!(reset(), reset());

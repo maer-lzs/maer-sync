@@ -12,7 +12,7 @@
 //! itself, and one that is not quite Noise does so perfectly.
 
 use maer_sync::authorization::zufall;
-use maer_sync::handshake::HandshakeState;
+use maer_sync::handshake::{HandshakeState, SymmetricState};
 use maer_sync::identity::public_of;
 
 fn schluessel() -> [u8; 32] {
@@ -88,4 +88,26 @@ fn the_counter_moves_so_no_nonce_holds_twice() {
     // of the two sides could run apart and the case would still be green.
     assert_eq!(hin_lesen.decrypt_with_ad(b"", &erst).expect("erste"), b"gleich");
     assert_eq!(hin_lesen.decrypt_with_ad(b"", &dann).expect("zweite"), b"gleich");
+}
+
+/// As the framework says: a short name is filled up with zeros and not hashed.
+/// Both names of this service are longer or exactly as long, so no vector asks.
+#[test]
+fn a_short_name_of_a_pattern_is_filled_up_with_zeros() {
+    let mut filled = [0u8; 32];
+    filled[..5].copy_from_slice(b"Noise");
+    assert_eq!(SymmetricState::new(b"Noise").h, filled);
+}
+
+/// A message that does not open is no part of the handshake: what both sides
+/// have agreed on so far stays, and the right one still opens.
+#[test]
+fn a_message_that_does_not_open_leaves_what_was_agreed() {
+    let mut two = [0, 1].map(|_| { let mut s = SymmetricState::new(b"Noise"); s.mix_key(&[7; 32]); s });
+    let sealed = two[0].encrypt_and_hash(b"hello").unwrap();
+    let before = two[1].h;
+    assert!(two[1].decrypt_and_hash(&[0; 21]).is_err());
+    assert_eq!(two[1].h, before);
+    assert_eq!(two[1].decrypt_and_hash(&sealed).unwrap(), b"hello");
+    assert_eq!(two[0].h, two[1].h);
 }

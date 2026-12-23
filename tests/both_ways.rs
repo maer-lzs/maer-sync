@@ -102,6 +102,7 @@ fn what_an_envelope_may_bring_is_the_same_on_both_ways() {
         };
         assert_eq!(may(&mut h, None), (SMALL_BODY, false), "{carried}: a handshake");
         assert_eq!(may(&mut h, Some(&s.name)), (max, false), "{carried}: a fresh session may begin with a document");
+        assert_eq!(may(&mut h, Some("nobody")), (max, false), "{carried}: a name nobody has shows nobody");
         assert_eq!(h.ask(&mut s, "GET", "/v1/docs/stands", Some(&token), b"").0, 200);
         assert_eq!(may(&mut h, Some(&s.name)), (max, true), "{carried}: a token was taken in it");
     }

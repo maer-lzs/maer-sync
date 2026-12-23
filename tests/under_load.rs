@@ -169,7 +169,7 @@ fn an_attempt_that_ends_frees_one_place_and_leaves_nothing_behind() {
         }
         for ended in 1..=limit {
             v.end(&name(of_address, ended - 1), "a");
-            if ended == limit / 2 {
+            if ended == limit / 2 || ended == limit - 1 {
                 for n in 0..ended { assert_eq!(v.begin(&name(of_address, n), "a", 0.0), Entry::Open, "{n} of {ended}"); }
                 assert_eq!(v.begin(&name(of_address, limit), "a", 0.0), Entry::Busy);
                 for n in 0..ended { v.end(&name(of_address, n), "a"); }
@@ -197,6 +197,11 @@ fn names_and_addresses_that_only_grow_meet_their_cap() {
     names.fehlschlag("one more", "a", 0.0);
     addresses.fehlschlag("anna", "one more", 0.0);
     assert_eq!((held(&names), held(&addresses)), ((DECKEL / 2 + 1, 1), (DECKEL / 2 + 1, DECKEL / 2 + 1)));
+    // Those whose window ends now go first, and then nobody else has to.
+    let mut over = Versuche::neu();
+    for n in 0..DECKEL { over.fehlschlag(&format!("n{n}"), "a", 0.0); }
+    over.fehlschlag("one more", "a", FENSTER_S);
+    assert_eq!(over.anzahl(), 1);
 }
 
 #[test]

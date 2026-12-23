@@ -163,9 +163,25 @@ fn an_empty_secret_is_none() {
 }
 
 #[test]
+fn a_proof_of_another_length_is_not_stored() {
+    for length in [0, 31, 33] { assert!(az::hash_proof(&vec![1; length], &[0u8; 16]).is_err(), "{length}"); }
+}
+
+/// The derivation counts in powers of two. A form that names another number was
+/// not made here, and reading it as the next power below would confirm it.
+#[test]
+fn a_form_whose_number_is_no_power_of_two_fits_nothing() {
+    let mut key = [0u8; 32];
+    scrypt::scrypt(b"hello", &[5; 16], &scrypt::Params::new(4, 8, 1).unwrap(), &mut key).unwrap();
+    let form = |n: u32| format!("scrypt${n}$8$1${}${}", az::hex(&[5; 16]), az::hex(&key));
+    assert!(az::secret_matches(&form(16), "hello"), "or this measures nothing");
+    for n in [0, 1, 17, 48] { assert!(!az::secret_matches(&form(n), "hello"), "{n}"); }
+}
+
+#[test]
 fn hex_that_is_cut_off_or_foreign_is_no_bytes_at_all() {
     assert_eq!(az::hex_lesen(&az::hex(&[0, 1, 171, 255])), Some(vec![0, 1, 171, 255]));
-    for bad in ["abc", "0", "0g", "+1", "\u{e4}"] {
+    for bad in ["abc", "0", "0g", "g0", "+1", "\u{e4}"] {
         assert_eq!(az::hex_lesen(bad), None, "{bad:?}");
     }
     // An empty key would equal an empty derivation.

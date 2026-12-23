@@ -156,6 +156,7 @@ fn two_sessions_never_share_a_name() {
 #[test]
 fn a_name_nobody_made_is_unknown() {
     let mut laden = SessionStore::new();
+    assert!(laden.is_empty());
     assert!(matches!(laden.unseal("gibtsnicht", b"egal", b""),
                      Err(SitzungsFehler::Unbekannt(_))));
     assert!(matches!(laden.seal("gibtsnicht", b"egal", b""),
@@ -220,6 +221,29 @@ fn noise_does_not_keep_a_session_alive() {
     let brief = hin.encrypt_with_ad(b"", b"echt").expect("siegeln");
     assert!(matches!(laden.unseal(&name, &brief, b""), Err(SitzungsFehler::Unbekannt(_))),
             "der Unsinn darf die Frist NICHT gestellt haben");
+}
+
+/// Two sockets may listen in one session. The one that leaves does not take the
+/// session from the one that stays.
+#[test]
+fn a_session_is_held_until_the_last_of_its_listeners_has_left() {
+    let privat = schluessel();
+    let grenzen = Limits { idle_seconds: 50.0, unproven_idle_seconds: 50.0,
+                           max_age_seconds: 10_000.0, capacity: 8 };
+    let (mut laden, uhr) = laden_mit_uhr(grenzen);
+    let (_, erst) = erste_nachricht(&public_of(&privat), b"");
+    let (name, _, _) = laden.open(&erst, &privat, b"").expect("Sitzung");
+    assert!(!laden.is_empty());
+    laden.hold(&name);
+    laden.hold(&name);
+    laden.let_go(&name);
+    uhr.stellen(2000.0);
+    assert!(laden.is_live(&name), "one of them still listens");
+    laden.let_go(&name);
+    uhr.stellen(2049.0);
+    assert!(laden.is_live(&name), "the silence begins with the last one that leaves");
+    uhr.stellen(2050.0);
+    assert!(!laden.is_live(&name));
 }
 
 /// The short limit is for a handshake that has not proven anything yet: it is to

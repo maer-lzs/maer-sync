@@ -47,8 +47,31 @@ impl hyper::body::Body for Sends {
     }
 }
 
-/// One witness, so nothing else in this program allocates beside it.
+/// What a refusal takes where nothing may be compared is what a comparison
+/// takes. The memory of a derivation is its cost, so this tells without a clock
+/// that the time does not give the case away.
+fn a_refusal_without_a_comparison_costs_what_one_with_it_costs() {
+    use maer_sync::authorization::{secret_matches, zeit_verbrauchen};
+    let most = |f: &dyn Fn()| {
+        let before = HELD.load(Ordering::SeqCst);
+        MOST.store(before, Ordering::SeqCst);
+        f();
+        MOST.load(Ordering::SeqCst) - before
+    };
+    let form = format!("scrypt$32768$8$1${}${}", "05".repeat(16), "06".repeat(32));
+    let compared = most(&|| assert!(!secret_matches(&form, "wrong")));
+    let spent = most(&zeit_verbrauchen);
+    assert!(compared >= 32 << 20, "{compared} bytes: nothing was derived");
+    assert!(compared.abs_diff(spent) < 1 << 20, "{compared} bytes against {spent}");
+}
+
+/// One witness for both, so nothing else in this program allocates beside it.
 #[test]
+fn what_is_counted_at_the_allocator_stays_small_and_even() {
+    announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_itself();
+    a_refusal_without_a_comparison_costs_what_one_with_it_costs();
+}
+
 fn announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_itself() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
     runtime.block_on(async {

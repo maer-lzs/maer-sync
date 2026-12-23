@@ -228,3 +228,11 @@ fn a_value_that_looks_like_a_masked_one_is_told_apart_from_it() {
     assert_ne!(said(&masked), masked, "a name that spells out the mask");
     assert_ne!(said("a\\b"), said("a\\\\b"));
 }
+
+#[test]
+fn a_value_that_is_cut_says_by_how_much() {
+    use maer_sync::protokoll::field;
+    for (length, end) in [(200, ""), (201, "...1-more"), (250, "...50-more")] {
+        assert_eq!(field(&"n".repeat(length)), "n".repeat(200) + end, "{length}");
+    }
+}
