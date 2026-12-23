@@ -172,6 +172,11 @@ impl SessionStore {
         Ok(())
     }
 
+    /// Whether this session is alive and has shown who asks.
+    pub fn is_proven(&mut self, name: &str) -> bool {
+        self.lebende(name).map(|z| z.proven).unwrap_or(false)
+    }
+
     // ------------------------------------------------------- Hauswirtschaft
 
     fn als_zeilen(&self) -> Vec<Sitzung> {

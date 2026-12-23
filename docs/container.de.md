@@ -311,13 +311,15 @@ und `restart` 502 ms, Exit-Code 143. Das Init ist das, das Docker mitliefert
 (`docker-init`), kein Paket im Abbild. **Wenn du das Abbild ohne Compose
 startest, gib `--init` mit.**
 
-**`mem_limit: 256m` ist absichtlich hoch.** Gemessen an der Kopie mit 78
+**`mem_limit: 384m` ist absichtlich hoch.** Gemessen an der Kopie mit 78
 Dokumenten: etwa 8 MB in Gebrauch, eine Spitze von 16,9 MB einschließlich
 einer Sicherung. Die Grenze bleibt hoch, weil ein einzelner Schreibvorgang so
 groß sein darf wie `MAER_SYNC_MAX_BODY_BYTES` (64 MiB) und im Arbeitsspeicher
-gehalten wird, bevor er beurteilt wird. Eine Grenze nahe am gemessenen
-Gebrauch würde den Dienst beim ersten großen Schreibvorgang anhalten, der
-völlig berechtigt ist.
+gehalten wird, bevor er beurteilt wird. Der Dienst hält höchstens 64 MiB an
+Körpern von Rufern, die er noch nicht kennt, und noch einmal so viel von
+angemeldeten Geräten; darüber antwortet er `503` mit `Retry-After`. Die Suite
+misst den vollsten Fall gegen diese Zeile. **Wer `MAER_SYNC_MAX_BODY_BYTES`
+anhebt, hebt die Grenze um das Fünffache des Unterschieds an.**
 
 ### Die Suite und das Abbild
 

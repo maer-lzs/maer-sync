@@ -83,7 +83,7 @@ services:
     # version 6. The limit stays high anyway, because a single write may be as
     # large as MAER_SYNC_MAX_BODY_BYTES (64 MiB) and is held in memory before it
     # is judged.
-    mem_limit: 256m
+    mem_limit: 384m
     pids_limit: 128
 
   # The fetch program of the catalog index: the only writer of the catalog,

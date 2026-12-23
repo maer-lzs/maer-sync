@@ -33,7 +33,9 @@ know about it.
 - **A password change withdraws every other token of the owner**, and a
   device holding one is told why (`X-Maer-Refusal: password-changed`).
 - **Ten failed attempts per owner name and address in fifteen minutes**, and
-  the next one is `429` with `Retry-After`. See step 7 for the address.
+  the next one is `429` with `Retry-After`. Sixty from one address over all
+  names do the same. A sign-in that succeeds never counts, so a household
+  behind one address signs in as before. See step 7 for the address.
 - **`reset <owner>` makes a one-time password and shows it once.** It signs
   nobody in (`428`); it only lets a device set a new password, and every
   token of the account is withdrawn. The operator knows it, which is exactly

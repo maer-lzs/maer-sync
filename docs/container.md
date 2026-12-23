@@ -299,11 +299,14 @@ code 137. Measured with it: `stop` took 409 ms and `restart` 502 ms, exit code
 143. The init is the one Docker ships (`docker-init`), not a package in the
 image. **If you run the image without Compose, pass `--init`.**
 
-**`mem_limit: 256m` is high on purpose.** Measured against the copy with 78 documents:
+**`mem_limit: 384m` is high on purpose.** Measured against the copy with 78 documents:
 about 8 MB in use, a peak of 16.9 MB including a backup. The limit stays high
 because a single write may be as large as `MAER_SYNC_MAX_BODY_BYTES` (64 MiB)
-and is held in memory before it is judged. A limit near the measured use
-would stop the service on the first large write that is entirely legitimate.
+and is held in memory before it is judged. The service holds at most 64 MiB of
+bodies from callers it does not know yet and as much again from signed-in
+devices, and answers `503` with `Retry-After` beyond that; the suite measures
+the fullest case against this line. **If you raise `MAER_SYNC_MAX_BODY_BYTES`,
+raise the limit by five times the difference.**
 
 ### The suite and the image
 

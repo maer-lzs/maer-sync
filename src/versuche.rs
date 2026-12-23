@@ -38,6 +38,22 @@ pub const GRENZE: u32 = 10;
 /// Wie lang ein Fenster ist, in Sekunden.
 pub const FENSTER_S: f64 = 15.0 * 60.0;
 
+/// How many failed attempts one ADDRESS has in a window, over all names. High
+/// enough for a household behind one address, and a sign-in that succeeds
+/// never counts.
+pub const PER_ADDRESS: u32 = 60;
+
+/// What an attempt meets before anything is derived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    /// It may derive. `end` has to follow, whatever comes of it.
+    Open,
+    /// Too many failed attempts; so many seconds until the next one is taken.
+    Locked(u64),
+    /// As many attempts are under way as may still fail. Ask again shortly.
+    Busy,
+}
+
 /// Wie viele Paare hoechstens gefuehrt werden. Die Menge waechst mit jedem
 /// neuen Namen, den ein Ratender versucht; ohne Deckel waere die Grenze
 /// selbst der Weg, den Speicher des Wirts zu fuellen.
@@ -52,67 +68,120 @@ struct Stand {
 #[derive(Debug, Default)]
 pub struct Versuche {
     paare: HashMap<(String, String), Stand>,
+    addresses: HashMap<String, Stand>,
+    /// Attempts between `begin` and `end`, per pair and per address. They
+    /// count towards both limits, or many at once would all pass the check
+    /// before the first of them has failed.
+    under_way: HashMap<(String, String), u32>,
+    under_way_of: HashMap<String, u32>,
+}
+
+/// A name has any length, a key a fixed one.
+fn pair(konto: &str, adresse: &str) -> (String, String) {
+    (crate::authorization::token_digest(konto), adresse.to_string())
+}
+
+fn locked(s: Option<&Stand>, limit: u32, jetzt: f64) -> Option<u64> {
+    let s = s?;
+    let ende = s.beginn + FENSTER_S;
+    (s.fehler >= limit && jetzt < ende).then(|| (ende - jetzt).ceil().max(1.0) as u64)
+}
+
+fn failed(s: Option<&Stand>, jetzt: f64) -> u32 {
+    s.filter(|s| jetzt < s.beginn + FENSTER_S).map(|s| s.fehler).unwrap_or(0)
+}
+
+fn one_less<K: std::hash::Hash + Eq>(m: &mut HashMap<K, u32>, k: &K) {
+    match m.get_mut(k) {
+        Some(n) if *n > 1 => *n -= 1,
+        _ => { m.remove(k); }
+    }
 }
 
 impl Versuche {
     pub fn neu() -> Self { Self::default() }
+
+    /// Whether an attempt may derive now, and if so, it is under way.
+    pub fn begin(&mut self, konto: &str, adresse: &str, jetzt: f64) -> Entry {
+        if let Some(s) = self.gesperrt(konto, adresse, jetzt) {
+            return Entry::Locked(s);
+        }
+        let k = pair(konto, adresse);
+        let mine = self.under_way.get(&k).copied().unwrap_or(0);
+        let here = self.under_way_of.get(adresse).copied().unwrap_or(0);
+        if failed(self.paare.get(&k), jetzt) + mine >= GRENZE
+            || failed(self.addresses.get(adresse), jetzt) + here >= PER_ADDRESS
+        {
+            return Entry::Busy;
+        }
+        self.under_way.insert(k, mine + 1);
+        self.under_way_of.insert(adresse.to_string(), here + 1);
+        Entry::Open
+    }
+
+    /// The attempt is over. What came of it is said with `erfolg` or
+    /// `fehlschlag`, or not at all when it measured nothing.
+    pub fn end(&mut self, konto: &str, adresse: &str) {
+        one_less(&mut self.under_way, &pair(konto, adresse));
+        one_less(&mut self.under_way_of, &adresse.to_string());
+    }
 
     /// Wie lange das Paar noch gesperrt ist, in ganzen Sekunden, oder nichts.
     ///
     /// Aufgerundet: eine Antwort `Retry-After: 0` hiesse "sofort", und ein
     /// Geraet, das sofort wiederholt, traefe noch die Sperre.
     pub fn gesperrt(&self, konto: &str, adresse: &str, jetzt: f64) -> Option<u64> {
-        let s = self.paare.get(&(konto.to_string(), adresse.to_string()))?;
-        let ende = s.beginn + FENSTER_S;
-        if s.fehler >= GRENZE && jetzt < ende {
-            Some((ende - jetzt).ceil().max(1.0) as u64)
-        } else {
-            None
-        }
+        let of_pair = locked(self.paare.get(&pair(konto, adresse)), GRENZE, jetzt);
+        let of_address = locked(self.addresses.get(adresse), PER_ADDRESS, jetzt);
+        of_pair.max(of_address)
     }
 
     /// Ein Fehlversuch. Ein abgelaufenes Fenster faengt neu an.
     pub fn fehlschlag(&mut self, konto: &str, adresse: &str, jetzt: f64) {
         if self.paare.len() >= DECKEL {
-            self.aufraeumen(jetzt);
+            make_room(&mut self.paare, GRENZE, jetzt);
         }
-        let s = self.paare.entry((konto.to_string(), adresse.to_string()))
-            .or_insert(Stand { beginn: jetzt, fehler: 0 });
-        if jetzt >= s.beginn + FENSTER_S {
-            *s = Stand { beginn: jetzt, fehler: 0 };
+        if self.addresses.len() >= DECKEL {
+            make_room(&mut self.addresses, PER_ADDRESS, jetzt);
         }
-        s.fehler = s.fehler.saturating_add(1);
+        let fresh = Stand { beginn: jetzt, fehler: 0 };
+        for s in [self.paare.entry(pair(konto, adresse)).or_insert(fresh),
+                  self.addresses.entry(adresse.to_string()).or_insert(fresh)] {
+            if jetzt >= s.beginn + FENSTER_S {
+                *s = fresh;
+            }
+            s.fehler = s.fehler.saturating_add(1);
+        }
     }
 
-    /// Eine gelungene Anmeldung setzt das Paar zurueck.
+    /// A sign-in that succeeds clears the pair. The count of the
+    /// address stays: whoever has an account of their own could clear it.
     pub fn erfolg(&mut self, konto: &str, adresse: &str) {
-        self.paare.remove(&(konto.to_string(), adresse.to_string()));
+        self.paare.remove(&pair(konto, adresse));
     }
 
     /// Wie viele Paare gefuehrt werden. Fuer Zeugen.
     pub fn anzahl(&self) -> usize { self.paare.len() }
 
-    /// Erst die abgelaufenen Fenster, und reicht das nicht, die aeltesten.
-    ///
-    /// Die zweite Stufe laesst einen Ratenden die Sperre eines anderen Paares
-    /// verdraengen, wenn er sehr viele Namen durchprobiert. Das ist der Preis
-    /// des Deckels, und er ist kleiner als ein Wirt ohne Speicher.
-    fn aufraeumen(&mut self, jetzt: f64) {
-        self.paare.retain(|_, s| jetzt < s.beginn + FENSTER_S);
-        if self.paare.len() >= DECKEL {
-            // Ungesperrte vor gesperrten, und je die aeltesten zuerst. Ein
-            // gesperrtes Paar ist fast immer das aelteste; ginge es zuerst,
-            // kaeme ein Gesperrter frei, indem er den Deckel mit neuen Namen
-            // fuellt.
-            let mut nach_alter: Vec<((String, String), bool, f64)> = self.paare.iter()
-                .map(|(k, s)| (k.clone(), s.fehler >= GRENZE, s.beginn)).collect();
-            nach_alter.sort_by(|a, b| a.1.cmp(&b.1)
-                .then(a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal)));
-            let weg = self.paare.len() - DECKEL / 2;
-            for (k, _, _) in nach_alter.into_iter().take(weg) {
-                self.paare.remove(&k);
-            }
-        }
+}
+
+/// First the windows that have run out, and if that is not enough, the oldest.
+///
+/// The second step lets somebody who tries very many names push out the count
+/// of another. That is the price of the cap, and it is smaller than a host
+/// without memory. Those that are not locked go before those that are: a locked
+/// one is almost always the oldest, and would otherwise free itself by filling
+/// the cap with new names.
+fn make_room<K: Clone + std::hash::Hash + Eq>(m: &mut HashMap<K, Stand>, limit: u32, jetzt: f64) {
+    m.retain(|_, s| jetzt < s.beginn + FENSTER_S);
+    if m.len() < DECKEL {
+        return;
+    }
+    let mut by_age: Vec<(K, bool, f64)> = m.iter()
+        .map(|(k, s)| (k.clone(), s.fehler >= limit, s.beginn)).collect();
+    by_age.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)));
+    for (k, _, _) in by_age.into_iter().take(m.len() - DECKEL / 2) {
+        m.remove(&k);
     }
 }
 

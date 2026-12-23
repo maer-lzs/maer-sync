@@ -1,0 +1,469 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+//! One caller does not hold up the others, and a stranger takes little of the
+//! host. Decided without a wire; `under_load_wire.rs` runs the binary.
+
+use maer_sync::authorization::{derivations, zufall};
+use maer_sync::frames::{pack, unpack};
+use maer_sync::handshake::{CipherState, HandshakeState};
+use maer_sync::identity::{fingerprint, public_of};
+use maer_sync::load::{read, NotRead, Pace, Places, Pot, PIECE, SIGN_IN_BODY, SMALL_BODY};
+use maer_sync::signin::Offer;
+use maer_sync::store::{Store, DEFAULT_KEEP};
+use maer_sync::versuche::{adresse_aus, Entry, Versuche, GRENZE, PER_ADDRESS};
+use maer_sync::wege::{Anfrage, Antwort, App, Parked, Step};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+const SECRET: &str = "a long enough secret";
+const HERE: &str = "203.0.113.7:40000";
+
+struct Host {
+    app: App,
+    key: [u8; 32],
+}
+
+struct Session {
+    name: String,
+    send: CipherState,
+    receive: CipherState,
+}
+
+impl Host {
+    fn new() -> Self {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!("under-load-{}-{}.sqlite", std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let _ = std::fs::remove_file(&path);
+        let mut store = Store::open(path.to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        store.create_account("anna", SECRET).unwrap();
+        store.decoy().unwrap();
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&zufall(32).unwrap());
+        let print = fingerprint(&public_of(&key)).unwrap();
+        Host { app: App::neu(store).mit_kennung(key, &print), key }
+    }
+
+    fn session(&mut self) -> Session {
+        let mut device = HandshakeState::new(true, b"", None, Some(public_of(&self.key)), None).unwrap();
+        let first = device.write_message(b"").unwrap();
+        let Step::Done(answer) = self.app.begin(outer(&first, None)) else { panic!("a handshake derives nothing") };
+        assert_eq!(answer.status, 200);
+        device.read_message(&answer.body).unwrap();
+        let (send, receive) = device.split();
+        Session { name: answer.kopf("x-maer-session").unwrap().to_string(), send, receive }
+    }
+
+    fn step(&mut self, s: &mut Session, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> Step {
+        let mut headers = json!({ "x-maer-format": "1" });
+        if let Some(t) = token {
+            headers["authorization"] = json!(format!("Bearer {t}"));
+        }
+        let frame = pack(&json!({ "method": method, "target": target, "headers": headers }), body).unwrap();
+        let sealed = s.send.encrypt_with_ad(b"", &frame).unwrap();
+        self.app.begin(outer(&sealed, Some(&s.name)))
+    }
+
+    /// A request inside a session that is answered at once.
+    fn ask(&mut self, s: &mut Session, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> (u16, Value) {
+        match self.step(s, method, target, token, body) {
+            Step::Done(a) => open(s, &a),
+            Step::Derive(p) => { let a = self.derive(p); open(s, &a) }
+        }
+    }
+
+    fn park(&mut self, s: &mut Session, body: Value) -> Box<Parked> {
+        match self.step(s, "POST", "/v1/token", None, body.to_string().as_bytes()) {
+            Step::Derive(p) => p,
+            Step::Done(a) => panic!("answered at once: {:?}", open(s, &a)),
+        }
+    }
+
+    fn derive(&mut self, mut p: Box<Parked>) -> Antwort {
+        let checked = p.check.take().unwrap().derive();
+        self.app.finish(*p, Some(checked))
+    }
+
+    fn token(&mut self) -> String {
+        let mut s = self.session();
+        let (status, said) = self.ask(&mut s, "POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
+        assert_eq!(status, 200, "{said}");
+        said["token"].as_str().unwrap().to_string()
+    }
+}
+
+fn outer(body: &[u8], session: Option<&str>) -> Anfrage {
+    let mut a = Anfrage::neu("POST", "/v1/session").mit_koerper(body);
+    a.client = Some(HERE.into());
+    match session { Some(n) => a.mit_kopf("x-maer-session", n), None => a }
+}
+
+fn open(s: &mut Session, a: &Antwort) -> (u16, Value) {
+    if a.status != 200 {
+        return (a.status, a.als_json().unwrap_or(Value::Null));
+    }
+    let (head, body) = unpack(&s.receive.decrypt_with_ad(b"", &a.body).expect("the answer opens")).unwrap();
+    (head["status"].as_u64().unwrap() as u16, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+fn sign_in(owner: &str, secret: &str) -> Value { json!({ "owner": owner, "secret": secret, "device": "d" }) }
+
+// ------------------------------------------------ The derivation holds nobody
+
+#[test]
+fn while_a_sign_in_is_derived_the_service_answers_others() {
+    let mut h = Host::new();
+    let token = h.token();
+    let (mut a, mut b) = (h.session(), h.session());
+    let parked = h.park(&mut a, sign_in("anna", SECRET));
+
+    assert!(matches!(h.app.begin(Anfrage::neu("GET", "/v1/health")), Step::Done(x) if x.status == 200));
+    let (status, said) = h.ask(&mut b, "PUT", "/v1/doc/stands?scope=g1", Some(&token), b"{\"a\": 1}");
+    assert_eq!(status, 200, "{said}");
+
+    let answer = h.derive(parked);
+    assert_eq!(open(&mut a, &answer).0, 200);
+    // The session of the sign-in goes on where it was, though another answered
+    // in between.
+    assert_eq!(h.ask(&mut a, "GET", "/v1/doc/stands?scope=g1", Some(&token), b"").0, 200);
+}
+
+#[test]
+fn a_password_that_changes_during_the_derivation_brings_no_token() {
+    let mut h = Host::new();
+    let mut s = h.session();
+    let parked = h.park(&mut s, sign_in("anna", SECRET));
+    h.app.store.zuruecksetzen("anna").unwrap().expect("the account is there");
+    let answer = h.derive(parked);
+    assert_eq!(open(&mut s, &answer).0, 401);
+}
+
+#[test]
+fn a_derivation_that_does_not_end_counts_as_nothing_and_frees_its_attempt() {
+    let mut h = Host::new();
+    let mut s = h.session();
+    for _ in 0..GRENZE + 1 {
+        let parked = h.park(&mut s, sign_in("anna", SECRET));
+        let answer = h.app.finish(*parked, None);
+        assert_eq!(open(&mut s, &answer).0, 500);
+    }
+    assert_eq!(h.app.versuche.anzahl(), 0, "nothing was measured, so nothing failed");
+}
+
+#[test]
+fn every_refusal_costs_the_same_derivations() {
+    let mut h = Host::new();
+    let proof = |n: u8| Offer::Proof(vec![n; 32]);
+    let secret = |s: &str| Offer::Secret(s.into());
+    let cost = |h: &mut Host, owner: &str, offer: Offer| {
+        let before = derivations();
+        let check = h.app.store.sign_in_check(owner, "d", offer, None).unwrap();
+        let done = h.app.store.sign_in_finish(check.derive()).unwrap();
+        assert_eq!(done, maer_sync::store::Anmeldung::Abgewiesen);
+        derivations() - before
+    };
+    for (what, owner, offer) in [
+        ("wrong secret", "anna", secret("wrong")), ("empty secret", "anna", secret("")),
+        ("a proof before the move", "anna", proof(1)), ("unknown, secret", "nobody", secret("x")),
+        ("unknown, empty", "nobody", secret("")), ("unknown, proof", "nobody", proof(1)),
+    ] {
+        assert_eq!(cost(&mut h, owner, offer), 1, "{what}");
+    }
+    let change = maer_sync::signin::NewPassword { salt: vec![7; 16], rounds: 600_000, proof: vec![9; 32] };
+    let check = h.app.store.sign_in_check("anna", "d", secret(SECRET), Some(change)).unwrap();
+    h.app.store.sign_in_finish(check.derive()).unwrap();
+    for (what, offer) in [("moved, old secret", secret(SECRET)), ("moved, empty", secret("")), ("moved, wrong proof", proof(1))] {
+        assert_eq!(cost(&mut h, "anna", offer), 1, "{what}");
+    }
+}
+
+// ------------------------------------------------ Attempts per address
+
+#[test]
+fn many_names_from_one_address_meet_a_limit_and_another_address_does_not() {
+    let mut v = Versuche::neu();
+    for n in 0..PER_ADDRESS - 1 {
+        v.fehlschlag(&format!("name{n}"), "a", 0.0);
+    }
+    assert_eq!(v.begin("fresh", "a", 1.0), Entry::Open, "the last attempt before the limit");
+    v.end("fresh", "a");
+    v.fehlschlag("fresh", "a", 1.0);
+    assert!(matches!(v.begin("another", "a", 2.0), Entry::Locked(s) if s > 0));
+    assert_eq!(v.begin("another", "b", 2.0), Entry::Open);
+    assert_eq!(v.begin("another", "a", maer_sync::versuche::FENSTER_S + 1.0), Entry::Open, "the window runs out");
+}
+
+#[test]
+fn a_success_does_not_clear_the_count_of_the_address() {
+    let mut v = Versuche::neu();
+    for n in 0..PER_ADDRESS {
+        v.fehlschlag(&format!("name{n}"), "a", 0.0);
+        v.erfolg("own", "a");
+    }
+    assert!(matches!(v.begin("own", "a", 1.0), Entry::Locked(_)));
+}
+
+#[test]
+fn attempts_under_way_count_before_they_have_failed() {
+    let mut v = Versuche::neu();
+    for _ in 0..GRENZE {
+        assert_eq!(v.begin("anna", "a", 0.0), Entry::Open);
+    }
+    assert_eq!(v.begin("anna", "a", 0.0), Entry::Busy);
+    assert_eq!(v.begin("bodo", "a", 0.0), Entry::Open, "another name is not held up");
+    v.end("anna", "a");
+    assert_eq!(v.begin("anna", "a", 0.0), Entry::Open);
+
+    let mut v = Versuche::neu();
+    for n in 0..PER_ADDRESS {
+        assert_eq!(v.begin(&format!("name{n}"), "a", 0.0), Entry::Open);
+    }
+    assert_eq!(v.begin("one more", "a", 0.0), Entry::Busy);
+    assert_eq!(v.begin("one more", "b", 0.0), Entry::Open);
+}
+
+#[test]
+fn ten_devices_of_a_household_sign_in_from_one_address() {
+    let mut h = Host::new();
+    let address = adresse_aus(Some(HERE), None, &[]);
+    for n in 0..50 {
+        h.app.versuche.fehlschlag(&format!("stranger{n}"), &address, 0.0);
+    }
+    let mut sessions: Vec<Session> = (0..10).map(|_| h.session()).collect();
+    let parked: Vec<_> = sessions.iter_mut().map(|s| h.park(s, sign_in("anna", SECRET))).collect();
+    for (s, p) in sessions.iter_mut().zip(parked) {
+        let answer = h.derive(p);
+        assert_eq!(open(s, &answer).0, 200);
+    }
+}
+
+#[test]
+fn one_ipv6_address_is_one_address_whatever_its_port() {
+    let of = |port: u16| {
+        let peer = std::net::SocketAddr::new("2001:db8::1".parse().unwrap(), port).to_string();
+        adresse_aus(Some(&peer), None, &[])
+    };
+    assert_eq!(of(40000), "2001:db8::1");
+    assert_eq!(of(40000), of(40001));
+}
+
+// ------------------------------------------------ What proves who asks
+
+#[test]
+fn only_an_accepted_token_or_sign_in_proves_a_session() {
+    let mut h = Host::new();
+    let token = h.token();
+    let mut s = h.session();
+    for (method, target, token, body) in [
+        ("POST", "/v1/token", None, "{}"), ("POST", "/v1/password", None, "{}"),
+        ("GET", "/v1/health", Some("made up"), ""), ("GET", "/v1/doc/stands", Some("made up"), ""),
+        ("GET", "/v1/nowhere", Some("made up"), ""), ("GET", "/v1/salt?owner=anna", Some("made up"), ""),
+        ("POST", "/v1/token", Some("made up"), "{\"owner\": \"anna\", \"secret\": \"wrong\"}"),
+    ] {
+        h.ask(&mut s, method, target, token, body.as_bytes());
+        assert!(!h.app.sessions.is_proven(&s.name), "{method} {target}");
+    }
+    h.ask(&mut s, "GET", "/v1/doc/stands", Some(&token), b"");
+    assert!(h.app.sessions.is_proven(&s.name), "a token that is taken does, also for a document that is not there");
+
+    let mut s = h.session();
+    h.ask(&mut s, "POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
+    assert!(h.app.sessions.is_proven(&s.name));
+}
+
+// ------------------------------------------------ Bodies
+
+#[test]
+fn a_sign_in_has_a_small_limit_of_its_own() {
+    let mut h = Host::new();
+    let mut s = h.session();
+    let mut fill = |h: &mut Host, size: usize| {
+        let bare = json!({ "owner": "nobody", "secret": "x", "fill": "" }).to_string().len();
+        let body = json!({ "owner": "nobody", "secret": "x", "fill": "a".repeat(size - bare) }).to_string();
+        assert_eq!(body.len(), size);
+        h.ask(&mut s, "POST", "/v1/token", None, body.as_bytes()).0
+    };
+    assert_eq!(fill(&mut h, SIGN_IN_BODY), 401, "read and refused for what it says");
+    assert_eq!(fill(&mut h, SIGN_IN_BODY + 1), 413);
+}
+
+#[test]
+fn what_a_request_may_bring_depends_on_who_asks() {
+    let mut h = Host::new();
+    let token = h.token();
+    let mut s = h.session();
+    let max = h.app.max_body_bytes;
+    let may = |h: &mut Host, method: &str, path: &str, k: &str, v: &str| {
+        let a = h.app.allowance(method, path, &[(k.to_string(), v.to_string())].into());
+        (a.limit, a.proven)
+    };
+    assert_eq!(may(&mut h, "POST", "/v1/session", "x", ""), (SMALL_BODY, false), "a handshake");
+    assert_eq!(may(&mut h, "POST", "/v2/session", "x", ""), (SMALL_BODY, false), "a hybrid handshake");
+    assert_eq!(may(&mut h, "POST", "/v1/token", "x", ""), (SMALL_BODY, false));
+    assert_eq!(may(&mut h, "GET", "/v1/doc/stands", "x", ""), (SMALL_BODY, false));
+    assert_eq!(may(&mut h, "POST", "/v1/session", "x-maer-session", &s.name), (max, false), "a fresh session may begin with a document");
+    assert_eq!(may(&mut h, "PUT", "/v1/doc/stands", "authorization", "Bearer made up"), (max, false));
+    assert_eq!(may(&mut h, "PUT", "/v1/doc/stands", "authorization", &format!("Bearer {token}")), (max, true));
+    h.ask(&mut s, "GET", "/v1/doc/stands", Some(&token), b"");
+    assert_eq!(may(&mut h, "POST", "/v1/session", "x-maer-session", &s.name), (max, true));
+}
+
+/// A body the witness feeds piece by piece.
+struct Fed(tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>);
+
+impl hyper::body::Body for Fed {
+    type Data = hyper::body::Bytes;
+    type Error = std::io::Error;
+    fn poll_frame(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>)
+        -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>>
+    {
+        self.0.poll_recv(cx).map(|d| d.map(|d| Ok(hyper::body::Frame::data(d.into()))))
+    }
+}
+
+type Feeder = tokio::sync::mpsc::UnboundedSender<Vec<u8>>;
+type Reading = tokio::task::JoinHandle<Result<maer_sync::load::Read, NotRead>>;
+
+const LONG: Pace = Pace { window: Duration::from_secs(600), least: 1 };
+
+fn reading(limit: usize, announced: Option<usize>, pot: &Pot, pace: Pace) -> (Feeder, Reading) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let pot = pot.clone();
+    (tx, tokio::spawn(async move { read(Fed(rx), limit, announced, &pot, pace).await }))
+}
+
+/// Runs a witness. What waits for something that never comes ends red instead
+/// of holding up the suite.
+fn block<F: std::future::Future>(f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap()
+        .block_on(async { tokio::time::timeout(Duration::from_secs(30), f).await })
+        .expect("the witness waits for something that does not come")
+}
+
+/// Until the pot shows this, or the witness fails. No fixed wait.
+async fn until_free(pot: &Pot, bytes: usize) {
+    for _ in 0..10_000 {
+        if pot.free() == bytes { return; }
+        tokio::task::yield_now().await;
+    }
+    panic!("the pot holds {}, expected {bytes}", pot.free());
+}
+
+#[test]
+fn a_body_above_the_limit_is_refused_while_it_is_read() {
+    block(async {
+        let pot = Pot::of(64 * PIECE);
+        let (_tx, r) = reading(100, Some(101), &pot, LONG);
+        assert_eq!(r.await.unwrap().unwrap_err(), NotRead::TooLarge, "announced: nothing is read at all");
+        let (tx, r) = reading(100, None, &pot, LONG);
+        tx.send(vec![0; 60]).unwrap();
+        tx.send(vec![0; 41]).unwrap();
+        assert_eq!(r.await.unwrap().unwrap_err(), NotRead::TooLarge, "the feeder is still open");
+        let (tx, r) = reading(100, Some(100), &pot, LONG);
+        tx.send(vec![0; 100]).unwrap();
+        drop(tx);
+        assert_eq!(r.await.unwrap().unwrap().bytes.len(), 100, "the limit itself fits");
+        let (tx, r) = reading(100, Some(100), &pot, LONG);
+        tx.send(vec![0; 99]).unwrap();
+        drop(tx);
+        assert_eq!(r.await.unwrap().unwrap_err(), NotRead::Incomplete);
+    });
+}
+
+#[test]
+fn two_large_bodies_do_not_fit_at_once_and_the_pot_fills_again() {
+    block(async {
+        let pot = Pot::of(64 * PIECE);
+        let whole = 64 * PIECE;
+        let (a, first) = reading(whole, None, &pot, LONG);
+        a.send(vec![0; 41 * PIECE]).unwrap();
+        until_free(&pot, 24 * PIECE).await;
+
+        let (b, second) = reading(whole, None, &pot, LONG);
+        b.send(vec![0; 40 * PIECE]).unwrap();
+        assert_eq!(second.await.unwrap().unwrap_err(), NotRead::Busy);
+
+        let (c, small) = reading(whole, None, &pot, LONG);
+        c.send(vec![0; PIECE]).unwrap();
+        drop(c);
+        assert!(small.await.unwrap().unwrap().share.is_none(), "the first piece is free");
+
+        drop(a);
+        let done = first.await.unwrap().unwrap();
+        assert_eq!(pot.free(), 24 * PIECE, "it holds its share while it is worked on");
+        drop(done);
+        assert_eq!(pot.free(), whole);
+
+        // One of the largest size fits, and a caller that leaves gives back.
+        let (d, large) = reading(whole, None, &pot, LONG);
+        d.send(vec![0; whole]).unwrap();
+        until_free(&pot, PIECE).await;
+        large.abort();
+        let _ = large.await;
+        assert_eq!(pot.free(), whole);
+    });
+}
+
+#[test]
+fn a_host_that_takes_larger_documents_has_a_pot_for_them() {
+    let usual = Pot::for_bodies(1).free();
+    assert_eq!(usual, maer_sync::load::POT_BYTES);
+    assert!(Pot::for_bodies(usual * 2 + 1).free() > usual * 2);
+}
+
+#[test]
+fn announcing_a_length_takes_nothing_from_the_pot() {
+    block(async {
+        let pot = Pot::of(64 * PIECE);
+        let (tx, r) = reading(64 * PIECE, Some(64 * PIECE), &pot, LONG);
+        tx.send(vec![0; 1]).unwrap();
+        for _ in 0..100 { tokio::task::yield_now().await; }
+        assert_eq!(pot.free(), 64 * PIECE);
+        r.abort();
+    });
+}
+
+#[test]
+fn a_body_that_stands_still_ends_and_a_slow_steady_one_gets_through() {
+    block(async {
+        let pot = Pot::of(64 * PIECE);
+        let pace = Pace { window: Duration::from_millis(200), least: 10 };
+        let (tx, still) = reading(1000, Some(1000), &pot, pace);
+        tx.send(vec![0; 9]).unwrap();
+        assert_eq!(still.await.unwrap().unwrap_err(), NotRead::Incomplete);
+
+        let begin = tokio::time::Instant::now();
+        let (tx, steady) = reading(1000, Some(300), &pot, pace);
+        for _ in 0..30 {
+            tx.send(vec![0; 10]).unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        drop(tx);
+        assert_eq!(steady.await.unwrap().unwrap().bytes.len(), 300);
+        assert!(begin.elapsed() > pace.window * 2, "it took longer than one window, or this measures nothing");
+    });
+}
+
+#[test]
+fn places_are_counted_per_address_and_together_and_come_back() {
+    let p = Places::of(4, 2);
+    let a1 = p.take(Some("a")).unwrap();
+    let _a2 = p.take(Some("a")).unwrap();
+    assert!(p.take(Some("a")).is_none());
+    let _b = p.take(Some("b")).unwrap();
+    let c = p.take(None).unwrap();
+    assert!(p.take(Some("c")).is_none(), "all places are taken");
+    drop(c);
+    drop(a1);
+    let _a3 = p.take(Some("a")).expect("the place came back");
+}
+
+#[test]
+fn a_handshake_that_is_too_large_is_refused_without_a_wire_too() {
+    let mut h = Host::new();
+    assert_eq!(h.app.http(&outer(&vec![0; SMALL_BODY + 1], None)).status, 413);
+    assert_eq!(h.app.http(&outer(&vec![0; SMALL_BODY], None)).status, 400, "read, and not a handshake");
+}

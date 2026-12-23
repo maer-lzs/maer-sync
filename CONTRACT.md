@@ -184,10 +184,12 @@ below 600000, proof not 32 bytes) is `400`.
 `/v1/password` for one owner name from one address within fifteen minutes,
 unknown names counted the same, and the next one is answered `429` with
 `Retry-After: <seconds>`, before any stretching. The device says when to try
-again; it does not retry by itself.
+again; it does not retry by itself. One address also has a limit over all
+names together, high enough for a household: sixty failed attempts in the same
+time, and the same answer.
 
 **What counts.** A failed attempt is a `401` on `/v1/token` or
-`/v1/password`, whatever its reason. `400`, `413`, `428` and `429` are not
+`/v1/password`, whatever its reason. `400`, `413`, `428`, `429` and `503` are not
 attempts. A token, or the `428` for a password the operator set, clears the
 count for that owner and address. The fifteen minutes run from the first
 failed attempt; after the tenth the pair is held until they end. The count
@@ -456,7 +458,7 @@ payload of 16 bytes (1264 bytes on the wire), vector 1 none (1248).
 | `ETag: <version>` | service to app | the version this document now has; on a catalog path, the tag of the page (above) |
 | `X-Maer-Contract: <n>` | service to app | on `/v2/key`: the version of this file the service speaks |
 | `X-Maer-Refusal: password-changed` | service to app | on a `401`: this token was withdrawn because the password changed |
-| `Retry-After: <seconds>` | service to app | on a `429`: how long until the next attempt is taken; on a catalog `503`: when to ask again |
+| `Retry-After: <seconds>` | service to app | on a `429`: how long until the next attempt is taken; on a `503` that carries it: when to ask again |
 
 **`ETag` is where `If-Match` gets its value, and version 1 of this file forgot
 to say so.** The service sets it on every read and on every accepted write; the
@@ -487,8 +489,8 @@ caller says the shrink is the point (a claim released, a credential removed).
 | 413 | the body is larger than the host accepts |
 | 426 | the plain ways are off on this service; speak inside a session. On the three sign-in paths always |
 | 428 | on `/v1/token` with `secret`: the operator set this password; it only changes itself on `/v1/password` |
-| 429 | on `/v1/token` and `/v1/password`: too many failed attempts for this owner from this address; wait for `Retry-After` |
-| 503 | this service has no static key, so it cannot answer a handshake. On a catalog path: the catalog cannot be read right now; ask again after `Retry-After` |
+| 429 | on `/v1/token` and `/v1/password`: too many failed attempts for this owner from this address, or from this address over all names; wait for `Retry-After` |
+| 503 | this service has no static key, so it cannot answer a handshake. On a catalog path: the catalog cannot be read right now; ask again after `Retry-After`. With `Retry-After` on any other path: the service is busy, nothing was decided about the request; send it again after that time |
 
 **428 and 429 are the two of version 6, and both reach a person**: 428 as the
 question for a new password, since nothing else happens with the password the

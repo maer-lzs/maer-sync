@@ -5,7 +5,19 @@
 
 //! What one caller may take of the host before it has shown who it is, and
 //! what all of them may take together.
+//!
+//! Nothing here opens a socket. The transport asks, and the numbers come in as
+//! arguments, so a witness needs neither a full host nor a long wait.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hyper::body::{Body, Bytes};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+/// How many connections are held at once.
+pub const CONNECTIONS: usize = 512;
 /// How many of them, or of the requests a trusted proxy carries, one address
 /// may have. A socket on `/v1/changes` counts for as long as it is open.
 pub const PER_ADDRESS: usize = 64;
@@ -21,3 +33,163 @@ pub const DERIVATIONS: usize = 2;
 pub const DERIVATION_BYTES: usize = 32 * 1024 * 1024;
 /// A handshake, and anything else that carries no document.
 pub const SMALL_BODY: usize = 64 * 1024;
+/// A sign-in or a change of password inside a session.
+pub const SIGN_IN_BODY: usize = 16 * 1024;
+/// How long a connection may go without a whole head. It also ends one that
+/// rests between two requests, so it is as long as proxies keep those: a device
+/// that asks every minute finds its connection open.
+pub const HEAD_WAIT: Duration = Duration::from_secs(75);
+/// How long a socket inside a session may take for its first line.
+pub const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
+/// When a caller that was turned away because the host is full asks again.
+pub const BUSY_SECONDS: u64 = 5;
+
+/// Bodies are counted in pieces of this size. The first piece of every body is
+/// free, so a host whose pot is full still answers handshakes and sign-ins.
+pub const PIECE: usize = 16 * 1024;
+
+/// How fast a body has to arrive: at least `least` bytes in every `window`.
+#[derive(Debug, Clone, Copy)]
+pub struct Pace {
+    pub window: Duration,
+    pub least: usize,
+}
+
+pub const PACE: Pace = Pace { window: Duration::from_secs(30), least: 32 * 1024 };
+
+/// Memory for bodies that are being read or worked on.
+#[derive(Clone)]
+pub struct Pot(Arc<Semaphore>);
+
+impl Pot {
+    /// A pot for bodies up to `largest`. One of those always fits: a host that
+    /// takes larger documents would otherwise turn them away forever.
+    pub fn for_bodies(largest: usize) -> Self { Self::of(POT_BYTES.max(largest).next_multiple_of(PIECE)) }
+    pub fn of(bytes: usize) -> Self { Pot(Arc::new(Semaphore::new(bytes / PIECE))) }
+    /// How many bytes are free. For witnesses.
+    pub fn free(&self) -> usize { self.0.available_permits() * PIECE }
+}
+
+/// A body and its share of the pot. The share goes back when this is dropped.
+#[derive(Debug)]
+pub struct Read {
+    pub bytes: Vec<u8>,
+    pub share: Option<OwnedSemaphorePermit>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotRead {
+    /// The caller left, sent less than it announced, or was too slow. Nothing
+    /// is stored: half a document is not a smaller one.
+    Incomplete,
+    TooLarge,
+    /// The pot is empty. The caller asks again later.
+    Busy,
+}
+
+/// Read a body, never more than `limit`, and never more than the pot holds.
+///
+/// The limit holds WHILE it is read: a body above it is never in memory as a
+/// whole. The share is taken piece by piece as bytes arrive, so announcing a
+/// length takes nothing from anybody.
+pub async fn read<B>(mut body: B, limit: usize, announced: Option<usize>, pot: &Pot, pace: Pace)
+    -> Result<Read, NotRead>
+where
+    B: Body<Data = Bytes> + Unpin,
+{
+    if announced.is_some_and(|n| n > limit) {
+        return Err(NotRead::TooLarge);
+    }
+    let mut bytes: Vec<u8> = Vec::with_capacity(announced.unwrap_or(0));
+    let mut share: Option<OwnedSemaphorePermit> = None;
+    let mut held = 1;
+    let mut end = tokio::time::Instant::now() + pace.window;
+    let mut arrived = 0;
+    loop {
+        let next = std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx));
+        let frame = tokio::time::timeout_at(end, next).await;
+        if tokio::time::Instant::now() >= end {
+            if arrived < pace.least && !matches!(frame, Ok(None)) {
+                return Err(NotRead::Incomplete);
+            }
+            end = tokio::time::Instant::now() + pace.window;
+            arrived = 0;
+        }
+        let data = match frame {
+            Err(_) => continue,
+            Ok(None) => break,
+            Ok(Some(Err(_))) => return Err(NotRead::Incomplete),
+            Ok(Some(Ok(f))) => match f.into_data() { Ok(d) => d, Err(_) => continue },
+        };
+        let size = bytes.len() + data.len();
+        if size > limit {
+            return Err(NotRead::TooLarge);
+        }
+        let need = size.div_ceil(PIECE);
+        if need > held {
+            let more = Arc::clone(&pot.0).try_acquire_many_owned((need - held) as u32)
+                .map_err(|_| NotRead::Busy)?;
+            match &mut share {
+                Some(s) => s.merge(more),
+                None => share = Some(more),
+            }
+            held = need;
+        }
+        arrived += data.len();
+        bytes.extend_from_slice(&data);
+    }
+    if announced.is_some_and(|n| n != bytes.len()) {
+        return Err(NotRead::Incomplete);
+    }
+    Ok(Read { bytes, share })
+}
+
+/// Who holds how many places, all together and per address.
+pub struct Places {
+    total: usize,
+    per_address: usize,
+    held: Mutex<(usize, HashMap<String, usize>)>,
+}
+
+/// One place. It is given back when this is dropped.
+pub struct Place {
+    of: Arc<Places>,
+    address: Option<String>,
+}
+
+impl Places {
+    pub fn of(total: usize, per_address: usize) -> Arc<Self> {
+        Arc::new(Places { total, per_address, held: Mutex::new((0, HashMap::new())) })
+    }
+
+    /// A place for this address, or none when it or all places are taken. An
+    /// address of `None` counts only towards the total.
+    pub fn take(self: &Arc<Self>, address: Option<&str>) -> Option<Place> {
+        let mut held = self.held.lock().unwrap();
+        if held.0 >= self.total {
+            return None;
+        }
+        if let Some(a) = address {
+            let mine = held.1.get(a).copied().unwrap_or(0);
+            if mine >= self.per_address {
+                return None;
+            }
+            held.1.insert(a.to_string(), mine + 1);
+        }
+        held.0 += 1;
+        Some(Place { of: Arc::clone(self), address: address.map(|a| a.to_string()) })
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut held = self.of.held.lock().unwrap();
+        held.0 -= 1;
+        if let Some(a) = &self.address {
+            match held.1.get_mut(a) {
+                Some(n) if *n > 1 => *n -= 1,
+                _ => { held.1.remove(a); }
+            }
+        }
+    }
+}

@@ -64,6 +64,18 @@ pub fn unpack(frame: &[u8]) -> Result<(Value, Vec<u8>), NotAFrame> {
     Ok((head, frame[end..].to_vec()))
 }
 
+/// Like `unpack`, for a frame nobody needs afterwards: the body stays in the
+/// memory of the frame instead of standing there twice.
+pub fn unpack_owned(mut frame: Vec<u8>) -> Result<(Value, Vec<u8>), NotAFrame> {
+    if frame.len() < LENGTH_BYTES {
+        return Err(NotAFrame("shorter than a length".into()));
+    }
+    let end = LENGTH_BYTES + u16::from_be_bytes([frame[0], frame[1]]) as usize;
+    let head = unpack(&frame[..end.min(frame.len())])?.0;
+    frame.drain(..end);
+    Ok((head, frame))
+}
+
 /// Die Kopfzeilen eines Kopfs, Namen kleingeschrieben, wie sie vom Draht
 /// kommen.
 pub fn headers_of(head: &Value) -> Result<std::collections::BTreeMap<String, String>, NotAFrame> {

@@ -31,14 +31,17 @@
 use std::collections::BTreeMap;
 
 use crate::authorization::caller_for;
-use crate::frames::{pack, request_of, unpack};
+use crate::frames::{pack, request_of, unpack_owned};
 use crate::identity::public_of;
 use crate::listeners::Listeners;
 use crate::paths::{parse_document_path, parse_katalog_path, parse_listing_path, valid_scope, KATALOG_PATH};
 use crate::sessions::Limits;
 use crate::protokoll::{sitzung_kurz, woher, Zeile};
 use crate::sitzungsladen::{SessionStore, SitzungsFehler};
-use crate::store::Store;
+use crate::load::{BUSY_SECONDS, SIGN_IN_BODY, SMALL_BODY};
+use crate::signin::{Check, Checked, NewPassword, Offer};
+use crate::store::{Anmeldung, Store, StoreError};
+use crate::versuche::Entry;
 
 use serde_json::{json, Value};
 
@@ -127,6 +130,9 @@ pub struct Antwort {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub ansagen: Vec<Ansage>,
+    /// Whether this request has shown who asks: a token was taken, or a
+    /// sign-in brought one. The status alone does not say it.
+    pub proves: bool,
 }
 
 impl Antwort {
@@ -148,7 +154,7 @@ fn antwort(status: u16, art: &str, body: Vec<u8>, extra: Vec<(String, String)>) 
         ("content-length".to_string(), body.len().to_string()),
     ];
     headers.extend(extra);
-    Antwort { status, headers, body, ansagen: Vec::new() }
+    Antwort { status, headers, body, ansagen: Vec::new(), proves: false }
 }
 
 fn als_json(status: u16, wert: Value, extra: Vec<(String, String)>) -> Antwort {
@@ -194,12 +200,65 @@ fn katalog_zeile(s: &crate::katalog::Stored, delta: bool, unlesbar: &mut Vec<Str
     z
 }
 
+/// The host is full for the moment. Nothing was decided about the request.
+pub fn busy() -> Antwort {
+    als_json(503, json!({ "reason": "this service is busy; ask again shortly" }),
+             vec![("retry-after".into(), BUSY_SECONDS.to_string())])
+}
+
+/// The new password of a change, or nothing when a field of it is missing or
+/// not in its form. The store holds the lengths.
+fn new_password(v: Option<&Value>) -> Option<NewPassword> {
+    let field = |n: &str| v?.get(n);
+    let bytes = |n: &str| field(n)?.as_str().and_then(base64_lesen);
+    if field("kdf")?.as_str()? != crate::authorization::KDF {
+        return None;
+    }
+    Some(NewPassword { salt: bytes("salt")?, rounds: field("rounds")?.as_u64()?, proof: bytes("proof")? })
+}
+
 fn falsche_methode(method: &str) -> Antwort {
     grund(405, &format!("{method} is not what this path is for"))
 }
 
 fn als_bytes(status: u16, body: Vec<u8>, extra: Vec<(String, String)>) -> Antwort {
     antwort(status, "application/octet-stream", body, extra)
+}
+
+/// What a request comes to: an answer, or a derivation that is made without
+/// holding the service, after which `App::finish` gives the answer.
+pub enum Step {
+    Done(Antwort),
+    Derive(Box<Parked>),
+}
+
+/// A sign-in that waits for its derivation. Take `check`, derive, hand both to
+/// `App::finish`: always, also when the caller has left, because the attempt
+/// counts as under way until then.
+pub struct Parked {
+    pub check: Option<Check>,
+    waiting: Waiting,
+    session: String,
+    outer: Anfrage,
+    inner: Anfrage,
+}
+
+/// What a sign-in or a change still needs once the derivation is made.
+struct Waiting {
+    owner: String,
+    device: String,
+    address: String,
+    client: Option<String>,
+    change: bool,
+}
+
+/// What a request may bring, decided before its body is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Allowance {
+    pub limit: usize,
+    /// Whether the caller has shown who it is, so its body comes out of the
+    /// pot nobody else can fill.
+    pub proven: bool,
 }
 
 pub struct App {
@@ -379,6 +438,11 @@ impl App {
     /// seine Zeile, weil dann keine innere entsteht.
     pub fn http(&mut self, a: &Anfrage) -> Antwort {
         let gab = self.entscheiden(a);
+        self.note(a, &gab);
+        gab
+    }
+
+    fn note(&mut self, a: &Anfrage, gab: &Antwort) {
         if !(ist_getragener_umschlag(a) && gab.status == 200) {
             let bereich = frage_lesen(&a.query).get("scope").cloned()
                 .filter(|b| !b.is_empty()).unwrap_or_else(|| "-".to_string());
@@ -390,7 +454,84 @@ impl App {
                 woher(a.client.as_deref()), sitzung_kurz(a.sitzung.as_deref()), a.innen,
                 a.method, a.path, bereich, gab.status, grund)));
         }
-        gab
+    }
+
+    /// The same decision for the transport, which must not hold the service
+    /// while a credential is derived.
+    ///
+    /// Only a sign-in and a change of password leave with `Step::Derive`, and
+    /// both speak only inside a session. The sealed body is given up as soon as
+    /// it is open, so a document never stands in memory twice for longer than
+    /// that takes.
+    pub fn begin(&mut self, mut a: Anfrage) -> Step {
+        let name = match a.headers.get("x-maer-session") {
+            Some(n) if ist_getragener_umschlag(&a) && a.method == "POST"
+                && self.identity.is_some() && a.body.len() <= self.max_body_bytes => n.clone(),
+            _ => return Step::Done(self.http(&a)),
+        };
+        let sealed = std::mem::take(&mut a.body);
+        let mut inner = match self.open_envelope(&a, &sealed, &name) {
+            Ok(i) => i,
+            Err(gab) => { self.note(&a, &gab); return Step::Done(gab); }
+        };
+        drop(sealed);
+        let gab = if inner.method == "POST" && matches!(inner.path.as_str(), "/v1/token" | "/v1/password") {
+            match self.prepare(&inner) {
+                Ok((check, waiting)) => {
+                    inner.body = Vec::new();
+                    return Step::Derive(Box::new(Parked {
+                        check: Some(check), waiting, session: name, outer: a, inner,
+                    }));
+                }
+                Err(gab) => gab,
+            }
+        } else {
+            self.entscheiden(&inner)
+        };
+        Step::Done(self.answer_inner(&a, &inner, &name, gab))
+    }
+
+    /// The second half of a parked sign-in. `None` when the derivation did not
+    /// come to an end: then nothing was measured, and nothing counts.
+    pub fn finish(&mut self, parked: Parked, checked: Option<Checked>) -> Antwort {
+        let gab = match checked {
+            Some(c) => self.complete(parked.waiting, c),
+            None => {
+                self.versuche.end(&parked.waiting.owner, &parked.waiting.address);
+                leer(500)
+            }
+        };
+        self.answer_inner(&parked.outer, &parked.inner, &parked.session, gab)
+    }
+
+    fn answer_inner(&mut self, outer: &Anfrage, inner: &Anfrage, name: &str, gab: Antwort) -> Antwort {
+        self.note(inner, &gab);
+        let sealed = self.seal_answer(name, gab);
+        self.note(outer, &sealed);
+        sealed
+    }
+
+    /// How large a body may be and which pot it comes out of, from what stands
+    /// in the clear: the path, the name of a session, a token.
+    ///
+    /// A fresh session may begin with a whole document, and who asks stands
+    /// only inside it. So the limit there is the one for documents, and what
+    /// keeps it in bounds is the pot all unproven callers share.
+    pub fn allowance(&mut self, method: &str, path: &str, headers: &BTreeMap<String, String>) -> Allowance {
+        let small = Allowance { limit: SMALL_BODY.min(self.max_body_bytes), proven: false };
+        let large = |proven| Allowance { limit: self.max_body_bytes, proven };
+        if path == "/v1/session" || path == "/v2/session" {
+            return match headers.get("x-maer-session") {
+                Some(name) => large(self.sessions.is_proven(name)),
+                None => small,
+            };
+        }
+        if method != "PUT" {
+            return small;
+        }
+        let store = &self.store;
+        large(caller_for(headers.get("authorization").map(|s| s.as_str()),
+                         |d| store.owner_of_token(d).ok().flatten()).authorized())
     }
 
     /// Die REIHENFOLGE der Tore hier ist die Entscheidung, nicht die einzelne
@@ -437,9 +578,8 @@ impl App {
                 return grund(426, "the sign-in paths speak only inside a session");
             }
             return match (a.path.as_str(), a.method.as_str()) {
-                ("/v1/token", "POST") => self.zeichen(a),
+                ("/v1/token" | "/v1/password", "POST") => self.sign_in(a),
                 ("/v1/salt", "GET") => self.salz(a),
-                ("/v1/password", "POST") => self.wechsel(a),
                 _ => falsche_methode(&a.method),
             };
         }
@@ -469,7 +609,13 @@ impl App {
             return als_json(401, json!({ "reason": caller.reason }), kopf);
         }
         let owner = caller.owner.unwrap();
+        let mut gab = self.for_owner(a, owner);
+        gab.proves = true;
+        gab
+    }
 
+    /// What an accepted token opens.
+    fn for_owner(&mut self, a: &Anfrage, owner: String) -> Antwort {
         if a.path == KATALOG_PATH || a.path.starts_with(&format!("{KATALOG_PATH}/")) {
             return self.katalog_weg(a);
         }
@@ -529,6 +675,9 @@ impl App {
         if let Some(name) = a.headers.get("x-maer-session").cloned() {
             return self.versiegelt(a, &name);
         }
+        if a.body.len() > SMALL_BODY {
+            return grund(413, "a handshake is not this large");
+        }
         let opened = if hybrid {
             self.sessions.open_hybrid(&a.body, &private, b"")
         } else {
@@ -559,27 +708,38 @@ impl App {
     /// der Zähler der Chiffre rückt nur bei Erfolg vor, also kostet Rauschen
     /// unter einem gestohlenen Namen seinen Besitzer nichts.
     fn versiegelt(&mut self, a: &Anfrage, name: &str) -> Antwort {
-        let klartext = match self.sessions.unseal(name, &a.body, b"") {
+        let innen = match self.open_envelope(a, &a.body, name) {
+            Ok(i) => i,
+            Err(gab) => return gab,
+        };
+        let gab = self.http(&innen);
+        self.seal_answer(name, gab)
+    }
+
+    /// The request inside an envelope, or the answer to an envelope that does
+    /// not carry one.
+    fn open_envelope(&mut self, a: &Anfrage, sealed: &[u8], name: &str) -> Result<Anfrage, Antwort> {
+        let klartext = match self.sessions.unseal(name, sealed, b"") {
             Ok(k) => k,
-            Err(SitzungsFehler::Unbekannt(_)) => return grund(410, "this session has ended"),
+            Err(SitzungsFehler::Unbekannt(_)) => return Err(grund(410, "this session has ended")),
             Err(SitzungsFehler::Chiffre(_)) => {
                 self.protokoll.push(Zeile::warnung(format!(
                     "sealed message refused from={}", woher(a.client.as_deref()))));
-                return grund(400, "this is not a sealed message");
+                return Err(grund(400, "this is not a sealed message"));
             }
         };
-        let Ok((kopf, koerper)) = unpack(&klartext) else {
-            return grund(400, "this is not a request");
+        let Ok((kopf, koerper)) = unpack_owned(klartext) else {
+            return Err(grund(400, "this is not a request"));
         };
         let Ok((method, pfad, frage, kopfzeilen)) = request_of(&kopf) else {
-            return grund(400, "this is not a request");
+            return Err(grund(400, "this is not a request"));
         };
         // Eine Sitzung schachtelt nicht, und der Schlüssel ist das, woraus sie
         // gebaut wurde; nach beiden von innen zu fragen sagt nichts. Die
         // Weigerung geht UNVERSIEGELT zurück, wie jede Weigerung der äußeren
         // Schicht: sie ist keine Antwort auf die innere Anfrage.
         if pfad == "/v1/session" || pfad == "/v2/session" || pfad == "/v2/key" {
-            return grund(400, "this path is not answered inside a session");
+            return Err(grund(400, "this path is not answered inside a session"));
         }
 
         // Die WAHRE Länge gewinnt gegen die angekündigte. Der Körper ist
@@ -588,27 +748,23 @@ impl App {
         // Fällen ist sie nichts, woran eine Entscheidung hängen darf. Die
         // angekündigte Länge hat ihren Sinn auf der LEITUNG, wo der Körper
         // erst noch kommt; hier ist er schon da.
-        let mut innere_kopfzeilen = kopfzeilen.clone();
+        let mut innere_kopfzeilen = kopfzeilen;
         innere_kopfzeilen.insert("content-length".into(), koerper.len().to_string());
-        let innen = Anfrage {
-            method, path: pfad.clone(), query: frage,
+        Ok(Anfrage {
+            method, path: pfad, query: frage,
             headers: innere_kopfzeilen, body: koerper,
             innen: true, client: a.client.clone(), sitzung: Some(name.to_string()),
             adresse: Some(self.adresse_von(a)),
-        };
-        let gab = self.http(&innen);
+        })
+    }
 
-        // Bewiesen heißt: diese Sitzung hat eine Anfrage getragen, die
-        // bewiesen hat, WER fragt. Ein angenommenes Zeichen beweist es, eine
-        // Anmeldung, zu der der Laden ja gesagt hat, auch, und ein gelungener
-        // Passwortwechsel ebenso. Eine 401 beweist nichts, und die zwei
-        // Antworten der Fassung 6 auch nicht: eine 429 hat gar nicht erst
-        // geprueft, und eine 428 gibt kein Zeichen.
-        if !matches!(gab.status, 401 | 428 | 429)
-            && (kopfzeilen.contains_key("authorization") || pfad == "/v1/token"
-                || pfad == "/v1/password")
-            && self.sessions.prove(name).is_err()
-        {
+    /// Seal the answer to an inner request.
+    ///
+    /// Proven means: this session carried a request that showed WHO asks. An
+    /// accepted token shows it, and a sign-in or a change of password that
+    /// brought one. No other answer does, whatever its status.
+    fn seal_answer(&mut self, name: &str, gab: Antwort) -> Antwort {
+        if gab.proves && self.sessions.prove(name).is_err() {
             return grund(410, "this session has ended");
         }
 
@@ -634,64 +790,113 @@ impl App {
 
     // ------------------------------------------------------- Die fünf Wege
 
-    /// `/v1/token`: ein Beweis (Fassung 6), oder ein Passwort, das der Dienst
-    /// kennt (Fassung 5, nur fuer ein noch nicht umgezogenes Konto).
-    fn zeichen(&mut self, a: &Anfrage) -> Antwort {
-        if a.body.len() > self.max_body_bytes {
-            return grund(413, "the request is larger than this host takes");
+    /// `/v1/token`: a proof, or a password the service knows (only for an account
+    /// that has not moved yet). `/v1/password`: change the password, and with it
+    /// the move of an account.
+    fn sign_in(&mut self, a: &Anfrage) -> Antwort {
+        match self.prepare(a) {
+            Ok((check, waiting)) => self.complete(waiting, check.derive()),
+            Err(gab) => gab,
         }
-        let satz = "this path wants an owner and a proof";
+    }
+
+    /// Everything before the derivation: read the request, hold the limits,
+    /// fetch what the derivation needs.
+    fn prepare(&mut self, a: &Anfrage) -> Result<(Check, Waiting), Antwort> {
+        if a.body.len() > SIGN_IN_BODY.min(self.max_body_bytes) {
+            return Err(grund(413, "the request is larger than this host takes"));
+        }
+        let change = a.path == "/v1/password";
+        let satz = if change { "this path wants an owner, the current credential and the new one" }
+                   else { "this path wants an owner and a proof" };
         let Ok(gefragt) = serde_json::from_slice::<Value>(&a.body) else {
-            return grund(400, satz);
+            return Err(grund(400, satz));
         };
         let Some(owner) = gefragt.get("owner").and_then(|v| v.as_str()) else {
-            return grund(400, satz);
+            return Err(grund(400, satz));
         };
         let device = gefragt.get("device").and_then(|v| v.as_str()).unwrap_or("");
-        let adresse = self.adresse_von(a);
-        // Die Grenze VOR jeder Ableitung: eine Sperre nach dem teuren
-        // Vergleich spart dem Wirt nichts.
-        if let Some(antwort) = self.gesperrt(owner, &adresse) {
-            return antwort;
+        let address = self.adresse_von(a);
+        // The limit BEFORE any derivation: a lock after the expensive
+        // comparison spares the host nothing.
+        if let Some(s) = self.versuche.gesperrt(owner, &address, (self.uhr)()) {
+            return Err(self.locked(owner, &address, s));
         }
 
-        let ergebnis = if let Some(b) = gefragt.get("proof").and_then(|v| v.as_str()) {
-            let Some(beweis) = base64_lesen(b)
+        // The new one first: a change whose goal is not readable does not even
+        // ask whether the caller is the right one.
+        let new = if change { Some(new_password(gefragt.get("new"))
+            .ok_or_else(|| grund(400, "the new password is not readable"))?) } else { None };
+        let credential = if change { gefragt.get("current") } else { Some(&gefragt) };
+        let field = |n: &str| credential.and_then(|v| v.get(n)).and_then(|v| v.as_str());
+        let offer = match (field("proof"), field("secret")) {
+            (Some(_), Some(_)) if change => return Err(grund(400, satz)),
+            (Some(b), _) => Offer::Proof(base64_lesen(b)
                 .filter(|r| r.len() == crate::authorization::PROOF_BYTES)
-            else {
-                return grund(400, satz);
-            };
-            self.store.anmelden_mit_beweis(owner, &beweis, device)
-        } else if let Some(s) = gefragt.get("secret").and_then(|v| v.as_str()) {
-            self.store.anmelden_mit_geheimnis(owner, s, device)
-        } else {
-            return grund(400, satz);
+                .ok_or_else(|| grund(400, satz))?),
+            (None, Some(s)) => Offer::Secret(s.to_string()),
+            (None, None) => return Err(grund(400, satz)),
         };
 
-        match ergebnis {
-            Ok(crate::store::Anmeldung::Zeichen(zeichen)) => {
-                self.versuche.erfolg(owner, &adresse);
-                self.protokoll.push(Zeile::hinweis(format!(
-                    "sign-in from={} owner={owner} device={device}",
-                    woher(a.client.as_deref()))));
-                als_json(200, json!({ "token": zeichen }), vec![])
+        match self.versuche.begin(owner, &address, (self.uhr)()) {
+            Entry::Open => {}
+            Entry::Locked(s) => return Err(self.locked(owner, &address, s)),
+            Entry::Busy => return Err(busy()),
+        }
+        match self.store.sign_in_check(owner, device, offer, new) {
+            Ok(check) => Ok((check, Waiting {
+                owner: owner.into(), device: device.into(), address, client: a.client.clone(), change,
+            })),
+            Err(e) => {
+                self.versuche.end(owner, &address);
+                Err(match e {
+                    StoreError::Refused(_) if change => grund(400, "the new password is not readable"),
+                    _ => leer(500),
+                })
+            }
+        }
+    }
+
+    /// Everything after it: what the store says, and what that means for the
+    /// limit and the log.
+    fn complete(&mut self, w: Waiting, checked: Checked) -> Antwort {
+        let Waiting { owner, device, address, client, change } = w;
+        self.versuche.end(&owner, &address);
+        let von = woher(client.as_deref());
+        match self.store.sign_in_finish(checked) {
+            Ok(Anmeldung::Zeichen(zeichen)) => {
+                self.versuche.erfolg(&owner, &address);
+                if change {
+                    self.protokoll.push(Zeile::hinweis(format!(
+                        "password changed from={von} owner={owner} device={device}; \
+every other sign-in of this owner is withdrawn")));
+                } else {
+                    self.protokoll.push(Zeile::hinweis(format!(
+                        "sign-in from={von} owner={owner} device={device}")));
+                }
+                let mut gab = als_json(200, json!({ "token": zeichen }), vec![]);
+                gab.proves = true;
+                gab
             }
             // Das Passwort stimmt, aber der Betreiber hat es gesetzt. Kein
             // Fehlversuch, und kein Zeichen.
-            Ok(crate::store::Anmeldung::NurWechsel) => {
-                self.versuche.erfolg(owner, &adresse);
+            Ok(Anmeldung::NurWechsel) => {
+                self.versuche.erfolg(&owner, &address);
                 self.protokoll.push(Zeile::hinweis(format!(
-                    "sign-in with the password the operator set from={} owner={owner}",
-                    woher(a.client.as_deref()))));
+                    "sign-in with the password the operator set from={von} owner={owner}")));
                 grund(428, "the operator set this password; change it on /v1/password")
             }
+            Err(StoreError::Refused(_)) if change => grund(400, "the new password is not readable"),
+            // The store did not answer: nothing was measured, so it is neither
+            // a refusal nor an attempt.
+            Err(_) => leer(500),
             // Dieselbe Antwort für ein falsches Geheimnis und für ein Konto,
             // das es nicht gibt. Alles andere macht daraus eine Liste, wer
             // ein Konto hat.
-            Ok(crate::store::Anmeldung::Abgewiesen) | Err(_) => {
-                self.versuche.fehlschlag(owner, &adresse, (self.uhr)());
-                self.protokoll.push(Zeile::warnung(format!(
-                    "sign-in refused from={} owner={owner}", woher(a.client.as_deref()))));
+            Ok(Anmeldung::Abgewiesen) => {
+                self.versuche.fehlschlag(&owner, &address, (self.uhr)());
+                let what = if change { "password change" } else { "sign-in" };
+                self.protokoll.push(Zeile::warnung(format!("{what} refused from={von} owner={owner}")));
                 grund(401, crate::authorization::DENIED)
             }
         }
@@ -714,85 +919,12 @@ impl App {
         }
     }
 
-    /// `/v1/password`: das Passwort wechseln, und damit auch der Umzug.
-    fn wechsel(&mut self, a: &Anfrage) -> Antwort {
-        if a.body.len() > self.max_body_bytes {
-            return grund(413, "the request is larger than this host takes");
-        }
-        let satz = "this path wants an owner, the current credential and the new one";
-        let Ok(gefragt) = serde_json::from_slice::<Value>(&a.body) else {
-            return grund(400, satz);
-        };
-        let Some(owner) = gefragt.get("owner").and_then(|v| v.as_str()) else {
-            return grund(400, satz);
-        };
-        let device = gefragt.get("device").and_then(|v| v.as_str()).unwrap_or("");
-        let adresse = self.adresse_von(a);
-        if let Some(antwort) = self.gesperrt(owner, &adresse) {
-            return antwort;
-        }
-
-        // Das Neue zuerst lesen: ein Wechsel, dessen Ziel unlesbar ist, soll
-        // gar nicht erst pruefen, ob der Rufer der Richtige ist.
-        let neu = gefragt.get("new");
-        let feld = |n: &str| neu.and_then(|v| v.get(n));
-        let neu_salz = feld("salt").and_then(|v| v.as_str()).and_then(base64_lesen);
-        let neu_beweis = feld("proof").and_then(|v| v.as_str()).and_then(base64_lesen);
-        let neu_kdf = feld("kdf").and_then(|v| v.as_str());
-        let neu_runden = feld("rounds").and_then(|v| v.as_u64());
-        let (Some(neu_salz), Some(neu_beweis), Some(crate::authorization::KDF), Some(neu_runden)) =
-            (neu_salz, neu_beweis, neu_kdf, neu_runden)
-        else {
-            return grund(400, "the new password is not readable");
-        };
-        if neu_salz.len() != crate::authorization::KONTO_SALZ_BYTES
-            || neu_beweis.len() != crate::authorization::PROOF_BYTES
-            || neu_runden < crate::authorization::MIN_ROUNDS
-        {
-            return grund(400, "the new password is not readable");
-        }
-
-        let jetzt_gilt = gefragt.get("current");
-        let beweis_roh = jetzt_gilt.and_then(|v| v.get("proof")).and_then(|v| v.as_str());
-        let geheimnis = jetzt_gilt.and_then(|v| v.get("secret")).and_then(|v| v.as_str());
-        let beweis;
-        let aktuell = match (beweis_roh, geheimnis) {
-            (Some(b), None) => {
-                match base64_lesen(b).filter(|r| r.len() == crate::authorization::PROOF_BYTES) {
-                    Some(r) => { beweis = r; crate::store::Aktuell::Beweis(&beweis) }
-                    None => return grund(400, satz),
-                }
-            }
-            (None, Some(s)) => crate::store::Aktuell::Geheimnis(s),
-            _ => return grund(400, satz),
-        };
-
-        match self.store.passwort_wechseln(owner, device, aktuell, &neu_salz, neu_runden, &neu_beweis) {
-            Ok(crate::store::Anmeldung::Zeichen(zeichen)) => {
-                self.versuche.erfolg(owner, &adresse);
-                self.protokoll.push(Zeile::hinweis(format!(
-                    "password changed from={} owner={owner} device={device}; \
-every other sign-in of this owner is withdrawn", woher(a.client.as_deref()))));
-                als_json(200, json!({ "token": zeichen }), vec![])
-            }
-            Ok(_) => {
-                self.versuche.fehlschlag(owner, &adresse, (self.uhr)());
-                self.protokoll.push(Zeile::warnung(format!(
-                    "password change refused from={} owner={owner}", woher(a.client.as_deref()))));
-                grund(401, crate::authorization::DENIED)
-            }
-            Err(crate::store::StoreError::Refused(_)) => grund(400, "the new password is not readable"),
-            Err(_) => leer(500),
-        }
-    }
-
-    /// Die 429, wenn das Paar gesperrt ist, sonst nichts.
-    fn gesperrt(&mut self, owner: &str, adresse: &str) -> Option<Antwort> {
-        let sekunden = self.versuche.gesperrt(owner, adresse, (self.uhr)())?;
+    /// The 429 and its line in the log.
+    fn locked(&mut self, owner: &str, adresse: &str, sekunden: u64) -> Antwort {
         self.protokoll.push(Zeile::warnung(format!(
             "sign-in held back from={adresse} owner={owner} for={sekunden}s")));
-        Some(als_json(429, json!({ "reason": "too many failed attempts; try again later" }),
-                      vec![("retry-after".into(), sekunden.to_string())]))
+        als_json(429, json!({ "reason": "too many failed attempts; try again later" }),
+                 vec![("retry-after".into(), sekunden.to_string())])
     }
 
     /// Warum das vorgelegte Zeichen zurueckgezogen ist, oder nichts.

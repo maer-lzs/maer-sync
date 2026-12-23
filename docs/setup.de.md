@@ -194,7 +194,9 @@ kommt, dem er vertraut**: von Haus aus sein eigener Wirt (`127.0.0.1` und
 und übergeht den Header, also kann sich niemand die Adresse aussuchen, unter
 der er gezählt wird. Ohne die Zeile ist jedes Gerät hinter dem Proxy eine
 einzige Adresse, und eine Person, die einen Namen rät, sperrt alle aus, die
-sich unter ihm anmelden.
+sich unter ihm anmelden. Auch die Grenze von 64 Verbindungen je
+Adresse gälte dann für alle zusammen. Schickt ein Proxy die Kopfzeile, ohne
+dass ihm vertraut wird, sagt der Dienst es einmal in seinem Protokoll.
 
 **Ein Proxy anderswo muss genannt werden.** `MAER_SYNC_TRUSTED_PROXIES` ist
 eine kommagetrennte Liste von Adressen, je eine Maschine und keine Bereiche.

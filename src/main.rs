@@ -30,31 +30,21 @@ use hyper::body::{Body, Bytes, Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
-use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Message, Role};
+use tokio::sync::Semaphore;
+use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Message, Role, WebSocketConfig};
 use tokio_tungstenite::WebSocketStream;
 
 use maer_sync::aufstieg::accept_key;
 use maer_sync::befehle;
 use maer_sync::horcher::{Tat, Wort};
+use maer_sync::load::{self, NotRead, Place, Places, Pot};
 use maer_sync::kennung::{key_path, open_identity};
 use maer_sync::protokoll::{jetzt, Art};
 use maer_sync::store::{Store, DEFAULT_KEEP};
-use maer_sync::wege::{Anfrage, Ansage, App};
-
-/// Woran ein Körper scheitern kann, bevor er je eine Entscheidung erreicht.
-enum KoerperFehler {
-    /// Der Rufer ist mitten im Körper gegangen, oder hat weniger geschickt,
-    /// als er angekündigt hat. **Nichts wird gespeichert:** ein Schrieb, der
-    /// abbricht, ist kein kleineres Dokument, sondern ein halbes, und ein
-    /// halbes nimmt das Ganze jedem Leser weg.
-    Unvollstaendig,
-    /// Grösser als dieser Wirt trägt. Wird abgewiesen, BEVOR alles im
-    /// Speicher liegt.
-    ZuGross,
-}
+use maer_sync::wege::{busy, Anfrage, Ansage, Antwort, App, Step};
 
 /// Ein Körper, der in einem Stück dasteht. Von Hand, weil `http-body-util`
 /// eine Aufnahme wäre (Regel 4) und die zwei Fälle hier zwanzig Zeilen sind.
@@ -79,9 +69,45 @@ struct Dienst {
     /// eine Entscheidung ist und das hier eine Leitung: wer beides in einen
     /// Topf wirft, kann die Entscheidung nicht mehr ohne Netz prüfen.
     draehte: Mutex<HashMap<String, UnboundedSender<Tat>>>,
+    /// Memory for bodies, apart for callers that have shown who they are: what
+    /// strangers send never takes the place of a signed-in device.
+    unproven: Pot,
+    proven: Pot,
+    /// So many derivations at once; the others wait their turn.
+    derivations: Semaphore,
+    /// Places per address behind a trusted proxy, where every connection comes
+    /// from the proxy and only the request says for whom.
+    behind_proxy: Arc<Places>,
+    trusted: Vec<std::net::IpAddr>,
+    /// Whether the sentence about an untrusted proxy has been said.
+    proxy_said: std::sync::atomic::AtomicBool,
 }
 
 impl Dienst {
+    /// The place of a request that comes through a trusted proxy; None where
+    /// the connection itself has one for its address already.
+    ///
+    /// A peer that names a caller but is not trusted is a proxy nobody has told
+    /// this service about. Said once: every device behind it then counts as one
+    /// address, for the places and for the failed sign-ins.
+    fn place_for(&self, von: &str, kopfzeilen: &std::collections::BTreeMap<String, String>)
+        -> Result<Option<Place>, Antwort>
+    {
+        use std::sync::atomic::Ordering;
+        let peer = von.parse::<std::net::SocketAddr>().ok().map(|a| a.ip());
+        let named = kopfzeilen.get("x-real-ip").map(|s| s.as_str());
+        if peer.is_some_and(|p| self.trusted.contains(&p)) {
+            let address = maer_sync::versuche::adresse_aus(Some(von), named, &self.trusted);
+            return self.behind_proxy.take(Some(&address)).map(Some).ok_or_else(busy);
+        }
+        if named.is_some() && !self.proxy_said.swap(true, Ordering::Relaxed) {
+            zeile_schreiben(&format!("{} WARNING maer.sync X-Real-IP from a peer that is not trusted is ignored; \
+if that is your proxy, name it in {}, or all devices behind it count as one address",
+                jetzt(), maer_sync::versuche::VERTRAUT_VAR));
+        }
+        Ok(None)
+    }
+
     /// Die Zeilen wegtragen, die seit dem letzten Mal entschieden wurden:
     /// stempeln, und bei einem Zugriff die Dauer anhaengen, dann auf stdout.
     ///
@@ -255,10 +281,23 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
     }
     eprintln!("trusting X-Real-IP from: {}",
               vertraut.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "));
-    app.vertraute_proxys = vertraut;
+    app.vertraute_proxys = vertraut.clone();
+    // The decoy is a derivation too. Made here, the first sign-in with an
+    // unknown name costs what every other one costs, and nobody waits for it.
+    if let Err(e) = app.store.decoy() {
+        eprintln!("the store cannot be prepared: {}", befehle::satz(&e));
+        return std::process::ExitCode::from(2);
+    }
+    let largest = app.max_body_bytes;
     let dienst = Arc::new(Dienst {
         app: Mutex::new(app),
         draehte: Mutex::new(HashMap::new()),
+        unproven: Pot::for_bodies(largest),
+        proven: Pot::for_bodies(largest),
+        derivations: Semaphore::new(load::DERIVATIONS),
+        behind_proxy: Places::of(usize::MAX, load::PER_ADDRESS),
+        trusted: vertraut,
+        proxy_said: false.into(),
     });
 
     let laufzeit = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
@@ -278,23 +317,38 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
             }
         };
         eprintln!("serving on {adresse}");
+        let connections = Places::of(load::CONNECTIONS, load::PER_ADDRESS);
         loop {
             let (strom, wer) = match horcht.accept().await {
                 Ok(p) => p,
                 Err(e) => {
                     eprintln!("a connection could not be accepted: {e}");
+                    // The usual cause stays for a while; asking again at once
+                    // would only spin.
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                     continue;
                 }
             };
+            let address = wer.ip().to_string();
+            let from_proxy = dienst.trusted.contains(&wer.ip());
+            let Some(place) = connections.take((!from_proxy).then_some(address.as_str())) else {
+                continue;
+            };
+            let place = Arc::new(place);
             let dienst = Arc::clone(&dienst);
             tokio::spawn(async move {
-                let von = format!("{}:{}", wer.ip(), wer.port());
+                // With the brackets an IPv6 address needs: without them its port
+                // reads as part of the address, and every connection would be
+                // counted as an address of its own.
+                let von = wer.to_string();
                 let dienen = service_fn(move |anfrage| {
-                    bedienen(Arc::clone(&dienst), anfrage, von.clone())
+                    bedienen(Arc::clone(&dienst), anfrage, von.clone(), Arc::clone(&place))
                 });
                 // `with_upgrades`, sonst endet die Verbindung mit der
                 // 101-Antwort und der Aufstieg kommt nie an.
                 if let Err(e) = http1::Builder::new()
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(load::HEAD_WAIT)
                     .serve_connection(TokioIo::new(strom), dienen)
                     .with_upgrades()
                     .await
@@ -312,7 +366,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
 
 /// Eine Anfrage von der Leitung. Erst der Aufstieg, dann die gewöhnlichen
 /// Wege.
-async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String)
+async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, connection: Arc<Place>)
     -> Result<Response<Voll>, Infallible>
 {
     let beginn = std::time::Instant::now();
@@ -321,45 +375,87 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String)
                        v.to_str().unwrap_or("").to_string()))
         .collect();
 
-    if ist_aufstieg(&kopfzeilen) {
-        return Ok(aufsteigen(dienst, anfrage, kopfzeilen, von, beginn));
-    }
-
     let method = anfrage.method().as_str().to_string();
     let pfad = anfrage.uri().path().to_string();
+    let held = match dienst.place_for(&von, &kopfzeilen) {
+        Ok(p) => (connection, p),
+        Err(gab) => {
+            zugriff_schreiben(&von, &method, &pfad, gab.status, "too many at once from this address", beginn);
+            return Ok(hinaus(gab));
+        }
+    };
+
+    if ist_aufstieg(&kopfzeilen) {
+        return Ok(aufsteigen(dienst, anfrage, kopfzeilen, von, held, beginn));
+    }
+
     let frage = anfrage.uri().query().unwrap_or("").as_bytes().to_vec();
-    let grenze = { dienst.app.lock().unwrap().max_body_bytes };
+    let allowed = { dienst.app.lock().unwrap().allowance(&method, &pfad, &kopfzeilen) };
+    let pot = if allowed.proven { &dienst.proven } else { &dienst.unproven };
     let angekuendigt = kopfzeilen.get("content-length").and_then(|v| v.parse::<usize>().ok());
 
-    let koerper = match koerper_lesen(anfrage.into_body(), grenze, angekuendigt).await {
+    let read = match load::read(anfrage.into_body(), allowed.limit, angekuendigt, pot, load::PACE).await {
         Ok(k) => k,
-        Err(KoerperFehler::Unvollstaendig) => {
+        Err(NotRead::Busy) => {
+            let gab = busy();
+            zugriff_schreiben(&von, &method, &pfad, gab.status, "no memory left for this body", beginn);
+            return Ok(hinaus(gab));
+        }
+        Err(NotRead::Incomplete) => {
             let satz = satz_unvollstaendig(&pfad);
             zugriff_schreiben(&von, &method, &pfad, 400, satz.1, beginn);
             return Ok(einfach(400, satz));
         }
-        Err(KoerperFehler::ZuGross) => {
+        Err(NotRead::TooLarge) => {
             let satz = satz_zu_gross(&pfad);
             zugriff_schreiben(&von, &method, &pfad, 413, satz.1, beginn);
             return Ok(einfach(413, satz));
         }
     };
 
-    let gab = {
+    let step = {
         let mut app = dienst.app.lock().unwrap();
-        app.http(&Anfrage {
+        app.begin(Anfrage {
             method, path: pfad, query: frage, headers: kopfzeilen,
-            body: koerper, innen: false, client: Some(von), sitzung: None, adresse: None,
+            body: read.bytes, innen: false, client: Some(von), sitzung: None, adresse: None,
         })
+    };
+    drop(read.share);
+    let gab = match step {
+        Step::Done(gab) => gab,
+        // A task of its own, so it comes to its end when the caller leaves: the
+        // attempt counts as under way until `finish`.
+        Step::Derive(mut parked) => {
+            let dienst = Arc::clone(&dienst);
+            let done = tokio::spawn(async move {
+                let check = parked.check.take();
+                let turn = dienst.derivations.acquire().await;
+                let checked = match check {
+                    Some(c) => tokio::task::spawn_blocking(move || c.derive()).await.ok(),
+                    None => None,
+                };
+                drop(turn);
+                dienst.app.lock().unwrap().finish(*parked, checked)
+            }).await;
+            match done {
+                Ok(gab) => gab,
+                Err(_) => return Ok(einfach(500, ("reason", "the sign-in did not come to an end"))),
+            }
+        }
     };
     dienst.protokoll_austeilen(beginn);
     dienst.ansagen_austeilen(&gab.ansagen);
+    drop(held);
+    Ok(hinaus(gab))
+}
 
+/// An answer of the service on its way out.
+fn hinaus(gab: Antwort) -> Response<Voll> {
     let mut bau = Response::builder().status(gab.status);
     for (k, v) in &gab.headers {
         bau = bau.header(k.as_str(), v.as_str());
     }
-    Ok(bau.body(Voll(Some(Bytes::from(gab.body)))).expect("die Antwort ist wohlgeformt"))
+    bau.body(Voll(Some(Bytes::from(gab.body)))).expect("die Antwort ist wohlgeformt")
 }
 
 /// Die Sätze der abgebrochenen und der zu grossen Körper, je Weg.
@@ -393,39 +489,6 @@ fn einfach(status: u16, (feld, satz): (&str, &str)) -> Response<Voll> {
         .expect("die Antwort ist wohlgeformt")
 }
 
-/// Den ganzen Körper lesen, oder sagen warum nicht.
-///
-/// **Die Grenze greift, WÄHREND gelesen wird**, nicht danach: ein Körper über
-/// der Grenze darf nie ganz im Speicher liegen. Und eine angekündigte Länge,
-/// die nicht eintrifft, ist ein Abbruch, kein kürzerer Körper.
-async fn koerper_lesen(mut herein: Incoming, grenze: usize, angekuendigt: Option<usize>)
-    -> Result<Vec<u8>, KoerperFehler>
-{
-    let mut aus: Vec<u8> = Vec::new();
-    loop {
-        let stueck = std::future::poll_fn(|cx| Pin::new(&mut herein).poll_frame(cx)).await;
-        match stueck {
-            None => break,
-            // Ein Fehler auf der Leitung mitten im Körper ist ein Abbruch.
-            Some(Err(_)) => return Err(KoerperFehler::Unvollstaendig),
-            Some(Ok(rahmen)) => {
-                if let Ok(daten) = rahmen.into_data() {
-                    if aus.len() + daten.len() > grenze {
-                        return Err(KoerperFehler::ZuGross);
-                    }
-                    aus.extend_from_slice(&daten);
-                }
-            }
-        }
-    }
-    if let Some(n) = angekuendigt {
-        if aus.len() != n {
-            return Err(KoerperFehler::Unvollstaendig);
-        }
-    }
-    Ok(aus)
-}
-
 // ------------------------------------------------------------ Der Aufstieg
 
 fn ist_aufstieg(kopfzeilen: &std::collections::BTreeMap<String, String>) -> bool {
@@ -443,7 +506,7 @@ fn ist_aufstieg(kopfzeilen: &std::collections::BTreeMap<String, String>) -> bool
 /// auf, und er bekommt seine Zahl statt einer offenen Leitung.
 fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
               kopfzeilen: std::collections::BTreeMap<String, String>, _von: String,
-              beginn: std::time::Instant)
+              held: (Arc<Place>, Option<Place>), beginn: std::time::Instant)
     -> Response<Voll>
 {
     let pfad = anfrage.uri().path().to_string();
@@ -479,12 +542,17 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
     let mitschrift = Arc::clone(&dienst);
     let von_h = _von.clone();
     tokio::spawn(async move {
+        // The socket keeps its places for as long as it is open.
+        let _held = held;
         let aufgestiegen = match hyper::upgrade::on(anfrage).await {
             Ok(a) => a,
             Err(_) => return aufraeumen(&mitschrift, &mut horcher, &id),
         };
         let leitung = WebSocketStream::from_raw_socket(
-            TokioIo::new(aufgestiegen), Role::Server, None).await;
+            TokioIo::new(aufgestiegen), Role::Server,
+            // A listener says one sealed line at the start and nothing after.
+            Some(WebSocketConfig::default()
+                .max_message_size(Some(load::SMALL_BODY)).max_frame_size(Some(load::SMALL_BODY)))).await;
 
         // **Zwei Aufgaben statt `select!`.** Die eine haelt die Schreibseite
         // und leert den Kanal, die andere liest und legt hinein, was daraus
@@ -531,7 +599,14 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
             let _ = an_den_draht.send(tat);
         }
 
-        while let Some(herein) = liest.next().await {
+        // Inside a session the first line shows who listens. Until it is here,
+        // the socket is a stranger's, and a stranger does not keep a place.
+        let mut known = horcher.besitzer().is_some();
+        loop {
+            let next = if known { liest.next().await } else {
+                tokio::time::timeout(load::FIRST_LINE_WAIT, liest.next()).await.unwrap_or(None)
+            };
+            let Some(herein) = next else { break };
             let wort = match herein {
                 Err(_) => Wort::Getrennt,
                 Ok(Message::Binary(b)) => Wort::Bytes(b.to_vec()),
@@ -545,6 +620,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
                 let mut app = mitschrift.app.lock().unwrap();
                 app.horcher_wort(&mut horcher, wort)
             };
+            known = horcher.besitzer().is_some();
             mitschrift.protokoll_austeilen(beginn);
             let schliesst = taten.iter().any(|t| matches!(t, Tat::Schliessen(_)));
             for tat in taten {

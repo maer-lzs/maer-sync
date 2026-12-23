@@ -146,9 +146,24 @@ fn bytes_zu_hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+thread_local! {
+    static DERIVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many derivations this thread has made. For witnesses: equal work is
+/// counted, not timed.
+pub fn derivations() -> u64 { DERIVED.with(|d| d.get()) }
+
 fn ableiten(secret: &str, salt: &[u8], n: u64, r: u32, p: u32, laenge: usize)
     -> Option<Vec<u8>>
 {
+    ableiten_bytes(secret.as_bytes(), salt, n, r, p, laenge)
+}
+
+fn ableiten_bytes(eingabe: &[u8], salt: &[u8], n: u64, r: u32, p: u32, laenge: usize)
+    -> Option<Vec<u8>>
+{
+    DERIVED.with(|d| d.set(d.get() + 1));
     // Das Rahmenwerk nimmt den Logarithmus, die gespeicherte Form nennt die
     // Zahl. Eine Zahl, die keine Zweierpotenz ist, kommt aus einer fremden
     // oder kaputten Form und ist ein Nein, kein Fehler.
@@ -160,7 +175,7 @@ fn ableiten(secret: &str, salt: &[u8], n: u64, r: u32, p: u32, laenge: usize)
     // ein Puffer der gewuenschten Groesse, ohne ein Merkmal dafuer zu holen.
     let params = scrypt::Params::new(log_n, r, p).ok()?;
     let mut aus = vec![0u8; laenge];
-    scrypt::scrypt(secret.as_bytes(), salt, &params, &mut aus).ok()?;
+    scrypt::scrypt(eingabe, salt, &params, &mut aus).ok()?;
     Some(aus)
 }
 
@@ -250,16 +265,6 @@ pub fn proof_matches(stored: &str, proof: &[u8]) -> bool {
         return false;
     };
     berechnet.ct_eq(&s.key).into()
-}
-
-fn ableiten_bytes(eingabe: &[u8], salt: &[u8], n: u64, r: u32, p: u32, laenge: usize)
-    -> Option<Vec<u8>>
-{
-    if n == 0 || !n.is_power_of_two() { return None; }
-    let params = scrypt::Params::new(n.trailing_zeros() as u8, r, p).ok()?;
-    let mut aus = vec![0u8; laenge];
-    scrypt::scrypt(eingabe, salt, &params, &mut aus).ok()?;
-    Some(aus)
 }
 
 /// Die Zeit einer Pruefung verbrauchen, OHNE die Eingabe anzufassen.

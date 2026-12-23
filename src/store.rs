@@ -23,6 +23,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::formats::serve_verdict;
+use crate::signin::{Check, Checked, NewPassword, Offer, Row};
 use crate::versions::rotate;
 use crate::writes::{decide, Write, WriteDecision};
 
@@ -49,16 +50,6 @@ pub enum Anmeldung {
     /// Das Passwort stimmt, aber der Betreiber hat es gesetzt: es taugt nur
     /// zum Wechsel, und kein Zeichen entsteht daraus.
     NurWechsel,
-}
-
-/// Womit sich ein Wechsel ausweist.
-#[derive(Debug, Clone, Copy)]
-pub enum Aktuell<'a> {
-    /// Der Beweis des geltenden Passworts.
-    Beweis(&'a [u8]),
-    /// Ein Passwort, das der Dienst kennt: das alte eines noch nicht
-    /// umgezogenen Kontos, oder das vom Betreiber gesetzte.
-    Geheimnis(&'a str),
 }
 
 /// Was `/v1/salt` fuer einen Namen sagt.
@@ -544,152 +535,102 @@ impl Store {
     pub fn issue_token(&mut self, owner: &str, secret: &str, device: &str)
         -> Result<Option<String>, StoreError>
     {
-        Ok(match self.anmelden_mit_geheimnis(owner, secret, device)? {
+        let check = self.sign_in_check(owner, device, Offer::Secret(secret.to_string()), None)?;
+        Ok(match self.sign_in_finish(check.derive())? {
             Anmeldung::Zeichen(z) => Some(z),
             _ => None,
         })
     }
 
-    /// Die Anmeldung mit einem Passwort, das der Dienst kennt.
+    /// The row a sign-in is measured against, or none.
+    fn sign_in_row(db: &Connection, owner: &str) -> Result<Option<Row>, StoreError> {
+        Ok(db.query_row("SELECT secret, form, operator FROM accounts WHERE owner=?1",
+                        params![owner], |r| Ok(Row {
+                            secret: r.get(0)?, form: r.get(1)?, operator: r.get::<_, i64>(2)? != 0,
+                        }))
+            .optional()?)
+    }
+
+    /// The first half of a sign-in or of a change of password: everything the
+    /// derivation needs, read and copied out.
     ///
-    /// Drei Faelle, und nur der dritte ist die Anmeldung von Fassung 5:
-    ///
-    /// - **Umgezogenes Konto:** abgewiesen, ohne das Geheimnis zu dehnen, zu
-    ///   vergleichen oder zu loggen. Die Zeit wird trotzdem verbraucht, an einem
-    ///   festen Wert, damit die Dauer nicht verraet, dass das Konto umgezogen
-    ///   ist.
-    /// - **Vom Betreiber gesetzt:** stimmt es, `NurWechsel` (428), und kein
-    ///   Zeichen entsteht. Stimmt es nicht, dieselbe Abweisung wie immer.
-    /// - **Noch nicht umgezogen:** wie bisher, mit Attrappe fuer unbekannte
-    ///   Konten.
-    pub fn anmelden_mit_geheimnis(&mut self, owner: &str, secret: &str, device: &str)
-        -> Result<Anmeldung, StoreError>
+    /// The ACCOUNT decides which form is taken, not the caller: a proof only
+    /// for a moved account, a secret only for one in the form `secret`. An
+    /// account that does not exist, and a proof for an account that has not
+    /// moved, are measured against the decoy. A secret for a moved account is
+    /// neither stretched nor compared nor logged, and an empty one has nothing
+    /// to compare; both spend the same time on a fixed value.
+    pub fn sign_in_check(&mut self, owner: &str, device: &str, offer: Offer,
+                         change: Option<NewPassword>) -> Result<Check, StoreError>
     {
-        let zeile: Option<(String, String, i64)> = self.db
-            .query_row("SELECT secret, form, operator FROM accounts WHERE owner=?1",
-                       params![owner], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .optional()?;
-        if let Some((_, form, _)) = &zeile {
-            if form == "proof" {
-                crate::authorization::zeit_verbrauchen();
-                return Ok(Anmeldung::Abgewiesen);
+        if let Some(new) = &change {
+            if new.salt.len() != crate::authorization::KONTO_SALZ_BYTES
+                || new.rounds < crate::authorization::MIN_ROUNDS
+                || new.proof.len() != crate::authorization::PROOF_BYTES
+            {
+                return Err(StoreError::Refused("the new password is not readable".into()));
             }
         }
-        let gab_es = zeile.is_some();
-        let betreiber = zeile.as_ref().map(|z| z.2 != 0).unwrap_or(false);
-        let gespeichert = match zeile {
-            Some((f, _, _)) => f,
-            None => self.decoy()?,
+        let row = Self::sign_in_row(&self.db, owner)?;
+        let form = row.as_ref().map(|r| r.form.as_str());
+        let (against, counts) = match (&offer, form) {
+            (Offer::Secret(s), _) if s.is_empty() => (None, false),
+            (Offer::Secret(_), Some("proof")) => (None, false),
+            (Offer::Secret(_), Some(_)) | (Offer::Proof(_), Some("proof")) =>
+                (row.as_ref().map(|r| r.secret.clone()), true),
+            _ => (Some(self.decoy()?), false),
         };
-        // Beide Bedingungen, und die teure ZUERST: ein `if !gab_es` davor
-        // waere genau der Zeitunterschied, den die Attrappe verhindern soll.
-        let passt = crate::authorization::secret_matches(&gespeichert, secret);
-        if !passt || !gab_es {
-            return Ok(Anmeldung::Abgewiesen);
-        }
-        if betreiber {
-            return Ok(Anmeldung::NurWechsel);
-        }
-        let zeichen = self.zeichen_ausgeben(owner, device, "secret")?;
-        Ok(Anmeldung::Zeichen(zeichen))
+        Ok(Check { owner: owner.into(), device: device.into(), offer, change, row, against, counts })
     }
 
-    /// Die Anmeldung von Fassung 6: ein Beweis, nie ein Passwort.
+    /// The second half. **The row is read again, in the same step that writes:**
+    /// if it is not the one the derivation was made for, the password changed
+    /// in between, and the offer proves nothing any more.
     ///
-    /// Nur ein umgezogenes Konto nimmt einen Beweis an. Ein unbekanntes Konto
-    /// und eines in der Form `secret` bekommen dieselbe Abweisung, nach
-    /// derselben Arbeit an der Attrappe.
-    pub fn anmelden_mit_beweis(&mut self, owner: &str, proof: &[u8], device: &str)
-        -> Result<Anmeldung, StoreError>
-    {
-        let zeile: Option<(String, String)> = self.db
-            .query_row("SELECT secret, form FROM accounts WHERE owner=?1",
-                       params![owner], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()?;
-        let (gespeichert, gilt) = match zeile {
-            Some((f, form)) if form == "proof" => (f, true),
-            _ => (self.decoy()?, false),
-        };
-        let passt = crate::authorization::proof_matches(&gespeichert, proof);
-        if !passt || !gilt {
-            return Ok(Anmeldung::Abgewiesen);
-        }
-        let zeichen = self.zeichen_ausgeben(owner, device, "proof")?;
-        Ok(Anmeldung::Zeichen(zeichen))
-    }
-
-    /// Das Passwort wechseln, und damit auch der Umzug eines Kontos.
-    ///
-    /// **Alles in EINEM Schritt** (`BEGIN IMMEDIATE`): pruefen, neuen
-    /// Pruefwert und neues Salz setzen, die Marke des Betreibers loeschen,
-    /// JEDES Zeichen des Kontos zurueckziehen und das eine neue ausgeben. Eine
-    /// Unterbrechung dazwischen darf kein Konto mit neuem Passwort und alten
-    /// Zeichen hinterlassen, und keines ohne jedes Zeichen.
-    ///
-    /// Welche Form `current` hat, entscheidet das KONTO, nicht der Rufer: ein
-    /// Beweis nur fuer ein umgezogenes Konto, ein Geheimnis nur fuer eines in
-    /// der Form `secret`. Das Geheimnis an ein umgezogenes Konto wird wie bei
-    /// der Anmeldung nicht angefasst.
-    pub fn passwort_wechseln(&mut self, owner: &str, device: &str, aktuell: Aktuell<'_>,
-                             neu_salz: &[u8], neu_runden: u64, neu_beweis: &[u8])
-        -> Result<Anmeldung, StoreError>
-    {
-        if neu_salz.len() != crate::authorization::KONTO_SALZ_BYTES
-            || neu_runden < crate::authorization::MIN_ROUNDS
-            || neu_beweis.len() != crate::authorization::PROOF_BYTES
-        {
-            return Err(StoreError::Refused("the new password is not readable".into()));
-        }
-        let attrappe = self.decoy()?;
+    /// A change happens in ONE step (`BEGIN IMMEDIATE`): the new form and salt,
+    /// the mark of the operator, the withdrawal of EVERY token of the account
+    /// and the one new token. An interruption leaves no account with a new
+    /// password and old tokens, and none without any.
+    pub fn sign_in_finish(&mut self, checked: Checked) -> Result<Anmeldung, StoreError> {
+        let Checked { check, fits, stored_new } = checked;
+        let Some(row) = check.row.filter(|_| fits) else { return Ok(Anmeldung::Abgewiesen) };
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let zeile: Option<(String, String, i64)> = tx
-            .query_row("SELECT secret, form, operator FROM accounts WHERE owner=?1",
-                       params![owner], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .optional()?;
-
-        let (passt, war) = match (&zeile, aktuell) {
-            (Some((f, form, op)), Aktuell::Beweis(b)) if form == "proof" =>
-                (crate::authorization::proof_matches(f, b), if *op != 0 { "reset" } else { "change" }),
-            (Some((f, form, op)), Aktuell::Geheimnis(s)) if form == "secret" =>
-                (crate::authorization::secret_matches(f, s), if *op != 0 { "reset" } else { "move" }),
-            (Some((_, form, _)), Aktuell::Geheimnis(_)) if form == "proof" => {
-                crate::authorization::zeit_verbrauchen();
-                (false, "")
-            }
-            (_, Aktuell::Beweis(b)) => {
-                let _ = crate::authorization::proof_matches(&attrappe, b);
-                (false, "")
-            }
-            (_, Aktuell::Geheimnis(s)) => {
-                let _ = crate::authorization::secret_matches(&attrappe, s);
-                (false, "")
-            }
-        };
-        if !passt || zeile.is_none() {
+        if Self::sign_in_row(&tx, &check.owner)?.as_ref() != Some(&row) {
             tx.rollback()?;
             return Ok(Anmeldung::Abgewiesen);
         }
-
-        let dienst_salz = crate::authorization::zufall(crate::authorization::SALT_BYTES)
-            .map_err(StoreError::Refused)?;
-        let form_neu = crate::authorization::hash_proof(neu_beweis, &dienst_salz)
-            .map_err(StoreError::Refused)?;
         let jetzt_s = jetzt();
-        tx.execute(
-            "UPDATE accounts SET secret=?2, salt=?3, rounds=?4, form='proof', operator=0, \
-             moved_at=COALESCE(moved_at, ?5) WHERE owner=?1",
-            params![owner, form_neu, crate::authorization::hex(neu_salz), neu_runden as i64, jetzt_s])?;
-        tx.execute(
-            "UPDATE tokens SET withdrawn=?2 WHERE owner=?1 AND withdrawn IS NULL",
-            params![owner, GRUND_PASSWORT_GEWECHSELT])?;
+        let form = match (&check.change, &check.offer) {
+            (None, _) if row.operator => {
+                tx.rollback()?;
+                return Ok(Anmeldung::NurWechsel);
+            }
+            (None, Offer::Proof(_)) => "proof",
+            (None, Offer::Secret(_)) => "secret",
+            (Some(_), _) if row.operator => "reset",
+            (Some(_), Offer::Proof(_)) => "change",
+            (Some(_), Offer::Secret(_)) => "move",
+        };
+        if let Some(new) = &check.change {
+            let stored = stored_new
+                .unwrap_or_else(|| Err("the new password was not derived".into()))
+                .map_err(StoreError::Refused)?;
+            tx.execute(
+                "UPDATE accounts SET secret=?2, salt=?3, rounds=?4, form='proof', operator=0, \
+                 moved_at=COALESCE(moved_at, ?5) WHERE owner=?1",
+                params![check.owner, stored, crate::authorization::hex(&new.salt), new.rounds as i64, jetzt_s])?;
+            tx.execute(
+                "UPDATE tokens SET withdrawn=?2 WHERE owner=?1 AND withdrawn IS NULL",
+                params![check.owner, GRUND_PASSWORT_GEWECHSELT])?;
+        }
         let zeichen = crate::authorization::new_token().map_err(StoreError::Refused)?;
         tx.execute(
             "INSERT INTO tokens (digest, owner, device, made_at) VALUES (?1, ?2, ?3, ?4)",
-            params![crate::authorization::token_digest(&zeichen), owner, device, jetzt_s])?;
+            params![crate::authorization::token_digest(&zeichen), check.owner, check.device, jetzt_s])?;
         tx.execute(
             "INSERT INTO sign_ins (owner, device, form, at) VALUES (?1, ?2, ?3, ?4) \
              ON CONFLICT(owner, device) DO UPDATE SET form=excluded.form, at=excluded.at",
-            params![owner, device, war, jetzt_s])?;
+            params![check.owner, check.device, form, jetzt_s])?;
         tx.commit()?;
         Ok(Anmeldung::Zeichen(zeichen))
     }
@@ -772,21 +713,6 @@ impl Store {
     }
 
     /// Ein Zeichen ausgeben und die Form der Anmeldung festhalten.
-    fn zeichen_ausgeben(&mut self, owner: &str, device: &str, form: &str)
-        -> Result<String, StoreError>
-    {
-        let zeichen = crate::authorization::new_token().map_err(StoreError::Refused)?;
-        let jetzt_s = jetzt();
-        self.db.execute(
-            "INSERT INTO tokens (digest, owner, device, made_at) VALUES (?1, ?2, ?3, ?4)",
-            params![crate::authorization::token_digest(&zeichen), owner, device, jetzt_s])?;
-        self.db.execute(
-            "INSERT INTO sign_ins (owner, device, form, at) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT(owner, device) DO UPDATE SET form=excluded.form, at=excluded.at",
-            params![owner, device, form, jetzt_s])?;
-        Ok(zeichen)
-    }
-
     /// Das Geheimnis des Schein-Salzes: einmal gezogen, im Laden gehalten,
     /// damit es jeden Neustart ueberlebt. Der Sitzungsschluessel taugt dafuer
     /// nicht, er lebt nur im Speicher; und der statische Schluessel hat eine
@@ -841,7 +767,8 @@ impl Store {
     /// Eine gespeicherte Form, auf die nichts passt, einmal gemacht und
     /// behalten, damit eine Anfrage nach einem unbekannten Konto dasselbe
     /// kostet wie eine nach einem echten.
-    fn decoy(&mut self) -> Result<String, StoreError> {
+    /// Making it is a derivation too, so the service asks for it before it serves.
+    pub fn decoy(&mut self) -> Result<String, StoreError> {
         if self.attrappe.is_none() {
             let z = crate::authorization::new_token().map_err(StoreError::Refused)?;
             let salz = crate::authorization::zufall(crate::authorization::SALT_BYTES)

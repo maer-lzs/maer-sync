@@ -181,7 +181,9 @@ connection comes from a proxy it trusts**: by default its own host
 takes the peer and ignores the header, so nobody can choose the address they
 are counted under. Without the line every device behind the proxy is one
 address, and one person guessing a name locks out everyone who signs in under
-it.
+it. The limit of 64 connections per address would then hold for all of them
+together, too. If a proxy sends the header and is not trusted, the service says
+so once in its log.
 
 **A proxy somewhere else has to be named.** `MAER_SYNC_TRUSTED_PROXIES` is a
 comma separated list of addresses, one machine each and no ranges. The service
