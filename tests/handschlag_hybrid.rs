@@ -353,3 +353,101 @@ fn a_cut_hybrid_message_is_refused_without_a_panic() {
         assert!(device.read_message(&reply[..cut]).is_err(), "the reply cut to {cut} bytes");
     }
 }
+
+// ------------------------------------------- what each half of the mix holds
+
+/// The three secrets of one vector: `es` and `ee` from X25519, and the one
+/// ML-KEM agrees on.
+#[derive(Clone, Copy)]
+struct Secrets {
+    es: [u8; 32],
+    ee: [u8; 32],
+    kem: [u8; 32],
+}
+
+fn secrets_of(x: &Value) -> Secrets {
+    use ml_kem::{Decapsulate, DecapsulationKey, MlKem768, Seed};
+    let e = fest::<32>(&x["init_ephemeral"]);
+    let seed = Seed::try_from(&h(&x["init_kem_seed"])[..]).expect("a seed has 64 bytes");
+    // The KEM ciphertext travels sealed, so it is made again from the values
+    // of the vector: the device's public key and the service's randomness.
+    let key = DecapsulationKey::<MlKem768>::from_seed(seed);
+    let m = ml_kem::B32::try_from(&h(&x["resp_kem_randomness"])[..]).expect("randomness has 32 bytes");
+    let (ciphertext, _) = key.encapsulation_key().encapsulate_deterministic(&m);
+    let mut kem = [0u8; 32];
+    kem.copy_from_slice(&key.decapsulate(&ciphertext));
+    Secrets {
+        es: dh(&e, &fest(&x["resp_static_public"])),
+        ee: dh(&e, &public_of(&fest(&x["resp_ephemeral"]))),
+        kem,
+    }
+}
+
+/// The first transport message of a vector, sealed with the session key that
+/// follows from the messages on the wire and from `s`. The wire is public, so
+/// this is what somebody computes who heard the handshake and holds `s`.
+fn first_transport_message(x: &Value, s: &Secrets) -> Vec<u8> {
+    let m = x["messages"].as_array().unwrap();
+    let (first, reply) = (h(&m[0]["ciphertext"]), h(&m[1]["ciphertext"]));
+    let mut state = SymmetricState::new(PROTOCOL_NAME_HYBRID);
+    state.mix_hash(&h(&x["prologue"]));
+    state.mix_hash(&h(&x["resp_static_public"]));
+    state.mix_hash(&first[..32]);
+    state.mix_key(&s.es);
+    state.mix_hash(&first[32..1232]);
+    state.mix_hash(&first[1232..]);
+    state.mix_hash(&reply[..32]);
+    state.mix_key(&s.ee);
+    state.mix_hash(&reply[32..1136]);
+    state.mix_key(&s.kem);
+    state.mix_hash(&reply[1136..]);
+    assert_eq!(state.h.to_vec(), h(&x["handshake_hash"]), "the replay is not the handshake of the vector");
+    state.split().0.encrypt_with_ad(b"", &h(&m[2]["payload"])).expect("seal")
+}
+
+fn flipped(mut secret: [u8; 32]) -> [u8; 32] {
+    secret[0] ^= 1;
+    secret
+}
+
+#[test]
+fn the_replay_with_all_three_secrets_gives_the_vector() {
+    // Without this, a refusal below could come from a wrong replay.
+    let v = vektoren();
+    for (i, x) in v["vectors"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(first_transport_message(x, &secrets_of(x)), h(&x["messages"][2]["ciphertext"]), "vector {i}");
+    }
+}
+
+#[test]
+fn a_kem_secret_that_everybody_knows_leaves_the_key_on_x25519() {
+    // ML-KEM fails in the worst way: it always agrees on the same known value.
+    // The session key then still changes with each of the two X25519 secrets.
+    let v = vektoren();
+    for (i, x) in v["vectors"].as_array().unwrap().iter().enumerate() {
+        let s = secrets_of(x);
+        for known in [[0u8; 32], s.kem] {
+            let agreed = first_transport_message(x, &Secrets { kem: known, ..s });
+            for (name, guess) in [("es", Secrets { es: flipped(s.es), kem: known, ..s }),
+                                  ("ee", Secrets { ee: flipped(s.ee), kem: known, ..s })] {
+                assert_ne!(first_transport_message(x, &guess), agreed,
+                           "vector {i}: the key does not depend on {name} once the KEM secret is known");
+            }
+        }
+    }
+}
+
+#[test]
+fn known_x25519_secrets_leave_the_key_on_the_kem() {
+    // The other way round, the case of a quantum computer: both X25519
+    // secrets are known, and the key still changes with the KEM secret.
+    let v = vektoren();
+    for (i, x) in v["vectors"].as_array().unwrap().iter().enumerate() {
+        let s = secrets_of(x);
+        let agreed = first_transport_message(x, &s);
+        for wrong in [[0u8; 32], flipped(s.kem)] {
+            assert_ne!(first_transport_message(x, &Secrets { kem: wrong, ..s }), agreed,
+                       "vector {i}: the key does not depend on the KEM secret");
+        }
+    }
+}
