@@ -12,7 +12,7 @@ use common::*;
 use maer_sync::authorization::derivations;
 use maer_sync::load::{read, NotRead, Pace, Places, Pot, PACE, PACE_UNPROVEN, PIECE, SIGN_IN_BODY, SMALL_BODY};
 use maer_sync::signin::Offer;
-use maer_sync::versuche::{adresse_aus, Entry, Versuche, GRENZE, PER_ADDRESS};
+use maer_sync::versuche::{adresse_aus, Entry, Versuche, DECKEL, FENSTER_S, GRENZE, PER_ADDRESS};
 use maer_sync::wege::{Anfrage, Step};
 use serde_json::json;
 use std::time::Duration;
@@ -129,6 +129,82 @@ fn attempts_under_way_count_before_they_have_failed() {
     }
     assert_eq!(v.begin("one more", "a", 0.0), Entry::Busy);
     assert_eq!(v.begin("one more", "b", 0.0), Entry::Open);
+}
+
+/// A lock says the seconds that are left, and ends with its window.
+#[test]
+fn a_lock_says_how_long_it_lasts_and_ends_to_the_second() {
+    let mut v = Versuche::neu();
+    for _ in 0..GRENZE { v.fehlschlag("anna", "a", 100.0); }
+    for (after, left) in [(0.0, 900), (0.5, 900), (1.0, 899), (600.0, 300), (898.5, 2), (899.5, 1)] {
+        assert_eq!(v.begin("anna", "a", 100.0 + after), Entry::Locked(left), "{after} seconds later");
+    }
+    assert_eq!(v.begin("anna", "a", 100.0 + FENSTER_S), Entry::Open, "at its end");
+}
+
+/// A failed attempt at the end of a window is the first of the next one.
+#[test]
+fn a_new_window_begins_with_the_attempt_that_opened_it() {
+    let mut v = Versuche::neu();
+    for _ in 0..GRENZE - 1 { v.fehlschlag("anna", "a", 0.0); }
+    for n in 0..GRENZE {
+        assert_eq!(v.gesperrt("anna", "a", FENSTER_S), None, "after {n} of the new window");
+        v.fehlschlag("anna", "a", FENSTER_S);
+    }
+    assert_eq!(v.gesperrt("anna", "a", FENSTER_S), Some(900));
+}
+
+/// Each attempt that ends makes room for one, and when all have ended nothing
+/// is kept of them: a name somebody made up would otherwise stay for good.
+#[test]
+fn an_attempt_that_ends_frees_one_place_and_leaves_nothing_behind() {
+    let name = |of_address: bool, n: u32| if of_address { format!("name{n}") } else { "anna".into() };
+    for (of_address, limit) in [(false, GRENZE), (true, PER_ADDRESS)] {
+        let mut v = Versuche::neu();
+        for n in 0..limit { assert_eq!(v.begin(&name(of_address, n), "a", 0.0), Entry::Open); }
+        for n in 0..limit {
+            v.end(&name(of_address, n), "a");
+            assert_eq!(v.begin(&name(of_address, n), "a", 0.0), Entry::Open, "one place came free");
+            assert_eq!(v.begin(&name(of_address, limit), "a", 0.0), Entry::Busy, "and only one");
+        }
+        for ended in 1..=limit {
+            v.end(&name(of_address, ended - 1), "a");
+            if ended == limit / 2 {
+                for n in 0..ended { assert_eq!(v.begin(&name(of_address, n), "a", 0.0), Entry::Open, "{n} of {ended}"); }
+                assert_eq!(v.begin(&name(of_address, limit), "a", 0.0), Entry::Busy);
+                for n in 0..ended { v.end(&name(of_address, n), "a"); }
+            }
+        }
+        assert_eq!(format!("{v:?}"), format!("{:?}", Versuche::neu()));
+    }
+}
+
+/// Names and addresses each have their cap, also when no window has run out.
+/// The oldest half goes at once, so not every attempt after it has to sort.
+#[test]
+fn names_and_addresses_that_only_grow_meet_their_cap() {
+    let held = |v: &Versuche| {
+        let all = format!("{v:?}");
+        let addresses = all.split_once("addresses: ").unwrap().1.split_once("under_way: ").unwrap().0;
+        (v.anzahl(), addresses.matches("Stand").count())
+    };
+    let (mut names, mut addresses) = (Versuche::neu(), Versuche::neu());
+    for n in 0..DECKEL {
+        names.fehlschlag(&format!("n{n}"), "a", 0.0);
+        addresses.fehlschlag("anna", &format!("a{n}"), 0.0);
+    }
+    assert_eq!((held(&names), held(&addresses)), ((DECKEL, 1), (DECKEL, DECKEL)));
+    names.fehlschlag("one more", "a", 0.0);
+    addresses.fehlschlag("anna", "one more", 0.0);
+    assert_eq!((held(&names), held(&addresses)), ((DECKEL / 2 + 1, 1), (DECKEL / 2 + 1, DECKEL / 2 + 1)));
+}
+
+#[test]
+fn a_peer_that_is_no_address_is_not_believed() {
+    let trusted = ["127.0.0.1".parse().unwrap()];
+    assert_eq!(adresse_aus(Some("127.0.0.1:1"), Some("198.51.100.1"), &trusted), "198.51.100.1", "or this measures nothing");
+    assert_eq!(adresse_aus(Some("somebody"), Some("198.51.100.1"), &trusted), "somebody");
+    assert_eq!(adresse_aus(None, Some("198.51.100.1"), &trusted), "-");
 }
 
 #[test]
