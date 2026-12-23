@@ -760,7 +760,16 @@ BREAK=none
 verdict "refused:the tagger" "$(direct "0 $("$GIT" rev-parse old-tag) refs/tags/old-tag")" "S50 the lever: the tag is by somebody else"
 "$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" refs/tags/old-tag:refs/tags/old-tag
 verdict accepted "$(direct "0 $("$GIT" rev-parse old-tag) refs/tags/another-name")" "S50 a tag object the server holds, under another name"
+verdict accepted "$(direct "$("$GIT" rev-parse old-tag) $(printf '0%.0s' $(seq 40)) refs/tags/old-tag")" "S50 a tag that goes"
 "$GIT" --git-dir="$ORIGIN" update-ref -d refs/tags/old-tag; "$GIT" tag -d old-tag > /dev/null
+# A commit only a tag of the server reaches is not new on a branch.
+fresh; add_line docs/s50.txt "$L_TOKEN"; note green; HELD="$("$GIT" rev-parse HEAD)"
+HELD="0 $HELD refs/heads/from-a-tag
+0 $("$GIT" rev-parse refs/notes/lauf) refs/notes/lauf"
+verdict "refused:an access value" "$(direct "$HELD")" "S50 the lever: the commit is new"
+"$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" HEAD:refs/tags/held
+verdict accepted "$(direct "$HELD")" "S50 a branch at a commit a tag of the server holds"
+"$GIT" --git-dir="$ORIGIN" update-ref -d refs/tags/held; fresh
 NUL_TAG="$(printf 'object %s\ntype commit\ntag nul\ntagger %s <%s> 1 +0000\n\nA release\0\n%s\n' "$old" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$L_TOKEN" \
     | "$GIT" hash-object -t tag -w --stdin --literally)"
 [ -n "$NUL_TAG" ] || { echo "not measured: the tag of S50 cannot be written"; exit 2; }
