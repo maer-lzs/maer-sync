@@ -172,6 +172,12 @@ impl Store {
     fn over(db: Connection, keep: i64, shrink_floor: Option<f64>) -> Result<Self, StoreError> {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "foreign_keys", "ON")?;
+        // What is deleted is overwritten, or a document that was dropped would
+        // stand in the file until its page is used again. The log beside it
+        // keeps older pages until it begins anew after a checkpoint; then it is
+        // cut to what it holds.
+        db.pragma_update(None, "secure_delete", "ON")?;
+        db.pragma_update(None, "journal_size_limit", 0)?;
         let s = Self { db, keep, shrink_floor, attrappe: None, salzgeheimnis: None };
         s.lay_out()?;
         Ok(s)
@@ -555,7 +561,8 @@ impl Store {
     /// Empty the log beside the store into it, so nothing deleted stands in
     /// either. False when somebody reads the store right now.
     pub fn settle(&self) -> Result<bool, StoreError> {
-        Ok(true)
+        let busy: i64 = self.db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        Ok(busy == 0)
     }
 
     /// Ein Geraetezeichen gegen das Geheimnis des Kontos, oder nichts.

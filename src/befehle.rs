@@ -213,6 +213,12 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         Ok((_, dokumente)) => {
             println!("account {owner} removed, documents dropped: {dokumente} \
 (its tokens fell with it); backup at {kopie}");
+            match laden.settle() {
+                Ok(true) => {}
+                Ok(false) => eprintln!("the store is being read right now; the deleted text leaves its files \
+with the next checkpoint of the service"),
+                Err(e) => eprintln!("the deleted text may still stand in the files of the store: {}", satz(&e)),
+            }
             0
         }
     }
