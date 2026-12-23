@@ -40,7 +40,7 @@ pub fn rows_from_catalog(csv: &[u8]) -> Result<Vec<Row>, ReadError> {
     }
     let shelves = col("Bookshelves");
     let mut rows = vec![];
-    for record in reader.records() {
+    for (i, record) in reader.records().enumerate() {
         let record = record.map_err(|e| ReadError::Unreadable(e.to_string()))?;
         let cell = |name: &str| record.get(at[name]).unwrap_or("");
         if cell("Type") != "Sound" {
@@ -48,7 +48,7 @@ pub fn rows_from_catalog(csv: &[u8]) -> Result<Vec<Row>, ReadError> {
         }
         let number = cell("Text#").trim();
         if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(ReadError::Unreadable(format!("a work without a number: {number:?}")));
+            return Err(ReadError::Unreadable(format!("a work without a number in record {}", i + 1)));
         }
         let authors = Some(cell("Authors")).filter(|s| !s.trim().is_empty());
         let mut subjects: Vec<String> = split_list(cell("Subjects"));
@@ -114,13 +114,13 @@ pub fn rdf_lesen(xml: &[u8], nummer: &str) -> Result<Rdf, ReadError> {
     const PG: &str = "http://www.gutenberg.org/2009/pgterms/";
     const DC: &str = "http://purl.org/dc/terms/";
     let text = std::str::from_utf8(xml).map_err(|e| ReadError::Unreadable(e.to_string()))?;
-    let doc = roxmltree::Document::parse(text).map_err(|e| ReadError::Unreadable(e.to_string()))?;
+    let doc = roxmltree::Document::parse(text).map_err(|e| ReadError::Unreadable(format!("no XML at {}", e.pos())))?;
     let about = format!("ebooks/{nummer}");
     let ebook = doc.descendants()
         .find(|n| n.has_tag_name((PG, "ebook")))
         .ok_or_else(|| ReadError::Unreadable("a record without an ebook".into()))?;
     if ebook.attribute((RDF, "about")) != Some(about.as_str()) {
-        return Err(ReadError::ForeignAnswer(format!("the record names {:?}, not {about}", ebook.attribute((RDF, "about")))));
+        return Err(ReadError::ForeignAnswer(format!("the record names another work, not {about}")));
     }
     let child = |ns: &str, name: &str| ebook.children().find(|n| n.has_tag_name((ns, name))).and_then(|n| n.text()).map(str::trim);
     let rechte = match child(DC, "rights") {

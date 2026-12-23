@@ -31,7 +31,7 @@ use maer_sync::katalog::{Katalog, KatalogError};
 
 use crate::lauf::{datum, lauf, lauf_bestaetigt, Einstellungen, LaufFehler, Laufbericht};
 use crate::netz::{HolFehler, Holer, Netz, Uhr};
-use crate::plan::{naechster, schlaf_s, Art, Zustand, MIN_SCHLAF_S};
+use crate::plan::{naechster, nicht_vor, schlaf_s, Art, Zustand, MIN_SCHLAF_S};
 
 /// What the program was started to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,8 +100,9 @@ pub fn ohne_zugang(text: &str) -> String {
         let (vor, nach) = rest.split_at(i + 3);
         out.push_str(vor);
         // Userinfo ends before the first `/`, `?` or `#` (RFC 3986): an `@`
-        // after them belongs to the path, the query or the fragment.
-        let ende = nach.find(|c: char| matches!(c, '/' | '?' | '#' | '"' | '\'') || c.is_whitespace()).unwrap_or(nach.len());
+        // after them belongs to the path, the query or the fragment. An
+        // apostrophe may stand in it; a quote may not and ends the address.
+        let ende = nach.find(|c: char| matches!(c, '/' | '?' | '#' | '"') || c.is_whitespace()).unwrap_or(nach.len());
         match nach[..ende].rfind('@') {
             Some(at) => {
                 out.push_str("***");
@@ -220,8 +221,7 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
                 f.anzahl += 1;
                 if !f.gemeldet && (f.anzahl >= MELDEN_NACH || nach - f.seit >= MELDEN_NACH_S) {
                     f.gemeldet = true;
-                    let grund = format!("{err:?}").replace(['\n', '\r'], " ");
-                    self.meldungen.push(Meldung { quelle: quelle.to_string(), grund: ohne_zugang(&grund) });
+                    self.meldungen.push(Meldung { quelle: quelle.to_string(), grund: err.grund() });
                 }
             }
         }
@@ -253,7 +253,7 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
                 z.fehler += 1;
                 z.letzter_fehler = Some(nach);
                 if let LaufFehler::Holen(HolFehler::SpaeterWieder(s)) = err {
-                    z.nicht_vor = Some(nach + *s as i64);
+                    z.nicht_vor = Some(nicht_vor(nach, *s));
                 }
             }
         }

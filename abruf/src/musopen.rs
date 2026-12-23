@@ -418,6 +418,13 @@ pub fn rows_from_answer(answer: &[u8]) -> Result<Seite, MusopenFehler> {
     }
     let pages = v.pointer("/query/pages").and_then(Value::as_array)
         .ok_or_else(|| MusopenFehler::Unreadable("no query.pages".into()))?;
+    let weiter = text(&v, "/continue/gcmcontinue").map(str::to_string);
+    // More to come, but no next page: the answer ended before the files of
+    // this page had their `videoinfo`, and one without it would drop out as
+    // no sound.
+    if v.get("continue").is_some() && weiter.is_none() {
+        return Err(MusopenFehler::Unreadable("a page cut short".into()));
+    }
     let mut zeilen = vec![];
     for p in pages {
         let id = p.get("pageid").and_then(Value::as_i64).ok_or_else(|| MusopenFehler::Unreadable("a page without pageid".into()))?;
@@ -444,5 +451,5 @@ pub fn rows_from_answer(answer: &[u8]) -> Result<Seite, MusopenFehler> {
             laden: true, reihen: vec![], auch: vec![], tief: Some(tief.to_string()), beliebt_stufe: None,
         });
     }
-    Ok(Seite { zeilen, gesehen: pages.len(), weiter: text(&v, "/continue/gcmcontinue").map(str::to_string) })
+    Ok(Seite { zeilen, gesehen: pages.len(), weiter })
 }

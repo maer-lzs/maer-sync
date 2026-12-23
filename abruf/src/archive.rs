@@ -203,13 +203,15 @@ pub fn rows_from_answer(quelle: &str, answer: &[u8], calendar_year: i32, shelf: 
         }
         ids.push(id.to_string());
     }
-    for (d, id) in list.iter().zip(&ids) {
+    for (i, d) in list.iter().enumerate() {
+        // A reason names the place of the record; its identifier is foreign text.
+        let stelle = || format!("record {} of {}", i + 1, list.len());
         if !texts(d.get("collection")).iter().any(|c| c == collection) {
-            return Err(ReadError::ForeignAnswer(format!("{id} is not in {collection}")));
+            return Err(ReadError::ForeignAnswer(format!("{} is not in {collection}", stelle())));
         }
         if let Some(s) = shelf {
             if !texts(d.get("subject")).iter().any(|x| names_word(x, &s.schlagwort)) {
-                return Err(ReadError::ForeignAnswer(format!("{id} is not on the shelf {}", s.schluessel)));
+                return Err(ReadError::ForeignAnswer(format!("{} is not on the shelf {}", stelle(), s.schluessel)));
             }
         }
     }

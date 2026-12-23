@@ -95,6 +95,55 @@ pub enum LaufFehler {
     Ausfall { ausgefallen: usize, gesamt: usize },
 }
 
+impl LaufFehler {
+    /// The reason as the line of a run and a message name it: on one line,
+    /// bounded, and without text of an answer. Of a foreign echo it names the
+    /// length and how far it is the query, of a `Location` where it leads,
+    /// without access, query and fragment.
+    pub fn grund(&self) -> String {
+        let text = match self {
+            LaufFehler::Echo { gestellt, zurueck: Some(z) } => {
+                let klar = ohne_entitaeten(z);
+                let gleich = klar.chars().zip(gestellt.chars()).take_while(|(a, b)| a == b).count();
+                format!("Echo {{ gestellt: {gestellt:?}, zurueck: {} characters, as asked for the first {gleich} }}", klar.chars().count())
+            }
+            LaufFehler::Holen(HolFehler::UnsichereWeiterleitung(l)) => format!("Holen(UnsichereWeiterleitung({:?}))", ziel(l)),
+            e => format!("{e:?}"),
+        };
+        crate::programm::ohne_zugang(&text.replace(['\n', '\r'], " ")).chars().take(GRUND_ZEICHEN).collect()
+    }
+
+    /// The kind of the reason alone, to count by.
+    fn art(&self) -> String {
+        match self {
+            LaufFehler::Holen(HolFehler::Status(s)) => format!("Status({s})"),
+            LaufFehler::Holen(HolFehler::SpaeterWieder(s)) => format!("SpaeterWieder({s})"),
+            LaufFehler::Holen(e) => name(e),
+            LaufFehler::Lesen(e) => name(e),
+            e => name(e),
+        }
+    }
+}
+
+/// The name of a variant, without what it carries.
+fn name(e: &impl std::fmt::Debug) -> String {
+    format!("{e:?}").chars().take_while(|c| c.is_ascii_alphanumeric()).collect()
+}
+
+/// The most characters of a reason.
+const GRUND_ZEICHEN: usize = 400;
+
+/// Where a `Location` leads, for a reason. A foreign server writes it and
+/// nothing holds it to the rules of an address, so everything before the
+/// last `@` counts as access, whatever signs stand in it.
+fn ziel(location: &str) -> String {
+    let (schema, rest) = location.split_once("://").unwrap_or(("", location));
+    let (zugang, rest) = rest.rsplit_once('@').map_or(("", rest), |(_, r)| ("***@", r));
+    let rest = rest.split(['?', '#']).next().unwrap_or("");
+    let schema = if schema.is_empty() { String::new() } else { format!("{schema}://") };
+    format!("{schema}{zugang}{rest}").chars().take(GRUND_ZEICHEN / 2).collect()
+}
+
 impl From<HolFehler> for LaufFehler {
     fn from(e: HolFehler) -> Self { LaufFehler::Holen(e) }
 }
@@ -123,6 +172,30 @@ pub struct Laufbericht {
     /// A full pass read by scrape: advancedsearch `numFound` and the scrape
     /// `total` it counted against, when they differ. A cross check only.
     pub gegenprobe: Option<(usize, usize)>,
+    /// Gutenberg: the records that failed, once the run knew its works.
+    pub ausfaelle: Option<Ausfaelle>,
+    /// Radio Browser: the servers that failed before one answered, with the
+    /// kind of their error.
+    pub uebergangen: Vec<(String, String)>,
+}
+
+/// The records a run asked for one by one and did not get.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ausfaelle {
+    pub ausgefallen: usize,
+    /// The records the run wants, asked or not.
+    pub gesamt: usize,
+    /// How many failed by which kind of error.
+    pub gruende: BTreeMap<String, usize>,
+}
+
+/// What a pass leaves for the report beside its rows, also when it fails.
+#[derive(Default)]
+struct Notizen {
+    wege: Option<(usize, usize)>,
+    gegenprobe: Option<(usize, usize)>,
+    ausfaelle: Option<Ausfaelle>,
+    uebergangen: Vec<(String, String)>,
 }
 
 impl Laufbericht {
@@ -131,11 +204,13 @@ impl Laufbericht {
         Laufbericht {
             quelle: quelle.into(), art, gelesen: 0, version_vorher: -1, version_nachher: -1, dauer_ms: 0,
             ausgang: Err(grund), bestaetigt, stufen_gewechselt: 0, wege: None, gegenprobe: None,
+            ausfaelle: None, uebergangen: vec![],
         }
     }
 
     /// One line for the log: source, kind, records read, versions, time and
-    /// outcome with its reason. Never any text of an answer.
+    /// outcome with its reason, and what the run left out or went past.
+    /// Never any text of an answer (`LaufFehler::grund`).
     pub fn zeile(&self) -> String {
         let ausgang = match &self.ausgang {
             Ok(()) => "ok".to_string(),
@@ -146,10 +221,7 @@ impl Laufbericht {
                 format!("{grund:?}").replace(['\n', '\r'], " "), self.quelle),
             Err(LaufFehler::Belegt) =>
                 "abgewiesen grund=Belegt (another run holds the catalog; nothing fetched or written, later again)".into(),
-            // A Location the server hands over may carry an address with
-            // access (UnsichereWeiterleitung): the line names it without.
-            Err(e) => format!("abgewiesen grund={}",
-                              crate::programm::ohne_zugang(&format!("{e:?}").replace(['\n', '\r'], " "))),
+            Err(e) => format!("abgewiesen grund={}", e.grund()),
         };
         let mut zeile = format!(
             "lauf quelle={} art={} gelesen={} version={}->{} dauer_ms={} ausgang={ausgang}",
@@ -157,6 +229,16 @@ impl Laufbericht {
         zeile.push_str(&format!(" stufen_gewechselt={}", self.stufen_gewechselt));
         if let Some((numfound, total)) = self.gegenprobe {
             zeile.push_str(&format!(" gegenprobe numfound={numfound} total={total}"));
+        }
+        let liste = |v: Vec<String>| v.join(",");
+        if !self.uebergangen.is_empty() {
+            zeile.push_str(&format!(" uebergangen={}", liste(self.uebergangen.iter().map(|(s, g)| format!("{s}:{g}")).collect())));
+        }
+        if let Some(a) = &self.ausfaelle {
+            zeile.push_str(&format!(" ausgefallen={}/{}", a.ausgefallen, a.gesamt));
+            if !a.gruende.is_empty() {
+                zeile.push_str(&format!(" ausfallgrund={}", liste(a.gruende.iter().map(|(g, n)| format!("{g}:{n}")).collect())));
+            }
         }
         if let Some((www, spiegel)) = self.wege {
             zeile.push_str(&format!(" www={www} spiegel={spiegel}"));
@@ -202,35 +284,49 @@ impl GutenbergWeg {
     }
 }
 
+/// So many records in a row without any answer, and the mirror is taken as
+/// gone: with every request at its own limit that is twenty minutes.
+const OHNE_ANTWORT_GRENZE: usize = 10;
+
 /// The full pass of Gutenberg: the dump, then the record of every work of
 /// type `Sound`, one by one (the net keeps them a second apart). A
 /// copyrighted work stays out. A failed record leaves a living work as the
-/// last run had it and keeps a new one out; more than a tenth failed
-/// refuses the run.
-fn gutenberg_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, wege: &mut Option<(usize, usize)>)
+/// last run had it and keeps a new one out, and is counted with its reason.
+///
+/// The run ends at the first record that shows it cannot succeed: the mirror
+/// asks to come back later (429, or 503 with `Retry-After`), ten records in a
+/// row got no answer, more than a tenth failed, or its time is over.
+fn gutenberg_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, notizen: &mut Notizen)
     -> Result<Vec<Row>, LaufFehler> {
     let mut weg = GutenbergWeg { www: 0, spiegel: 0 };
-    let r = gutenberg_mit(netz, katalog, &mut weg);
-    *wege = Some((weg.www, weg.spiegel));
+    let r = gutenberg_mit(netz, katalog, &mut weg, &mut notizen.ausfaelle);
+    notizen.wege = Some((weg.www, weg.spiegel));
     r
 }
 
-fn gutenberg_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, weg: &mut GutenbergWeg)
-    -> Result<Vec<Row>, LaufFehler> {
+fn gutenberg_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, weg: &mut GutenbergWeg,
+                                   ausfaelle: &mut Option<Ausfaelle>) -> Result<Vec<Row>, LaufFehler> {
     let dump = weg.hole(netz, GUTENBERG_KATALOG, GUTENBERG_KATALOG_GRENZE_S)?;
     let rows = gutenberg::rows_from_catalog(&dump.koerper)?;
     if rows.len() > GUTENBERG_RDF_DECKEL {
         return Err(LaufFehler::Deckel(format!("{} works of type Sound, at most {GUTENBERG_RDF_DECKEL} records a run", rows.len())));
     }
     let gesamt = rows.len();
+    let aus = ausfaelle.insert(Ausfaelle { gesamt, ..Default::default() });
     let mut out = Vec::with_capacity(gesamt);
     let mut zahlen = BTreeMap::new();
     let mut behalten = BTreeMap::new();
-    let mut ausgefallen = 0;
+    let mut ohne_antwort = 0;
     for mut r in rows {
         let nummer = r.id.trim_start_matches("gut:").to_string();
-        let gelesen = weg.hole(netz, &gutenberg_rdf_url(&nummer), TIMEOUT_S)
-            .map_err(LaufFehler::from)
+        let geholt = weg.hole(netz, &gutenberg_rdf_url(&nummer), TIMEOUT_S);
+        // No failure of this record: the mirror or the clock ends the run.
+        if let Err(e @ (HolFehler::SpaeterWieder(_) | HolFehler::Status(429) | HolFehler::Frist)) = geholt {
+            return Err(e.into());
+        }
+        let stumm = matches!(geholt, Err(HolFehler::Zeit | HolFehler::Verbindung(_) | HolFehler::WirtUnbekannt));
+        ohne_antwort = if stumm { ohne_antwort + 1 } else { 0 };
+        let gelesen = geholt.map_err(LaufFehler::from)
             .and_then(|a| gutenberg::rdf_lesen(&a.koerper, &nummer).map_err(LaufFehler::from));
         match gelesen {
             Ok(rdf) => {
@@ -244,8 +340,15 @@ fn gutenberg_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, weg
                 }
                 out.push(r);
             }
-            Err(_) => {
-                ausgefallen += 1;
+            Err(e) => {
+                aus.ausgefallen += 1;
+                *aus.gruende.entry(e.art()).or_default() += 1;
+                if aus.ausgefallen * 10 > gesamt {
+                    return Err(LaufFehler::Ausfall { ausgefallen: aus.ausgefallen, gesamt });
+                }
+                if ohne_antwort >= OHNE_ANTWORT_GRENZE {
+                    return Err(e);
+                }
                 let alt = katalog.stored("gutenberg", &r.id).map_err(|e| LaufFehler::Katalog(e.to_string()))?;
                 if let Some(s) = alt.filter(|s| !s.geloescht) {
                     r.rechte_kennung = s.row.rechte_kennung;
@@ -256,9 +359,6 @@ fn gutenberg_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &Katalog, weg
                 }
             }
         }
-    }
-    if ausgefallen * 10 > gesamt {
-        return Err(LaufFehler::Ausfall { ausgefallen, gesamt });
     }
     stufen(&mut out, &zahlen);
     for r in out.iter_mut() {
@@ -344,6 +444,11 @@ fn parse(body: &[u8]) -> Result<Value, LaufFehler> {
 /// `&amp;quot;` stays `&quot;` and unequal, and anything else is compared
 /// as it stands.
 pub fn echo_gleich(gestellt: &str, zurueck: &str) -> bool {
+    ohne_entitaeten(zurueck) == gestellt
+}
+
+/// The five entities of an echo unmasked, once.
+fn ohne_entitaeten(zurueck: &str) -> String {
     const ENTITAETEN: [(&str, char); 5] = [("&quot;", '"'), ("&amp;", '&'), ("&lt;", '<'), ("&gt;", '>'), ("&#39;", '\'')];
     let mut klar = String::with_capacity(zurueck.len());
     let mut rest = zurueck;
@@ -360,7 +465,7 @@ pub fn echo_gleich(gestellt: &str, zurueck: &str) -> bool {
         klar.push(c);
         rest = &rest[c.len_utf8()..];
     }
-    klar == gestellt
+    klar
 }
 
 /// An advanced search page, its echo checked: (numFound, the answer bytes).
@@ -416,6 +521,15 @@ impl From<MusopenFehler> for LaufFehler {
     }
 }
 
+/// The most pages a pass reads, whatever count the source states.
+const SEITEN_GRENZE: usize = 1_000;
+
+/// The pages `anzahl` entries may take at `je_seite` a page, and two more
+/// for a count that moved.
+fn seiten_deckel(anzahl: usize, je_seite: usize) -> usize {
+    (anzahl.div_ceil(je_seite.max(1)).saturating_add(2)).min(SEITEN_GRENZE)
+}
+
 const COMMONS: &str = "https://commons.wikimedia.org/w/api.php";
 /// Files per Commons page: `extmetadata` is heavy, Commons answers 50 well.
 const COMMONS_SEITE: usize = 50;
@@ -445,10 +559,8 @@ fn musopen_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, e: &Einstellungen) -> R
             .ok_or_else(|| LaufFehler::Lesen(ReadError::Unreadable(format!("no count for {cat}"))))? as usize;
         let mut seen = 0;
         let mut weiter: Option<String> = None;
-        // The pages a category may take: its count in pages of `limit`, and
-        // two more for a count that moved. A cursor that came back, or a page
-        // above the cap, ends the pass.
-        let deckel = files.div_ceil(seite) + 2;
+        // A cursor that came back, or a page above the cap, ends the pass.
+        let deckel = seiten_deckel(files, seite);
         let mut seiten = 0;
         let mut cursors = BTreeSet::new();
         loop {
@@ -481,23 +593,35 @@ fn musopen_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, e: &Einstellungen) -> R
     Ok(rows)
 }
 
+/// The server a pass of Radio Browser stays with, and those it went past.
+struct RadioWeg<'a> {
+    server: Option<&'static str>,
+    uebergangen: &'a mut Vec<(String, String)>,
+}
+
 /// GET a path on the first server of the list that answers, and stay there.
-fn radio_get<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, server: &mut Option<&'static str>, path: &str) -> Result<Vec<u8>, LaufFehler> {
-    if let Some(s) = *server {
+/// A server that asks to come back later ends the search: the next name of
+/// the list is the same machine.
+fn radio_get<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, weg: &mut RadioWeg, path: &str) -> Result<Vec<u8>, LaufFehler> {
+    if let Some(s) = weg.server {
         return Ok(netz.get(&format!("{s}{path}"))?.koerper);
     }
     let mut fehler = vec![];
     for s in radio::SERVER {
         match netz.get(&format!("{s}{path}")) {
-            Ok(a) => { *server = Some(s); return Ok(a.koerper); }
-            Err(e) => fehler.push(e),
+            Ok(a) => { weg.server = Some(s); return Ok(a.koerper); }
+            Err(e @ (HolFehler::SpaeterWieder(_) | HolFehler::Status(429) | HolFehler::Frist)) => return Err(e.into()),
+            Err(e) => {
+                weg.uebergangen.push((s.trim_start_matches("https://").into(), LaufFehler::Holen(e.clone()).art()));
+                fehler.push(e);
+            }
         }
     }
     Err(LaufFehler::Holen(gewichtigster(fehler)))
 }
 
-fn radio_count<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, server: &mut Option<&'static str>) -> Result<usize, LaufFehler> {
-    let v = parse(&radio_get(netz, server, "/json/stats")?)?;
+fn radio_count<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, weg: &mut RadioWeg) -> Result<usize, LaufFehler> {
+    let v = parse(&radio_get(netz, weg, "/json/stats")?)?;
     let n = |k: &str| v.get(k).and_then(Value::as_u64).ok_or_else(|| LaufFehler::Lesen(ReadError::Unreadable(format!("no {k} in the statistics"))));
     // `stations` counts only the stations that are not broken: exactly what
     // the pages with `hidebroken=true` list.
@@ -513,24 +637,23 @@ pub fn radio_toleranz(erwartet: usize) -> usize {
 /// All stations in pages of `adv_rows`, ordered by uuid; counted against the
 /// statistics (`stations`, which leaves the broken out). A uuid on two pages (a station moved
 /// while paging) repeats the pass once, then refuses.
-fn radio_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, e: &Einstellungen, zahlen: &mut BTreeMap<String, i64>)
-    -> Result<Vec<Row>, LaufFehler> {
-    let mut server = None;
+fn radio_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, e: &Einstellungen, zahlen: &mut BTreeMap<String, i64>,
+                                uebergangen: &mut Vec<(String, String)>) -> Result<Vec<Row>, LaufFehler> {
+    let mut weg = RadioWeg { server: None, uebergangen };
     let limit = e.adv_rows;
     for versuch in 0..2 {
-        let erwartet = radio_count(netz, &mut server)?;
+        let erwartet = radio_count(netz, &mut weg)?;
         let mut rows = vec![];
         let mut uuids = BTreeSet::new();
         let mut doppelt = false;
         let mut offset = 0;
-        // The count in pages of `limit`, and two more for a count that moved;
-        // a page above it ends the pass (a server that ignores the offset
-        // would page on without end).
-        let deckel = erwartet.div_ceil(limit.max(1)) + 2;
+        // A page above the cap ends the pass (a server that ignores the
+        // offset would page on without end).
+        let deckel = seiten_deckel(erwartet, limit);
         let mut seiten = 0;
         loop {
             seiten += 1;
-            let body = radio_get(netz, &mut server,
+            let body = radio_get(netz, &mut weg,
                 &format!("/json/stations?offset={offset}&limit={limit}&hidebroken=true&order=stationuuid"))?;
             let s = radio::rows_from_page(&body)?;
             zahlen.extend(radio::votes_from_page(&body));
@@ -554,7 +677,7 @@ fn radio_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, e: &Einstellungen, zahlen
         // so a list may stand a thousandth off its count, either way.
         let passt = |n: usize| uuids.len().abs_diff(n) <= radio_toleranz(n);
         if !passt(erwartet) {
-            let again = radio_count(netz, &mut server)?;
+            let again = radio_count(netz, &mut weg)?;
             if !passt(again) {
                 return Err(LaufFehler::Zaehlung { erwartet: again, gelesen: rows.len(), eindeutig: uuids.len(),
                                                   toleranz: radio_toleranz(again) });
@@ -567,19 +690,19 @@ fn radio_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, e: &Einstellungen, zahlen
 
 /// A full pass sees every row of the source, so it alone sets the steps.
 fn full_pass<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstellungen,
-                               gegenprobe: &mut Option<(usize, usize)>) -> Result<Vec<Row>, LaufFehler> {
+                               notizen: &mut Notizen) -> Result<Vec<Row>, LaufFehler> {
     let mut zahlen = BTreeMap::new();
-    let mut rows = full_rows(netz, quelle, e, &mut zahlen, gegenprobe)?;
+    let mut rows = full_rows(netz, quelle, e, &mut zahlen, notizen)?;
     stufen(&mut rows, &zahlen);
     Ok(rows)
 }
 
 fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstellungen,
-                               zahlen: &mut BTreeMap<String, i64>, gegenprobe: &mut Option<(usize, usize)>)
+                               zahlen: &mut BTreeMap<String, i64>, notizen: &mut Notizen)
                                -> Result<Vec<Row>, LaufFehler> {
     match quelle {
         "musopen" => return musopen_pass(netz, e),
-        "radio" => return radio_pass(netz, e, zahlen),
+        "radio" => return radio_pass(netz, e, zahlen, &mut notizen.uebergangen),
         _ => {}
     }
     if quelle == "schellack" {
@@ -598,7 +721,12 @@ fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstell
     let mut rows = vec![];
     let mut cursor: Option<String> = None;
     let mut n = None;
+    // An empty page may carry a cursor, so the rows alone do not end the
+    // pass: a cursor that came back does, or a page above the cap.
+    let mut cursors = BTreeSet::new();
+    let mut seiten = 0;
     loop {
+        seiten += 1;
         let a = netz.get(&scrape_url(q, e.scrape_count, cursor.as_deref()))?;
         let v = parse(&a.koerper)?;
         // The total of a page is the rest from its cursor on: only the
@@ -615,6 +743,13 @@ fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstell
         if rows.len() > n.unwrap_or(0) {
             break; // more than counted: the check below refuses it
         }
+        if !cursors.insert(cursor.clone()) {
+            return Err(LaufFehler::Seiten(format!("a cursor came back after {seiten} pages")));
+        }
+        let deckel = scrape_deckel(n.unwrap_or(0), e.scrape_count);
+        if seiten > deckel {
+            return Err(LaufFehler::Seiten(format!("more than {deckel} pages for {} records", n.unwrap_or(0))));
+        }
     }
     let mut n = n.expect("the first page was read");
     // A record added while the pages were read: count again, and the pass
@@ -624,7 +759,7 @@ fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstell
         n = scrape_total(&parse(&a.koerper)?)?;
     }
     if numfound != n {
-        *gegenprobe = Some((numfound, n));
+        notizen.gegenprobe = Some((numfound, n));
     }
     check_count(&rows, n)?;
     let grenze = gegenprobe_grenze(n);
@@ -632,6 +767,13 @@ fn full_rows<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, quelle: &str, e: &Einstell
         return Err(LaufFehler::Gegenprobe { numfound, total: n, grenze });
     }
     Ok(rows)
+}
+
+/// The scrape pages a pass may take: ten times those its count fills, and
+/// ten more. Measured are full pages only (LibriVox, three pages); whether
+/// a page may come shorter than asked is not, so the cap leaves room for it.
+fn scrape_deckel(total: usize, je_seite: usize) -> usize {
+    total.div_ceil(je_seite.max(1)).saturating_mul(10).saturating_add(10).min(SEITEN_GRENZE)
 }
 
 /// How far numFound may stand off the scrape total before a full pass is
@@ -720,8 +862,8 @@ fn lauf_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &mut Katalog, quel
     let vorher = katalog.version(quelle).unwrap_or(-1);
     let mut gelesen = 0;
     let mut stufen_gewechselt = 0;
-    let mut wege = None;
-    let mut gegenprobe = None;
+    let mut notizen = Notizen::default();
+    netz.frist_ms = Some(start + LAUF_GRENZE_S * 1000);
     let ausgang = (|| -> Result<(), LaufFehler> {
         // Musopen and Radio Browser have no delta: their day is a full pass.
         let voll = art == Art::Voll || OHNE_DELTA.contains(&quelle);
@@ -731,8 +873,8 @@ fn lauf_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &mut Katalog, quel
             katalog.set_last_run(quelle, art.name(), netz.uhr.jetzt_ms().div_euclid(1000)).map_err(k)?;
             return Ok(());
         }
-        let rows = if quelle == "gutenberg" { gutenberg_pass(netz, katalog, &mut wege)? }
-            else if voll { full_pass(netz, quelle, e, &mut gegenprobe)? } else { delta(netz, katalog, quelle, e)? };
+        let rows = if quelle == "gutenberg" { gutenberg_pass(netz, katalog, &mut notizen)? }
+            else if voll { full_pass(netz, quelle, e, &mut notizen)? } else { delta(netz, katalog, quelle, e)? };
         gelesen = rows.len();
         let k = |e: maer_sync::katalog::KatalogError| LaufFehler::Katalog(e.to_string());
         if voll {
@@ -749,6 +891,8 @@ fn lauf_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &mut Katalog, quel
         katalog.set_last_run(quelle, art.name(), netz.uhr.jetzt_ms().div_euclid(1000)).map_err(k)?;
         Ok(())
     })();
+    netz.frist_ms = None;
+    let Notizen { wege, gegenprobe, ausfaelle, uebergangen } = notizen;
     Laufbericht {
         quelle: quelle.into(),
         art,
@@ -761,6 +905,8 @@ fn lauf_mit<H: Holer, U: Uhr>(netz: &mut Netz<H, U>, katalog: &mut Katalog, quel
         stufen_gewechselt,
         wege,
         gegenprobe,
+        ausfaelle,
+        uebergangen,
     }
 }
 
