@@ -464,3 +464,18 @@ fn a_new_key_waits_for_its_turn_and_changes_nothing_without_it() {
     assert_eq!(laden.remembered_key().unwrap(), Some(print));
     assert_eq!(std::fs::read_dir(&w.ordner).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("identity.key")).count(), 1);
 }
+
+#[test]
+fn a_key_the_store_does_not_take_is_an_error_and_the_old_one_stays_expected() {
+    let w = Wegwerf::neu("not-taken");
+    let mut laden = w.laden();
+    let (old, print) = open_identity(&mut laden, &w.schluessel()).unwrap();
+    laden.db.execute_batch("CREATE TRIGGER t BEFORE UPDATE ON meta BEGIN SELECT RAISE(ABORT, 'not now'); END").unwrap();
+    write_key(&w.schluessel(), &ein_schluessel()).unwrap();
+    assert!(adopt(&mut laden, &w.schluessel()).unwrap_err().0.contains("the store cannot be written"));
+    write_key(&w.schluessel(), &old).unwrap();
+    assert!(make_new(&mut laden, &w.schluessel()).unwrap_err().0.contains("the store cannot be written"));
+    assert_eq!(laden.remembered_key().unwrap(), Some(print.clone()));
+    // The key that is expected lies beside its place, and a start names it.
+    assert!(open_identity(&mut laden, &w.schluessel()).unwrap_err().0.contains("lies beside it as identity.key.was-"));
+}

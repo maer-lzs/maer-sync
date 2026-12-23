@@ -86,3 +86,11 @@ fn a_difference_is_named_and_not_only_counted() {
     assert!(u.reason.contains("20 bytes out"), "{}", u.reason);
     assert!(u.reason.contains("21 bytes back"), "{}", u.reason);
 }
+
+#[test]
+fn an_error_without_a_word_is_none_and_every_extra_document_is_named() {
+    let of = |names: &[&str]| names.iter().map(|n| (n.to_string(), 1)).collect::<BTreeMap<String, i64>>();
+    assert!(restore_verdict(Some(&of(&["a"])), Some(&of(&["a"])), Some("")).passed());
+    let said = restore_verdict(Some(&of(&["a"])), Some(&of(&["a", "b", "c", "d", "e", "f", "g"])), None);
+    assert_eq!(said.reason, "6 documents came back that were not backed up: b, c, d, e, f");
+}

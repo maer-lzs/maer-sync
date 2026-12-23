@@ -207,3 +207,19 @@ fn an_answer_that_was_begun_before_the_removal_shows_nothing_of_the_next_account
     assert_eq!(a.status, 401);
     assert!(!String::from_utf8_lossy(&a.body).contains("of the next"));
 }
+
+#[test]
+fn a_write_that_was_taken_stands_when_the_account_goes_right_after_it() {
+    let mut h = Host::new();
+    let token = h.token();
+    let mut ask = maer_sync::wege::Anfrage::neu("PUT", "/v1/doc/stands");
+    ask.headers.insert("authorization".into(), format!("Bearer {token}"));
+    let mut operator = h.beside();
+    let a = h.app.for_token(&ask, |app, owner, digest| {
+        assert!(app.store.write_with_token(digest, &owner, "stands", b"{}", 1, "", None, false).unwrap().unwrap().0.accepted());
+        assert_eq!(operator.remove_account("anna").unwrap(), (1, 1));
+        maer_sync::wege::Antwort { status: 200, headers: vec![], body: vec![], ansagen: vec![news("anna")], proves: false }
+    });
+    assert_eq!((a.status, a.proves), (200, true));
+    assert_eq!(h.plain("GET", "/v1/doc/stands", "", &token, b"").status, 401);
+}
