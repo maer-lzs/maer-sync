@@ -42,7 +42,7 @@ use maer_sync::befehle;
 use maer_sync::horcher::{Tat, Wort};
 use maer_sync::load::{self, NotRead, Place, Places, Pot};
 use maer_sync::kennung::{key_path, open_identity};
-use maer_sync::protokoll::{jetzt, Art};
+use maer_sync::protokoll::{jetzt, Access, Art, Zeile};
 use maer_sync::store::{Store, DEFAULT_KEEP};
 use maer_sync::wege::{busy, Anfrage, Ansage, Antwort, App, Step};
 
@@ -117,15 +117,12 @@ if that is your proxy, name it in {}, or all devices behind it count as one addr
     /// Abweisungen entstanden und blieben im Speicher, und `protokoll.txt`
     /// hatte nach acht Stunden Betrieb zwei Zeilen (gemessen am 19.09.2026).
     fn protokoll_austeilen(&self, beginn: std::time::Instant) {
-        let zeilen: Vec<maer_sync::protokoll::Zeile> = {
+        let zeilen: Vec<Zeile> = {
             let mut app = self.app.lock().unwrap();
             app.protokoll.drain(..).collect()
         };
         for z in zeilen {
-            let dauer = if z.art == Art::Zugriff {
-                format!(" ms={}", beginn.elapsed().as_millis())
-            } else { String::new() };
-            zeile_schreiben(&format!("{} {} maer.sync {}{}", jetzt(), z.stufe.name(), z.satz, dauer));
+            zeile_ausgeben(&z, beginn);
         }
     }
 
@@ -164,18 +161,24 @@ fn zeile_schreiben(zeile: &str) {
     let _ = l.flush();
 }
 
-/// Eine Zugriffszeile, die der TRANSPORT selbst schreibt, weil die Anfrage
-/// die Entscheidung nie erreicht hat (Koerper abgebrochen oder zu gross) oder
-/// weil sie ein Aufstieg ist, den `wege.rs` gar nicht sieht. Dieselbe
-/// Gestalt wie die Zeilen aus `wege.rs`, damit ein Leser nicht zwei Formen
-/// lernen muss.
+/// The access line of a request the decision never saw: its body broke off or
+/// was too large, there was no place for it, or it is an upgrade.
 fn zugriff_schreiben(von: &str, method: &str, pfad: &str, status: u16, grund: &str,
                      beginn: std::time::Instant)
 {
-    let reason = if grund.is_empty() { String::new() } else { format!(" reason={grund}") };
-    zeile_schreiben(&format!(
-        "{} INFO maer.sync access from={von} session=- inner=false method={method} path={pfad} \
-scope=- status={status}{reason} ms={}", jetzt(), beginn.elapsed().as_millis()));
+    let line = Zeile::zugriff(&Access {
+        from: von, session: None, inner: false, method, path: pfad, scope: "", status,
+        reason: Some(grund),
+    });
+    zeile_ausgeben(&line, beginn);
+}
+
+/// One decided line with its time, and an access with how long it took.
+fn zeile_ausgeben(z: &Zeile, beginn: std::time::Instant) {
+    let dauer = if z.art == Art::Zugriff {
+        format!(" ms={}", beginn.elapsed().as_millis())
+    } else { String::new() };
+    zeile_schreiben(&format!("{} {} maer.sync {}{}", jetzt(), z.stufe.name(), z.satz, dauer));
 }
 
 /// Die Befehle des Betreibers, und `serve` als Vorgabe ohne Befehl.

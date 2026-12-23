@@ -36,7 +36,7 @@ use crate::identity::public_of;
 use crate::listeners::Listeners;
 use crate::paths::{parse_document_path, parse_katalog_path, parse_listing_path, valid_scope, KATALOG_PATH};
 use crate::sessions::Limits;
-use crate::protokoll::{sitzung_kurz, woher, Zeile};
+use crate::protokoll::{field, woher, Access, Zeile};
 use crate::sitzungsladen::{SessionStore, SitzungsFehler};
 use crate::load::{BUSY_SECONDS, SIGN_IN_BODY, SMALL_BODY};
 use crate::signin::{Check, Checked, NewPassword, Offer};
@@ -426,7 +426,7 @@ impl App {
         let zeilen: Vec<Value> = page.zeilen.iter().map(|s| katalog_zeile(s, delta, &mut unlesbar)).collect();
         if let Some(erste) = unlesbar.first() {
             self.protokoll.push(Zeile::warnung(format!(
-                "katalog quelle={quelle}: tief unreadable in {} rows, first id={erste}; sent as null", unlesbar.len())));
+                "katalog quelle={quelle}: tief unreadable in {} rows, first id={}; sent as null", unlesbar.len(), field(erste))));
         }
         self.protokoll.push(zeile(200));
         als_json(200, json!({
@@ -468,15 +468,13 @@ impl App {
 
     fn note(&mut self, a: &Anfrage, gab: &Antwort) {
         if !(ist_getragener_umschlag(a) && gab.status == 200) {
-            let bereich = frage_lesen(&a.query).get("scope").cloned()
-                .filter(|b| !b.is_empty()).unwrap_or_else(|| "-".to_string());
-            let grund = if gab.status >= 400 {
-                gab.grund().map(|g| format!(" reason={g}")).unwrap_or_default()
-            } else { String::new() };
-            self.protokoll.push(Zeile::zugriff(format!(
-                "access from={} session={} inner={} method={} path={} scope={} status={}{}",
-                woher(a.client.as_deref()), sitzung_kurz(a.sitzung.as_deref()), a.innen,
-                a.method, a.path, bereich, gab.status, grund)));
+            let frage = frage_lesen(&a.query);
+            let grund = if gab.status >= 400 { gab.grund() } else { None };
+            self.protokoll.push(Zeile::zugriff(&Access {
+                from: &woher(a.client.as_deref()), session: a.sitzung.as_deref(), inner: a.innen,
+                method: &a.method, path: &a.path, scope: frage.get("scope").map_or("", |s| s),
+                status: gab.status, reason: grund.as_deref(),
+            }));
         }
     }
 
@@ -623,7 +621,7 @@ impl App {
         if !caller.authorized() {
             self.protokoll.push(Zeile::warnung(format!(
                 "unauthorized from={} method={} path={}",
-                woher(a.client.as_deref()), a.method, a.path)));
+                woher(a.client.as_deref()), field(&a.method), field(&a.path))));
             let mut kopf = vec![("www-authenticate".to_string(), "Bearer".to_string())];
             // Ein ZURUECKGEZOGENES Zeichen sagt, warum: sonst fragt das Geraet
             // nach dem Passwort, als waere nichts geschehen.
@@ -892,11 +890,11 @@ impl App {
                 self.versuche.erfolg(&owner, &address);
                 if change {
                     self.protokoll.push(Zeile::hinweis(format!(
-                        "password changed from={von} owner={owner} device={device}; \
-every other sign-in of this owner is withdrawn")));
+                        "password changed from={von} owner={} device={}; \
+every other sign-in of this owner is withdrawn", field(&owner), field(&device))));
                 } else {
                     self.protokoll.push(Zeile::hinweis(format!(
-                        "sign-in from={von} owner={owner} device={device}")));
+                        "sign-in from={von} owner={} device={}", field(&owner), field(&device))));
                 }
                 let mut gab = als_json(200, json!({ "token": zeichen }), vec![]);
                 gab.proves = true;
@@ -907,7 +905,7 @@ every other sign-in of this owner is withdrawn")));
             Ok(Anmeldung::NurWechsel) => {
                 self.versuche.erfolg(&owner, &address);
                 self.protokoll.push(Zeile::hinweis(format!(
-                    "sign-in with the password the operator set from={von} owner={owner}")));
+                    "sign-in with the password the operator set from={von} owner={}", field(&owner))));
                 grund(428, "the operator set this password; change it on /v1/password")
             }
             Err(StoreError::Refused(_)) if change => grund(400, "the new password is not readable"),
@@ -920,7 +918,7 @@ every other sign-in of this owner is withdrawn")));
             Ok(Anmeldung::Abgewiesen) => {
                 self.versuche.fehlschlag(&owner, &address, (self.uhr)());
                 let what = if change { "password change" } else { "sign-in" };
-                self.protokoll.push(Zeile::warnung(format!("{what} refused from={von} owner={owner}")));
+                self.protokoll.push(Zeile::warnung(format!("{what} refused from={von} owner={}", field(&owner))));
                 grund(401, crate::authorization::DENIED)
             }
         }
@@ -946,7 +944,7 @@ every other sign-in of this owner is withdrawn")));
     /// The 429 and its line in the log.
     fn locked(&mut self, owner: &str, adresse: &str, sekunden: u64) -> Antwort {
         self.protokoll.push(Zeile::warnung(format!(
-            "sign-in held back from={adresse} owner={owner} for={sekunden}s")));
+            "sign-in held back from={} owner={} for={sekunden}s", field(adresse), field(owner))));
         als_json(429, json!({ "reason": "too many failed attempts; try again later" }),
                  vec![("retry-after".into(), sekunden.to_string())])
     }

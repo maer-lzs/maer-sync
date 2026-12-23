@@ -71,12 +71,67 @@ pub struct Zeile {
 }
 
 impl Zeile {
-    pub fn warnung(satz: String) -> Self { Self { stufe: Stufe::Warnung, art: Art::Meldung, satz } }
-    pub fn hinweis(satz: String) -> Self { Self { stufe: Stufe::Hinweis, art: Art::Meldung, satz } }
-    /// Ein Zugriff. Der Satz beginnt mit `access ` und trägt den inneren Weg;
-    /// gebaut wird er nur in `wege.rs`, damit der Zaun über dem Quelltext ihn
-    /// sieht.
-    pub fn zugriff(satz: String) -> Self { Self { stufe: Stufe::Hinweis, art: Art::Zugriff, satz } }
+    pub fn warnung(satz: String) -> Self { Self::of(Stufe::Warnung, Art::Meldung, satz) }
+    pub fn hinweis(satz: String) -> Self { Self::of(Stufe::Hinweis, Art::Meldung, satz) }
+    pub fn zugriff(access: &Access) -> Self { Self::of(Stufe::Hinweis, Art::Zugriff, access.sentence()) }
+
+    /// Every line passes here, so none carries a line break, whatever became
+    /// part of it.
+    fn of(stufe: Stufe, art: Art, satz: String) -> Self { Self { stufe, art, satz: visible(&satz, false) } }
+}
+
+/// How much of a value a line shows. Owners, scopes and paths that mean
+/// something are shorter.
+const SHOWN: usize = 200;
+
+/// A value a caller chose, as it stands in a line: one word without a space,
+/// so it cannot look like another field, and of a bounded length.
+pub fn field(value: &str) -> String {
+    let more = value.chars().skip(SHOWN).count();
+    let shown: String = value.chars().take(SHOWN).collect();
+    let end = if more > 0 { format!("...{more}-more") } else { String::new() };
+    visible(&shown, true) + &end
+}
+
+/// What a terminal or a reader could take for something else is written as its
+/// number: control characters, line breaks of every kind, changes of the
+/// reading direction, and in a single word the space.
+fn visible(text: &str, word: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            ' ' if !word => out.push(c),
+            '"' | '\'' | '\\' => out.push(c),
+            c if c.is_whitespace() => out.extend(c.escape_unicode()),
+            // Leaves what can be seen and writes the rest as a number.
+            c => out.extend(c.escape_debug()),
+        }
+    }
+    out
+}
+
+/// One access, with the values its line names and no others.
+pub struct Access<'a> {
+    pub from: &'a str,
+    pub session: Option<&'a str>,
+    pub inner: bool,
+    pub method: &'a str,
+    pub path: &'a str,
+    pub scope: &'a str,
+    pub status: u16,
+    /// Only for a refusal; it has spaces and therefore stands last.
+    pub reason: Option<&'a str>,
+}
+
+impl Access<'_> {
+    /// The one form of an access line, for the service and its transport.
+    fn sentence(&self) -> String {
+        let scope = if self.scope.is_empty() { "-".to_string() } else { field(self.scope) };
+        let reason = self.reason.filter(|r| !r.is_empty())
+            .map(|r| format!(" reason={}", r.chars().take(SHOWN).collect::<String>())).unwrap_or_default();
+        format!("access from={} session={} inner={} method={} path={} scope={scope} status={}{reason}",
+                field(self.from), sitzung_kurz(self.session), self.inner, field(self.method), field(self.path), self.status)
+    }
 }
 
 /// Die Quelle, wie sie in der Zeile steht, oder ein Strich.
