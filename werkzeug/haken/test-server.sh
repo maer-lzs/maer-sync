@@ -748,6 +748,19 @@ verdict accepted "$(direct "0 $("$GIT" rev-parse s50) refs/tags/s50")" "S50 the 
 BREAK='git cat-file -t *[0-9a-f]'; verdict "refused:not measurable" "$(direct "0 $("$GIT" rev-parse s50) refs/tags/s50")" "S50 the kind of a tag cannot be read"
 BREAK=none
 verdict "refused:not measurable" "$(direct "0 $(printf '1%.0s' $(seq 40)) refs/tags/nowhere")" "S50 a tag on nothing"
+# The tag points at a commit the server holds, so no step of a commit fails in
+# its place.
+for BREAK in 'sed 1,/*' 'sed *object*' 'git cat-file tag*'; do
+    verdict "refused:not measurable" "$(direct "0 $("$GIT" rev-parse s50) refs/tags/s50")" "S50 a failing tool under a tag alone: $BREAK"
+done
+BREAK='sed /^$/q*'; verdict "refused:not measurable" "$(direct "$S50")" "S50 the headers cannot be cut off"
+BREAK=none
+# A tag object the server holds is not read again under another name.
+"$GIT" -c user.name=somebody tag -a -m "A release" old-tag origin/dev
+verdict "refused:the tagger" "$(direct "0 $("$GIT" rev-parse old-tag) refs/tags/old-tag")" "S50 the lever: the tag is by somebody else"
+"$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" refs/tags/old-tag:refs/tags/old-tag
+verdict accepted "$(direct "0 $("$GIT" rev-parse old-tag) refs/tags/another-name")" "S50 a tag object the server holds, under another name"
+"$GIT" --git-dir="$ORIGIN" update-ref -d refs/tags/old-tag; "$GIT" tag -d old-tag > /dev/null
 NUL_TAG="$(printf 'object %s\ntype commit\ntag nul\ntagger %s <%s> 1 +0000\n\nA release\0\n%s\n' "$old" "$AUTHOR_NAME" "$AUTHOR_MAIL" "$L_TOKEN" \
     | "$GIT" hash-object -t tag -w --stdin --literally)"
 [ -n "$NUL_TAG" ] || { echo "not measured: the tag of S50 cannot be written"; exit 2; }
@@ -826,6 +839,14 @@ named "refused:a path with a control character" "$(printf 'docs/a\ntests/role-na
 named "refused:a path with a control character" "$(printf 'docs/a\rb.md')" "a clean line" "a path with a carriage return"
 named "refused:an access value" "Cargo.lock,abruf/Cargo.lock" "$L_LOCK" "a path that reads like a list of files"
 named accepted "docs/märchen, zwei.md" "a clean line" "a path with an umlaut, a comma and a space"
+named accepted 'docs/a\tb.md' "a clean line" "a path with a backslash"
+named "refused:an access value" 'docs/c\td.md' "$L_TOKEN" "a value under a path with a backslash"
+"$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" "+named-$((cases - 4)):refs/heads/backslash"
+fresh; "$GIT" checkout -q -B backslash "named-$((cases - 4))"; verdict 1 "$("$GIT" ls-tree -r --name-only HEAD | grep -cF 'a\\tb.md')" "S52 the lever: the path with a backslash is there"
+"$GIT" mv 'docs/a\tb.md' 'docs/e\tf.md'; "$GIT" commit -q -m "Rename the page"
+"$GIT" rm -q 'docs/e\tf.md'; "$GIT" commit -q -m "Drop the page"; note green
+verdict accepted "$(push_result origin backslash refs/notes/lauf)" "S52 a path with a backslash that is renamed and dropped"
+"$GIT" checkout -q -f dev
 
 # S53: a file no commit may carry goes away again. Which ones they are is in the
 # table of the patterns.
@@ -835,6 +856,16 @@ verdict accepted "$(push_result origin HEAD:refs/heads/with-env refs/notes/lauf)
 }
 
 part_merges() {
+# S58: a commit without a parent is read whole.
+fresh; "$GIT" checkout -q --orphan alone; "$GIT" rm -q -r -f --cached .; "$GIT" commit -q --allow-empty -m "Begin with nothing"; note green
+verdict accepted "$(push_result origin alone refs/notes/lauf)" "S58 a first commit that holds nothing"
+printf 'a clean line\n' > docs/first.md; "$GIT" add docs/first.md; "$GIT" commit -q --amend -m "Begin with a page"; note green
+verdict accepted "$(push_result origin +alone:refs/heads/alone-too refs/notes/lauf)" "S58 a first commit with a clean page"
+printf '%s\n' "$L_TOKEN" > docs/first.md; "$GIT" add docs/first.md; "$GIT" commit -q --amend -m "Begin with a value"; note green
+verdict "refused:an access value" "$(push_result origin +alone:refs/heads/alone-three refs/notes/lauf)" "S58 a first commit with a value"
+verdict refused "$(rules_verdict)" "S58 rules.py: a first commit with a value"
+"$GIT" checkout -q -f dev
+
 # S57: what a merge itself adds stands in neither of the commits it joins.
 fresh; add_line docs/side.md "a side line" "Add a side line"; SIDE="$("$GIT" rev-parse HEAD)"
 "$GIT" reset -q --hard origin/dev; add_line docs/main.md "a main line" "Add a main line"
