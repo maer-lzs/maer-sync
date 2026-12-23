@@ -63,6 +63,17 @@ pub fn backup_and_rehearse(lebend: &Store, kopie: &str) -> RestoreVerdict {
 /// The same, with something that happens between the sizes and the copy. For
 /// witnesses: that is where a device writes.
 pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
+    let first = one_backup(lebend, kopie, between);
+    if first.outcome != crate::restore::DIFFERS {
+        return first;
+    }
+    // A device may have written between the sizes and the copy: then the copy is
+    // good and only the comparison is old. Once more, with sizes read anew. What
+    // differs again is said, and the backup that was there stays.
+    one_backup(lebend, kopie, between)
+}
+
+fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
     let gesichert: BTreeMap<String, i64> = match lebend.sizes() {
         Ok(g) => g,
         Err(e) => return restore_verdict(None, None,
@@ -82,8 +93,11 @@ pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn F
     // Die Kopie wird in einem Wegwerf-Verzeichnis geöffnet, genau wie eine
     // Rückkehr sie öffnen würde, und sie muss die Gestaltsprüfung bestehen
     // wie jeder Laden.
-    let wegwerf = std::env::temp_dir().join(format!("maer-probe-{}-{}",
-        std::process::id(), zeitmarke()));
+    // A folder of its own for every rehearsal: a second one in the same second
+    // would otherwise open the store the first is just removing.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let wegwerf = std::env::temp_dir().join(format!("maer-probe-{}-{}-{}",
+        std::process::id(), zeitmarke(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     if let Err(e) = std::fs::create_dir_all(&wegwerf) {
         return restore_verdict(Some(&gesichert), None,
             Some(&format!("the copy did not open as a store: {e}")));
