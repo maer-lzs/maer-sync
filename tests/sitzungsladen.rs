@@ -261,12 +261,14 @@ fn a_flood_does_not_push_out_a_proven_session() {
     let privat = schluessel();
     let grenzen = Limits { idle_seconds: 10_000.0, unproven_idle_seconds: 10_000.0,
                            max_age_seconds: 100_000.0, capacity: 5 };
-    let (mut laden, _uhr) = laden_mit_uhr(grenzen);
+    let (mut laden, uhr) = laden_mit_uhr(grenzen);
     let (_, erst) = erste_nachricht(&public_of(&privat), b"");
     let (meine, _, _) = laden.open(&erst, &privat, b"").expect("Sitzung");
     laden.prove(&meine).expect("beweisen");
 
-    for _ in 0..500 {
+    for round in 0..500 {
+        // Every stranger comes later than the last use of the proven one.
+        uhr.stellen(1001.0 + f64::from(round));
         let (_, e) = erste_nachricht(&public_of(&privat), b"");
         laden.open(&e, &privat, b"").expect("Sitzung");
         assert!(laden.len() <= 5, "der Laden waechst ueber seine Decke: {}", laden.len());

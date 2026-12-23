@@ -379,6 +379,8 @@ fn a_store_that_breaks_under_a_command_is_said_in_words_too() {
         (vec!["key", "--new"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
         (vec!["serve"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
         (vec!["account", "bodo"], "CREATE TRIGGER t BEFORE INSERT ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
+        (vec!["account-remove", "anna"], "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) VALUES (x'ff', 'stands', '', 1, 'b', 1, 0.0)"),
+        (vec!["backup", "copy.sqlite"], "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) VALUES (x'ff', 'stands', '', 1, 'b', 1, 0.0)"),
         (vec!["account-remove", "anna"], "CREATE TRIGGER t BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
     ] {
         let p = Place::new();
