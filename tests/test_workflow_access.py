@@ -119,6 +119,7 @@ class TheTrigger(unittest.TestCase):
                 self.assertEqual(["no run for a pull request"], workflows.trigger_faults(workflow(GATE, top=on)))
         self.assertEqual(["no step runs werkzeug/ci.sh"], workflows.trigger_faults(workflow(FETCH, top="on: pull_request\n")))
         self.assertEqual(["no step runs werkzeug/ci.sh"], workflows.trigger_faults("on: pull_request\njobs:\n  a:\n    steps: [a]\n"))
+        self.assertEqual(["no step runs werkzeug/ci.sh"], workflows.trigger_faults("on: pull_request\njobs:\n  a:\n    runs-on: b\n"))
         self.assertEqual(["1: tag"], workflows.trigger_faults("on: !x\n"))
 
     def test_a_condition_on_the_job_or_a_step_is_named(self):
