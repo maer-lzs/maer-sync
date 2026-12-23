@@ -14,6 +14,7 @@
 pub mod admission;
 pub mod aufstieg;
 pub mod befehle;
+pub mod clock;
 pub mod authorization;
 pub mod contract;
 pub mod formats;

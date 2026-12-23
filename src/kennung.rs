@@ -21,6 +21,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::authorization::zufall;
+use crate::clock;
 use crate::identity::{decide, fingerprint, public_of};
 use crate::store::{Store, StoreError};
 use crate::wege::{base64, base64_lesen};
@@ -194,7 +195,7 @@ pub fn make_new(laden: &mut Store, pfad: &Path)
         .map_err(|e| RefusedToServe(format!("the store cannot be read ({e:?})")))?;
     let mut behalten = None;
     if pfad.exists() {
-        let marke = zeitmarke();
+        let marke = clock::mark();
         let name = pfad.file_name().and_then(|n| n.to_str()).unwrap_or("identity.key");
         let mut ziel = pfad.with_file_name(format!("{name}.was-{marke}"));
         let mut n = 2;
@@ -215,43 +216,3 @@ pub fn make_new(laden: &mut Store, pfad: &Path)
         .map_err(|e| RefusedToServe(format!("the store cannot be written ({e:?})")))?;
     Ok((gefunden, war, behalten))
 }
-
-/// `JJJJMMTT-HHMMSS` in Ortszeit, dieselbe Gestalt, die `account-remove`
-/// benutzt. Von Hand gerechnet, weil eine Crate fuer eine Zeitmarke mehr
-/// waere, als die Frage wert ist.
-pub fn zeitmarke() -> String {
-    let jetzt = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    // Ortszeit ueber die Umgebung zu holen hiesse, eine Zeitzonen-Datenbank
-    // zu lesen. Hier zaehlt nur, dass der Name EINDEUTIG und lesbar ist,
-    // nicht, dass er die Zone des Wirts trifft; bei Gleichstand zaehlt die
-    // Schleife oben hoch.
-    let tage = jetzt / 86400;
-    let rest = jetzt % 86400;
-    let (j, m, t) = aus_tagen(tage);
-    format!("{j:04}{m:02}{t:02}-{:02}{:02}{:02}", rest / 3600, (rest % 3600) / 60, rest % 60)
-}
-
-/// Tage seit 1970 in Jahr, Monat, Tag. Die buergerliche Rechnung, ohne Crate.
-fn aus_tagen(mut tage: i64) -> (i64, i64, i64) {
-    let mut jahr = 1970;
-    loop {
-        let laenge = if schaltjahr(jahr) { 366 } else { 365 };
-        if tage < laenge { break; }
-        tage -= laenge;
-        jahr += 1;
-    }
-    let monate = [31, if schaltjahr(jahr) { 29 } else { 28 }, 31, 30, 31, 30,
-                  31, 31, 30, 31, 30, 31];
-    let mut monat = 1;
-    for l in monate {
-        if tage < l { break; }
-        tage -= l;
-        monat += 1;
-    }
-    (jahr, monat, tage + 1)
-}
-
-fn schaltjahr(j: i64) -> bool { (j % 4 == 0 && j % 100 != 0) || j % 400 == 0 }

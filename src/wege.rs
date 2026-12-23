@@ -320,13 +320,6 @@ pub struct App {
     pub katalog: Option<String>,
 }
 
-/// Die Wanduhr als Sekunden seit 1970.
-fn wanduhr() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
 
 impl App {
     /// With the default settings. Reading the environment is up to `main`.
@@ -344,7 +337,7 @@ impl App {
             versuche: crate::versuche::Versuche::neu(),
             vertraute_proxys: crate::versuche::vertraute_aus(None)
                 .expect("die Vorgabe ist lesbar"),
-            uhr: Box::new(wanduhr),
+            uhr: Box::new(crate::clock::seconds),
             katalog: None,
         }
     }

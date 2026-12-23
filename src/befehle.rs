@@ -18,7 +18,8 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
-use crate::kennung::{adopt, key_path, make_new, read_key, zeitmarke};
+use crate::clock;
+use crate::kennung::{adopt, key_path, make_new, read_key};
 use crate::identity::{decide, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::store::Store;
@@ -189,7 +190,7 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         return 2;
     };
     let db = db_pfad();
-    let kopie = format!("{db}.before-remove-{owner}-{}.sqlite", zeitmarke());
+    let kopie = format!("{db}.before-remove-{owner}-{}.sqlite", clock::mark());
     let mut laden = match Store::open_existing(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }

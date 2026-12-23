@@ -59,7 +59,7 @@ impl Default for SessionStore {
 
 impl SessionStore {
     pub fn new() -> Self {
-        Self::mit(Limits::default(), Box::new(wanduhr))
+        Self::mit(Limits::default(), Box::new(crate::clock::seconds))
     }
 
     pub fn mit(limits: Limits, uhr: Box<dyn Fn() -> f64 + Send + Sync>) -> Self {
@@ -217,11 +217,4 @@ impl SessionStore {
 pub enum SitzungsFehler {
     Unbekannt(UnknownSession),
     Chiffre(HandshakeError),
-}
-
-fn wanduhr() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }

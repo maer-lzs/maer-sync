@@ -39,10 +39,11 @@ use tokio_tungstenite::WebSocketStream;
 
 use maer_sync::aufstieg::accept_key;
 use maer_sync::befehle;
+use maer_sync::clock;
 use maer_sync::horcher::{Tat, Wort};
 use maer_sync::load::{self, NotRead, Place, Places, Pot};
 use maer_sync::kennung::{key_path, open_identity};
-use maer_sync::protokoll::{jetzt, Access, Art, Zeile};
+use maer_sync::protokoll::{Access, Art, Zeile};
 use maer_sync::store::{Store, DEFAULT_KEEP};
 use maer_sync::wege::{busy, read_settings, Anfrage, Ansage, Antwort, App, Step, GRENZE, PLAIN_WAYS};
 
@@ -103,7 +104,7 @@ impl Dienst {
         if named.is_some() && !self.proxy_said.swap(true, Ordering::Relaxed) {
             zeile_schreiben(&format!("{} WARNING maer.sync X-Real-IP from a peer that is not trusted is ignored; \
 if that is your proxy, name it in {}, or all devices behind it count as one address",
-                jetzt(), maer_sync::versuche::VERTRAUT_VAR));
+                clock::stamp(), maer_sync::versuche::VERTRAUT_VAR));
         }
         Ok(None)
     }
@@ -175,7 +176,7 @@ fn zeile_ausgeben(z: &Zeile, beginn: std::time::Instant) {
     let dauer = if z.art == Art::Zugriff {
         format!(" ms={}", beginn.elapsed().as_millis())
     } else { String::new() };
-    zeile_schreiben(&format!("{} {} maer.sync {}{}", jetzt(), z.stufe.name(), z.satz, dauer));
+    zeile_schreiben(&format!("{} {} maer.sync {}{}", clock::stamp(), z.stufe.name(), z.satz, dauer));
 }
 
 /// Die Befehle des Betreibers, und `serve` als Vorgabe ohne Befehl.
@@ -587,7 +588,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
                     Tat::Schliessen(code) => {
                         zeile_schreiben(&format!(
                             "{} INFO maer.sync socket close from={von_s} code={code} reason={}",
-                            jetzt(), grund_fuer(code)));
+                            clock::stamp(), grund_fuer(code)));
                         let _ = schreibt.send(Message::Close(Some(CloseFrame {
                             code: code.into(), reason: grund_fuer(code).into(),
                         }))).await;
@@ -656,7 +657,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         // ewig auf ein Wort, das nicht mehr kommt.
         drop(an_den_draht);
         aufraeumen(&mitschrift, &mut horcher, &id);
-        zeile_schreiben(&format!("{} INFO maer.sync socket closed from={von_h}", jetzt()));
+        zeile_schreiben(&format!("{} INFO maer.sync socket closed from={von_h}", clock::stamp()));
         if !written {
             let _ = schreiber.await;
         }

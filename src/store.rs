@@ -380,14 +380,10 @@ impl Store {
             .and_then(|e| e.parse::<i64>().ok())
             .map(|v| v + 1)
             .unwrap_or(1);
-        let jetzt = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
         tx.execute(
             "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![owner, kind, scope, version, body, writer_format, jetzt],
+            params![owner, kind, scope, version, body, writer_format, crate::clock::seconds()],
         )?;
 
         let alle: Vec<i64> = {
@@ -536,7 +532,7 @@ impl Store {
             .map_err(StoreError::Refused)?;
         let form = crate::authorization::hash_secret(secret, &salz).map_err(StoreError::Refused)?;
         self.db.execute("INSERT INTO accounts (owner, secret, made_at) VALUES (?1, ?2, ?3)",
-                        params![owner, form, jetzt()])?;
+                        params![owner, form, crate::clock::seconds()])?;
         Ok(())
     }
 
@@ -627,7 +623,7 @@ impl Store {
             tx.rollback()?;
             return Ok(Anmeldung::Abgewiesen);
         }
-        let jetzt_s = jetzt();
+        let jetzt_s = crate::clock::seconds();
         let form = match (&check.change, &check.offer) {
             (None, _) if row.operator => {
                 tx.rollback()?;
@@ -819,12 +815,4 @@ impl Store {
         }
         Ok(self.attrappe.clone().unwrap())
     }
-}
-
-/// Die Wanduhr als Sekunden seit 1970, wie Pythons `time.time()`.
-fn jetzt() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
