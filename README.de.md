@@ -54,9 +54,9 @@ Gefahren am 28.11.2026 aus einem frischen Klon bei `v0.4.0` auf einem Debian-Wir
 
        healthy: 127.0.0.1:8099
 
-2. Bewahre eine Kopie des Schlüssels deines Dienstes auf, weg vom Wirt. Jedes Gerät hält ihn fest; geht er verloren, muss jedes Gerät dem Dienst neu vertrauen:
+2. Bewahre eine Kopie des Schlüssels deines Dienstes auf, außerhalb des Klons und dann weg vom Wirt. Jedes Gerät hält ihn fest; geht er verloren, muss jedes Gerät dem Dienst neu vertrauen:
 
-       docker compose cp maer-sync:/var/lib/maer-sync/identity.key ./identity.key
+       docker compose cp maer-sync:/var/lib/maer-sync/identity.key ~/maer-sync-identity.key
 
 3. Lege ein Konto an. Das Passwort kommt über stdin, nie über die Befehlszeile, und öffnet nur die erste Anmeldung:
 

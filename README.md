@@ -54,9 +54,9 @@ Run on 28.11.2026 from a fresh clone at `v0.4.0` on a Debian host; `v0.4.1` chan
 
        healthy: 127.0.0.1:8099
 
-2. Keep a copy of the key of your service, away from the host. Every device pins it; losing it means every device has to trust the service again:
+2. Keep a copy of the key of your service, outside the clone and then away from the host. Every device pins it; losing it means every device has to trust the service again:
 
-       docker compose cp maer-sync:/var/lib/maer-sync/identity.key ./identity.key
+       docker compose cp maer-sync:/var/lib/maer-sync/identity.key ~/maer-sync-identity.key
 
 3. Lay down an account. The password comes in on stdin, never on the command line, and only opens the first sign in:
 

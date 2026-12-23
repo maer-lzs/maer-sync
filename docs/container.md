@@ -40,13 +40,11 @@ losing the key means every device has to trust the service again.
 
     this service now answers as TPNW-8BC8-Z8ZH-PRZ6-VEX9-XWZ0
 
-    docker compose cp maer-sync:/var/lib/maer-sync/identity.key ./identity.key
+    docker compose cp maer-sync:/var/lib/maer-sync/identity.key ~/maer-sync-identity.key
 
-     maer-sync Copying maer-sync:/var/lib/maer-sync/identity.key to ./identity.key
-     maer-sync Copied maer-sync:/var/lib/maer-sync/identity.key to ./identity.key
-
-The key file is 45 bytes. Put `identity.key` somewhere safe, away from this
-host. (The name above belonged to the throwaway service of the probe, which
+The key file is 45 bytes. The copy lies outside the clone,
+so no `git add` picks it up. Put it somewhere safe, away from this host, and
+delete it here. (The name above belonged to the throwaway service of the probe, which
 is gone.)
 
 **3. Lay down an account.** The password comes in on stdin, never on the
@@ -236,7 +234,14 @@ Measured with a copy of a live store and no key file beside it: the container
 refuses and restarts in a loop (`restarting`, exit code 3, seven restarts in
 the first twelve seconds, the health check `unhealthy`), and every attempt
 logs the same sentence with the way out. Put the key file of the old host into
-the volume, and nothing changes for any device. Or make a new identity on
+the volume, and nothing changes for any device (`-a` gives the file to the
+user of the service, who could not read it otherwise):
+
+    docker compose stop maer-sync
+    docker compose cp -a ~/maer-sync-identity.key maer-sync:/var/lib/maer-sync/identity.key
+    docker compose up -d
+
+Or make a new identity on
 purpose, knowing that every device will ask again:
 
     docker compose run --rm maer-sync key --new

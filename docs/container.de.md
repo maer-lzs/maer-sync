@@ -41,13 +41,11 @@ Dienst erneut vertrauen.
 
     this service now answers as TPNW-8BC8-Z8ZH-PRZ6-VEX9-XWZ0
 
-    docker compose cp maer-sync:/var/lib/maer-sync/identity.key ./identity.key
+    docker compose cp maer-sync:/var/lib/maer-sync/identity.key ~/maer-sync-identity.key
 
-     maer-sync Copying maer-sync:/var/lib/maer-sync/identity.key to ./identity.key
-     maer-sync Copied maer-sync:/var/lib/maer-sync/identity.key to ./identity.key
-
-Die Schlüsseldatei ist 45 Bytes groß. Leg `identity.key` an einen sicheren
-Ort, fern von diesem Wirt. (Der Name oben gehörte zum Wegwerf-Dienst der
+Die Schlüsseldatei ist 45 Bytes groß. Die Kopie liegt außerhalb des
+Klons, damit kein `git add` sie mitnimmt. Leg sie an einen sicheren Ort, fern
+von diesem Wirt, und lösch sie hier. (Der Name oben gehörte zum Wegwerf-Dienst der
 Probe, den es nicht mehr gibt.)
 
 **3. Ein Konto anlegen.** Das Passwort kommt über stdin, nie über die
@@ -243,7 +241,14 @@ startet in einer Schleife neu (`restarting`, Exit-Code 3, sieben Neustarts in
 den ersten zwölf Sekunden, die Gesundheitsprüfung `unhealthy`), und jeder
 Versuch schreibt denselben Satz mit dem Ausweg ins Log. Leg die
 Schlüsseldatei des alten Wirts in das Volume, und für kein Gerät ändert sich
-etwas. Oder erzeuge mit Absicht eine neue Identität, im Wissen, dass jedes
+etwas (`-a` gibt die Datei dem Benutzer des Dienstes, der sie sonst nicht
+lesen könnte):
+
+    docker compose stop maer-sync
+    docker compose cp -a ~/maer-sync-identity.key maer-sync:/var/lib/maer-sync/identity.key
+    docker compose up -d
+
+Oder erzeuge mit Absicht eine neue Identität, im Wissen, dass jedes
 Gerät erneut fragen wird:
 
     docker compose run --rm maer-sync key --new
