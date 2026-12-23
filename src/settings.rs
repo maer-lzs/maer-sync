@@ -29,14 +29,25 @@ fn no_text(name: &str, value: &OsString) -> String {
     format!("{name}: '{}' is not text in UTF-8", field(&value.to_string_lossy()))
 }
 
-/// Where the store is.
+/// Where the store is. SQLite takes an empty name, `:memory:` and an address
+/// that begins with `file:` for something else than a file of that name, and
+/// what is written there may be gone with the command.
 pub fn store() -> Result<String, String> {
-    Ok(text("MAER_SYNC_DB")?.unwrap_or_else(|| "maer-sync.sqlite".into()))
+    match text("MAER_SYNC_DB")? {
+        None => Ok("maer-sync.sqlite".into()),
+        Some(v) if v.is_empty() || v == ":memory:" || v.starts_with("file:") => Err(format!(
+            "MAER_SYNC_DB: '{}' names no file, and what is written would be gone with the command", field(&v))),
+        Some(v) => Ok(v),
+    }
 }
 
 /// Where the service listens, and where `health` asks it.
 pub fn bind() -> Result<String, String> {
-    Ok(text("MAER_SYNC_BIND")?.unwrap_or_else(|| "127.0.0.1:8081".into()))
+    match text("MAER_SYNC_BIND")? {
+        None => Ok("127.0.0.1:8081".into()),
+        Some(v) if v.is_empty() => Err("MAER_SYNC_BIND: '' is no address, host and port together".into()),
+        Some(v) => Ok(v),
+    }
 }
 
 /// Where the key lies: `MAER_SYNC_KEY`, otherwise beside this store.

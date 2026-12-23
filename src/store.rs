@@ -516,7 +516,10 @@ impl Store {
         // is. Its name is drawn: the number of this program is the same in two
         // containers, and each would take the working file of the other.
         let drawn = crate::authorization::zufall(8).map_err(StoreError::Refused)?;
-        let daneben = format!("{pfad}.im-entstehen-{}", crate::authorization::hex(&drawn));
+        // SQLite reads a name that begins with `file:` as an address and would
+        // write somewhere else; from the folder on it is a name.
+        let here = if pfad.starts_with("file:") { "./" } else { "" };
+        let daneben = format!("{here}{pfad}.im-entstehen-{}", crate::authorization::hex(&drawn));
         // The working file exists before anything is in it, and belongs to this
         // user alone. SQLite takes an empty one. Where it cannot be made, SQLite
         // fails at the same place and says it in its own words.
