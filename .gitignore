@@ -29,7 +29,7 @@ __pycache__/
 # The setup guide creates this inside the clone.
 .venv/
 
-# Der Bau laeuft im Container und legt alles unter `ziel/` ab: die
-# Registry-Kopie, das Abbau-Verzeichnis und die Erzeugnisse. Nichts davon
-# gehoert ins Repo, und ohne diese Zeile nimmt ein `add -A` es mit.
+# The build runs in a container and puts everything under `ziel/`: the copy of
+# the registry, the build folder and the results. None of it belongs in the
+# repository, and `git add -A` would take it along.
 ziel/
