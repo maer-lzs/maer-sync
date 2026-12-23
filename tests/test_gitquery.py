@@ -32,14 +32,14 @@ class AskingGit(unittest.TestCase):
         self.git("add", "-A")
 
     def test_every_tracked_path_arrives_whole(self):
-        names = ["a b.txt", "märchen.txt", "plain.txt"]
+        names = ["a b.txt", "a folder/b.txt", "märchen.txt", "plain.txt"]
         self.tree_with(*names)
         self.assertEqual(sorted(gitquery.tracked(self.tree)), sorted(names))
 
     def test_a_copy_without_a_tree_of_its_own_skips(self):
         with self.assertRaises(unittest.SkipTest):
             gitquery.tracked(self.tree)
-        self.assertFalse(gitquery.is_a_checkout(self.tree))
+        self.assertIs(gitquery.is_a_checkout(self.tree), False)
 
     def test_a_copy_inside_a_foreign_checkout_skips(self):
         self.tree_with("theirs.txt")
@@ -52,6 +52,14 @@ class AskingGit(unittest.TestCase):
         self.tree_with("a.txt")
         with mock.patch.dict(os.environ, PATH=str(self.tree)), self.assertRaises(unittest.SkipTest):
             gitquery.tracked(self.tree)
+        with mock.patch.dict(os.environ, PATH=str(self.tree)), self.assertRaises(unittest.SkipTest):
+            gitquery.need_git()
+
+    def test_the_variables_of_a_hook_do_not_point_it_elsewhere(self):
+        self.tree_with("a.txt")
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+            with self.subTest(name=name), mock.patch.dict(os.environ, {name: str(self.tree / "elsewhere")}):
+                self.assertEqual(gitquery.tracked(self.tree), ["a.txt"])
 
     def test_a_tree_that_does_not_answer_fails(self):
         self.tree_with("a.txt")

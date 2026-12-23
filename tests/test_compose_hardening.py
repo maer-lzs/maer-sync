@@ -37,7 +37,8 @@ class ComposeTests(unittest.TestCase):
         # First: without it the case below could pass on a reader that
         # finds nothing anywhere.
         block = service_block("maer-sync")
-        for k in KEYS:
+        for k in ("no-new-privileges:true", "pids_limit:"):
+            self.assertIn(k, KEYS)
             self.assertIn(k, block)
 
     def test_the_fetch_container_is_hardened_as_the_service(self):
@@ -48,7 +49,9 @@ class ComposeTests(unittest.TestCase):
 
     def test_a_key_counts_only_in_its_own_service_and_outside_comments(self):
         text = ("services:\n  one:\n    # pids_limit: 5\n    image: x\n"
+                "# a comment at the margin ends no service\n    mem_limit: 5\n"
                 "  two:\n    pids_limit: 5\n")
+        self.assertIn("mem_limit:", service_block("one", text))
         self.assertNotIn("pids_limit:", service_block("one", text))
         self.assertIn("pids_limit:", service_block("two", text))
 

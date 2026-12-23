@@ -67,9 +67,13 @@ class NoForeignBuildingBlock(unittest.TestCase):
 
     def test_an_image_is_a_foreign_block(self):
         for job in ("container: node:latest", "container:\n      image: node:latest", "container: {image: node:latest}",
-                    "services:\n      db:\n        image: node:latest", "services: {db: {image: node:latest}}"):
+                    "services:\n      db:\n        image: node:latest", "services: {db: {image: node:latest}}",
+                    "services: {db: node:latest}", "services: node:latest"):
             with self.subTest(job=job):
                 self.assertEqual(["node:latest"], workflows.foreign(f"jobs:\n  a:\n    {job}\n    steps: []\n"))
+
+    def test_a_block_that_is_no_text_is_named_as_it_stands(self):
+        self.assertEqual(["['a/b@v1']"], workflows.foreign(steps("- uses: [a/b@v1]")))
 
     def test_an_entry_allows_a_block_only_when_it_is_held_fast(self):
         fast = ["a/b@" + "0" * 40, "node@sha256:" + "0" * 64]
@@ -87,7 +91,8 @@ class NoForeignBuildingBlock(unittest.TestCase):
                 self.assertEqual([], workflows.foreign(steps(step)))
 
     def test_a_file_without_jobs_is_refused(self):
-        for text in ("", "# only a comment\n", "on: push\n", "jobs:\n", "- a\n"):
+        for text in ("", "# only a comment\n", "on: push\n", "jobs:\n", "- a\n", "jobs: a\n", "jobs: {}\n", "jobs: [a]\n",
+                     "jobs:\n  a: b\n", "jobs:\n  a: {}\n  b: c\n"):
             with self.subTest(text=text):
                 self.assertEqual(["1: no jobs"], workflows.foreign(text))
 

@@ -41,6 +41,15 @@ class TheFence(unittest.TestCase):
     def test_a_step_that_fetches_and_one_that_drops_the_access_pass(self):
         self.assertEqual([], workflows.access_faults(workflow(FETCH + GATE)))
 
+    def test_the_names_of_the_access_are_the_ones_the_runner_gives(self):
+        self.assertEqual({"FORGEJO_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"},
+                         set(workflows.ACCESS))
+
+    def test_a_comment_in_a_step_and_a_step_without_a_command_change_nothing(self):
+        commented = f"- name: gate\n  run: |\n    # the gate\n\n    {DROP} bash werkzeug/ci.sh\n"
+        self.assertEqual([], workflows.access_faults(workflow(FETCH + commented)))
+        self.assertEqual([], workflows.access_faults(workflow("- uses: a/b@v1\n")), "the other fence names it")
+
     def test_every_access_has_to_be_dropped(self):
         for name in workflows.ACCESS:
             with self.subTest(name=name):
@@ -59,6 +68,7 @@ class TheFence(unittest.TestCase):
                  "without exec": ("- name: gate\n  run: " + DROP.removeprefix("exec ") + " bash werkzeug/ci.sh\n", frame),
                  "handed in by the step": (GATE + "  env:\n    T: ${{ secrets.X }}\n", handed),
                  "handed in as a whole": (GATE + "  env:\n    T: ${{ toJSON(github) }}\n", handed),
+                 "handed in inside a list": (GATE + "  with:\n    a: [x, '${{ secrets.X }}']\n", handed),
                  "a shell of its own": (GATE + "  shell: python\n", "a shell of its own"),
                  "a step without a name": ("- run: bash werkzeug/ci.sh\n", frame),
                  "a step that does nothing": ("- name: gate\n", "neither run nor uses"),
@@ -80,6 +90,9 @@ class TheFence(unittest.TestCase):
     def test_a_job_without_steps_and_a_file_nobody_can_read_are_named(self):
         self.assertEqual(["a: no steps to read"], workflows.access_faults("jobs:\n  a:\n    runs-on: x\n"))
         self.assertEqual(["1: tag"], workflows.access_faults("jobs: !x\n"))
+        for steps in ("a", "[]", "[a]", "{a: b}"):
+            with self.subTest(steps=steps):
+                self.assertEqual(["a: no steps to read"], workflows.access_faults(f"jobs:\n  a:\n    steps: {steps}\n"))
 
 
 class TheStepOfThisRepository(unittest.TestCase):
@@ -106,8 +119,8 @@ class TheStepOfThisRepository(unittest.TestCase):
         (tree / "werkzeug" / "tor.sh").chmod(0o755)
         script = pathlib.Path(work.name) / "1.sh"
         script.write_text(step["run"], encoding="utf-8")
-        env = dict(os.environ, SEEN=str(seen), STOP=str(os.getpid()), CI_SHARED=str(shared),
-                   GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", **more)
+        env = {**os.environ, "SEEN": str(seen), "STOP": str(os.getpid()), "CI_SHARED": str(shared),
+               "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", **more}
         env.update((name, "reach-" + name) for name in workflows.ACCESS)
         done = subprocess.run(["bash", "-e", str(script)], cwd=tree, env=env, capture_output=True, text=True)
         return done, seen.read_text(encoding="utf-8", errors="replace") if seen.exists() else "", list(shared.iterdir())
@@ -117,6 +130,25 @@ class TheStepOfThisRepository(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("GITHUB_RUN_ID=7", seen, "the gate wrote down nothing")
         self.assertEqual([name for name in workflows.ACCESS if "reach-" + name in seen], [])
+
+    def test_a_commit_that_cannot_be_copied_is_not_measured(self):
+        done, seen, _ = self.run_step(CI_SHARED="/nowhere")
+        self.assertEqual((done.returncode, seen), (2, ""), done.stderr)
+        self.assertIn("cannot be copied", done.stderr)
+
+    def test_the_run_starts_from_any_folder_and_not_without_its_number(self):
+        with tempfile.TemporaryDirectory() as work:
+            tree = pathlib.Path(work) / "tree"
+            (tree / "werkzeug").mkdir(parents=True)
+            shutil.copy(ROOT / "werkzeug" / "ci.sh", tree / "werkzeug")
+            (tree / "werkzeug" / "tor.sh").write_text('#!/bin/bash\necho "in the copy" > "$1"; : > "$1.gate"\n', encoding="utf-8")
+            (tree / "werkzeug" / "tor.sh").chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")}
+            env.update(CI_SHARED=work, GITHUB_RUN_ATTEMPT="1")
+            run = lambda **more: subprocess.run(["bash", str(tree / "werkzeug" / "ci.sh")], cwd="/", env={**env, **more},
+                                                capture_output=True, text=True)
+            self.assertIn("in the copy", run(GITHUB_RUN_ID="7").stdout)
+            self.assertNotIn("in the copy", run().stdout)
 
     def test_the_step_shows_both_logs_hands_on_the_result_and_cleans_up(self):
         for code in (0, 1):
