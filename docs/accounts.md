@@ -19,6 +19,13 @@ store under the name the command prints; if that name is taken, the new one is
 counted up. The account goes only when the new file lies there and came back
 from a trial restore, and a name nobody has leaves everything as it is.
 
+**It removes only what the backup holds, also while the service runs.** When a
+device writes between the two, the backup is made anew. After five backups that
+were overtaken the command ends with exit code 1, says so, and nothing is
+removed: `reset` signs the devices of the account out first, or stop the
+service. Once the account is gone its tokens open nothing, neither for a device that is
+connected nor for a later account of the same name, which begins empty.
+
 ### Signing in (version 6)
 
 The exact wire stands in `CONTRACT.md`; this is what an operator needs to

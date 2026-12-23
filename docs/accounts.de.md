@@ -19,6 +19,13 @@ Speicher unter dem Namen, den der Befehl ausgibt; ist er vergeben, zählt der ne
 hoch. Das Konto geht erst, wenn die neue Datei liegt und probeweise
 wiederhergestellt wurde, und ein Name, den es nicht gibt, lässt alles, wie es ist.
 
+**Er entfernt nur, was die Sicherung enthält, auch bei laufendem Dienst.** Schreibt
+ein Gerät zwischen beidem, wird die Sicherung neu gemacht. Nach fünf überholten
+Sicherungen endet der Befehl mit Code 1, sagt es, und nichts ist entfernt: Dann
+meldet `reset` zuerst die Geräte des Kontos ab, oder du stoppst den Dienst. Ist das Konto weg, öffnen seine
+Tokens nichts mehr, weder für ein verbundenes Gerät noch bei einem späteren Konto
+desselben Namens, und dieses beginnt leer.
+
 ### Anmelden (Version 6)
 
 Die genaue Leitung steht in `CONTRACT.md`; hier steht, was jemand, der den Dienst betreibt, davon

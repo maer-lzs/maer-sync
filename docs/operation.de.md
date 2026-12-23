@@ -102,6 +102,11 @@ Wege ließen nichts von ihrem Text übrig (das `VACUUM` lief über das SQLite vo
 in der Sicherung, die `account-remove` anlegt, und in einem Ordner, der für einen Rückweg
 beiseitegelegt wurde. Lösch sie von Hand, wenn du sie nicht mehr brauchst.
 
+**Ein hart abgebrochener Befehl kann Dateien liegen lassen, die keine Sicherung sind:**
+eine leere `….before-remove-….sqlite` oder eine Datei mit `.im-entstehen-` im Namen.
+Lösch sie; die zweite Art kann Dokumente enthalten, ebenso ein Ordner `maer-probe-…` im
+Verzeichnis für temporäre Dateien.
+
 ## Wissen, welcher Build läuft
 
 Die Binärdatei trägt ihre Version noch nicht: `Cargo.toml` sagt `0.0.0`, und der

@@ -104,6 +104,11 @@ left none of their text (the `VACUUM` was run through the SQLite of Python).
 counted, in the backup `account-remove` makes, and in a folder put aside for a
 way back. Delete those by hand when you no longer need them.
 
+**A command that was killed can leave files that are no backup:** an empty
+`….before-remove-….sqlite`, or a file with `.im-entstehen-` in its name. Delete
+them; the second kind may hold documents, and so may a folder `maer-probe-…` in
+the directory for temporary files.
+
 ## Knowing which build is running
 
 The binary does not yet carry its version: `Cargo.toml` says `0.0.0`, and the

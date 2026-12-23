@@ -230,7 +230,7 @@ pub fn remove_with_backup(laden: &mut Store, owner: &str, kopie: &str, between: 
         match laden.remove_account_held_in(owner, copy) {
             Ok(Some(gone)) => return Removal::Done(gone),
             Ok(None) => why = format!("the account '{owner}' was written to during each of {REMOVAL_TRIES} backups; \
-stop the service or sign its devices out, then try again"),
+`reset` signs its devices out, or stop the service"),
             Err(e) => return Removal::Refused(e.to_string()),
         }
     }

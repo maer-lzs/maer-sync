@@ -791,6 +791,7 @@ fn an_account_that_is_written_to_all_the_time_stays_and_the_reason_is_said() {
     let Removal::Refused(why) = done else { panic!("removed although it is written to") };
     assert!(why.contains("'anna' was written to during each of 5 backups"), "{why}");
     assert_eq!(backups, 5);
+    assert!(why.contains("`reset` signs its devices out"), "{why}");
     assert_eq!(accounts_in(&p.store()), ["anna", "bodo"]);
     assert_eq!(s.versions("anna", "stands", "").unwrap(), [1, 2, 3, 4, 5, 6, 7]);
     assert!(p.holding("before-remove").is_empty() && p.holding("im-entstehen").is_empty());
