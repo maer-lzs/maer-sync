@@ -66,6 +66,28 @@ pub struct Konto {
 /// The name under which the fingerprint of the static key stands.
 pub const KEY_ROW: &str = "static_key";
 
+/// The name under which the floor of the versions stands: every version that is
+/// given is above it. A store without one has the floor 0.
+pub const FLOOR_ROW: &str = "version_floor";
+
+/// The name under which a copy says that it is one. The store it was made of
+/// goes on, and gives versions this one knows nothing of. So the first write to
+/// it, whoever has it open, raises the floor by a leap and takes this away.
+pub const COPY_ROW: &str = "is_a_copy";
+
+/// The last version there is: the largest whole number that every reader of
+/// JSON takes for itself. After it a write is refused.
+pub const LAST_VERSION: i64 = (1 << 53) - 1;
+
+/// The least a leap raises the floor by; as much again is drawn on top.
+///
+/// Nobody writes a document this often between a backup and its return: at a
+/// thousand writes a second it takes 34 years. The part that is drawn keeps two
+/// returns of the same backup apart: they meet in a version of a document when
+/// they lie closer than it was written, after a million writes twice in a
+/// million. And the numbers carry 2^53 / 2^41 = 4096 leaps at the least.
+pub const LEAP: i64 = 1 << 40;
+
 /// How many versions of a document survive.
 pub const DEFAULT_KEEP: i64 = 10;
 
@@ -251,6 +273,10 @@ fn same_under(live: &Connection, copy: &Connection, owner: &str) -> Result<bool,
         }
     }
     Ok(true)
+}
+
+fn no_version_left() -> StoreError {
+    StoreError::Refused("there is no version left to give in this store".into())
 }
 
 /// The newest state of a document.
@@ -553,10 +579,11 @@ impl Store {
             |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
         ).optional()?;
 
-        let (stored_bytes, stored_format, stored_etag) = match &held {
-            Some((b, f, v)) => (Some(b.len() as i64), Some(*f), Some(v.to_string())),
+        let (stored_bytes, stored_format, stored) = match &held {
+            Some((b, f, v)) => (Some(b.len() as i64), Some(*f), Some(*v)),
             None => (None, None, None),
         };
+        let stored_etag = stored.map(|v| v.to_string());
 
         let w = Write {
             stored_bytes,
@@ -575,10 +602,11 @@ impl Store {
             return Ok(Some((decision, None)));
         }
 
-        let version: i64 = stored_etag.as_deref()
-            .and_then(|e| e.parse::<i64>().ok())
-            .map(|v| v + 1)
-            .unwrap_or(1);
+        // In the step that writes: whoever comes next finds the floor raised.
+        if Self::remembered(&tx, COPY_ROW)?.is_some() { Self::leap(&tx)?; }
+        let version = Self::floor(&tx)?.max(stored.unwrap_or(0));
+        if version >= LAST_VERSION { return Err(no_version_left()); }
+        let version = version + 1;
         tx.execute(
             "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -603,6 +631,58 @@ impl Store {
 
         tx.commit()?;
         Ok(Some((decision, Some(version.to_string()))))
+    }
+
+    // ------------------------------------------------ The floor of the versions
+
+    fn remembered(db: &Connection, name: &str) -> Result<Option<String>, StoreError> {
+        Ok(db.query_row("SELECT value FROM meta WHERE key=?1", [name], |r| r.get(0)).optional()?)
+    }
+
+    fn remember(db: &Connection, name: &str, value: &str) -> Result<(), StoreError> {
+        db.execute("INSERT INTO meta (key, value) VALUES (?1, ?2) \
+                    ON CONFLICT(key) DO UPDATE SET value=excluded.value", [name, value])?;
+        Ok(())
+    }
+
+    /// Every version that is given is above this one. A floor nobody can read is
+    /// no floor 0: that would give away numbers a second time.
+    fn floor(db: &Connection) -> Result<i64, StoreError> {
+        match Self::remembered(db, FLOOR_ROW)? {
+            None => Ok(0),
+            Some(s) => s.parse().ok().filter(|f| (0..=LAST_VERSION).contains(f))
+                .ok_or_else(|| StoreError::Refused("the floor of the versions cannot be read".into())),
+        }
+    }
+
+    /// The highest version under this name, or in the whole store. Every document
+    /// keeps its newest one, so none above it was given here. A row whose version
+    /// is no number does not count.
+    fn highest(db: &Connection, owner: Option<&str>) -> Result<i64, StoreError> {
+        Ok(db.query_row("SELECT COALESCE(MAX(version), 0) FROM documents \
+                         WHERE owner=COALESCE(?1, owner) AND typeof(version)='integer' AND version BETWEEN 0 AND ?2",
+                        params![owner, LAST_VERSION], |r| r.get(0))?)
+    }
+
+    /// Raise the floor above everything a device may have seen from a store that
+    /// went on beside this one. Whoever calls it holds the lock.
+    fn leap(db: &Connection) -> Result<(), StoreError> {
+        let mut drawn = [0u8; 8];
+        drawn.copy_from_slice(&crate::authorization::zufall(8).map_err(StoreError::Refused)?);
+        let on_top = i64::from_le_bytes(drawn) & (LEAP - 1);
+        let floor = Self::floor(db)?.max(Self::highest(db, None)?) + LEAP + on_top;
+        if floor >= LAST_VERSION { return Err(no_version_left()); }
+        Self::remember(db, FLOOR_ROW, &floor.to_string())?;
+        db.execute("DELETE FROM meta WHERE key=?1", [COPY_ROW])?;
+        Ok(())
+    }
+
+    /// For a store that was put back from a copy `copy_beside` did not make, and
+    /// which therefore does not say that it is one.
+    pub fn raise_versions(&mut self) -> Result<(), StoreError> {
+        let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        Self::leap(&tx)?;
+        Ok(tx.commit()?)
     }
 
     // ------------------------------------------------ For the rehearsed return
@@ -664,6 +744,12 @@ impl Store {
             })?;
         let copy = CopyBeside { beside: daneben, target: pfad.to_string(),
                                 link: |file, name| std::fs::hard_link(file, name) };
+        // It says that it is a copy before anybody can take it for a store. Its
+        // journal stays in memory: a copy that breaks off here is thrown away.
+        Connection::open_with_flags(copy.path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .and_then(|db| db.pragma_update(None, "journal_mode", "MEMORY").map(|()| db)).map_err(StoreError::Sql)
+            .and_then(|db| Self::remember(&db, COPY_ROW, "1"))
+            .map_err(|e| StoreError::Refused(format!("the copy cannot be marked as one: {e}")))?;
         // Whoever may read the store may read its copy, and nobody else.
         if let Some(store) = self.db.path().filter(|p| !p.is_empty()) {
             std::fs::metadata(store).and_then(|m| std::fs::set_permissions(copy.path(), m.permissions()))
@@ -676,19 +762,13 @@ impl Store {
 
     /// The fingerprint this store expects, or nothing.
     pub fn remembered_key(&self) -> Result<Option<String>, StoreError> {
-        Ok(self.db
-            .query_row("SELECT value FROM meta WHERE key=?1", params![KEY_ROW], |r| r.get(0))
-            .optional()?)
+        Self::remembered(&self.db, KEY_ROW)
     }
 
     /// Record whom this store belongs to. It overwrites; that this does not happen
     /// by accident is up to `identity::decide`.
     pub fn remember_key(&mut self, printed: &str) -> Result<(), StoreError> {
-        self.db.execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2) \
-             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![KEY_ROW, printed])?;
-        Ok(())
+        Self::remember(&self.db, KEY_ROW, printed)
     }
 
     // ------------------------------------------------ Accounts and tokens
@@ -738,7 +818,11 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
         Ok(gone)
     }
 
+    /// The versions the account had are not given again: whoever lays down one of
+    /// the same name writes above them.
     fn drop_all_under(db: &Connection, owner: &str) -> Result<(usize, usize), StoreError> {
+        let had = Self::highest(db, Some(owner))?;
+        if had > Self::floor(db)? { Self::remember(db, FLOOR_ROW, &had.to_string())?; }
         let dokumente = db.execute("DELETE FROM documents WHERE owner=?1", params![owner])?;
         let konten = db.execute("DELETE FROM accounts WHERE owner=?1", params![owner])?;
         Ok((konten, dokumente))
