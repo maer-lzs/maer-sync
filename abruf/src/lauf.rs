@@ -98,8 +98,8 @@ pub enum LaufFehler {
 impl LaufFehler {
     /// The reason as the line of a run and a message name it: on one line,
     /// bounded, and without text of an answer. Of a foreign echo it names the
-    /// length and how far it is the query, of a `Location` where it leads,
-    /// without access, query and fragment.
+    /// length and how far it is the query, of a `Location` where it leads
+    /// when that is beyond doubt (`ziel`).
     pub fn grund(&self) -> String {
         let text = match self {
             LaufFehler::Echo { gestellt, zurueck: Some(z) } => {
@@ -134,26 +134,29 @@ fn name(e: &impl std::fmt::Debug) -> String {
 const GRUND_ZEICHEN: usize = 400;
 
 /// Where a `Location` leads, for a reason: scheme, host and path. A foreign
-/// server writes it and nothing holds it to the rules of an address, so an
-/// `@` behind the first `/`, `?` or `#` may end an access with such a sign in
-/// it, or stand in the path or the query of an address without one. Only
-/// where what comes before can be no host, a colon without a port, is it
-/// read as access; else neither host nor path is named.
+/// server writes it and nothing holds it to the rules of an address, so host
+/// and path are named only when the host is surely one and no at sign stands
+/// anywhere, plain or as `%40`; else the scheme alone.
 fn ziel(location: &str) -> String {
     let schema_gilt = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
-    let (schema, rest) = location.split_once("://").filter(|(s, _)| schema_gilt(s))
-        .map_or((String::new(), location), |(s, r)| (format!("{s}://"), r));
-    let vorn = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    let hinten = &rest[vorn.len()..];
-    let kein_port = |p: &str| !p.is_empty() && !p.bytes().all(|b| b.is_ascii_digit());
-    let ort = match (vorn.rsplit_once('@'), hinten.rsplit_once('@')) {
-        (None, None) => Some((rest, "")),
-        (Some((_, wirt)), None) => Some((&rest[vorn.len() - wirt.len()..], "***@")),
-        (None, Some((_, ab))) if vorn.split_once(':').is_some_and(|(_, p)| kein_port(p)) => Some((ab, "***@")),
-        _ => None,
+    let Some((schema, rest)) = location.split_once("://").filter(|(s, _)| schema_gilt(s)) else { return "***".into() };
+    let ort = rest.split(['?', '#']).next().unwrap_or("");
+    let sicher = !rest.contains('@') && !rest.contains("%40") && ist_wirt(ort.split('/').next().unwrap_or(""));
+    format!("{schema}://{}", if sicher { ort } else { "***" })
+}
+
+/// A name or an IPv6 address in brackets, with a port of one to five digits
+/// or none.
+fn ist_wirt(s: &str) -> bool {
+    let (wirt, port) = match s.rsplit_once(':') {
+        Some((w, p)) if !p.ends_with(']') => (w, Some(p)),
+        _ => (s, None),
     };
-    let Some((ort, zugang)) = ort else { return format!("{schema}***") };
-    format!("{schema}{zugang}{}", ort.split(['?', '#', '&']).next().unwrap_or(""))
+    let port_gilt = port.is_none_or(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()));
+    port_gilt && match wirt.strip_prefix('[').and_then(|w| w.strip_suffix(']')) {
+        Some(v6) => v6.parse::<std::net::Ipv6Addr>().is_ok(),
+        None => !wirt.is_empty() && wirt.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)),
+    }
 }
 
 impl From<HolFehler> for LaufFehler {

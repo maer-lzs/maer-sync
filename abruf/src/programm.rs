@@ -52,9 +52,12 @@ pub fn befehl(args: &[String]) -> Result<Befehl, String> {
     }
 }
 
-/// The catalog file: as `MAER_SYNC_KATALOG` names it, else the one of the image.
+/// The catalog file: as `MAER_SYNC_KATALOG` names it, else the one of the
+/// image. A value that is no text is an error with its sentence: the default
+/// in its place would fill a catalog nobody reads.
 pub fn katalog_pfad(variable: Option<std::ffi::OsString>) -> Result<String, String> {
-    Ok(variable.and_then(|v| v.into_string().ok()).filter(|p| !p.is_empty()).unwrap_or_else(|| "/var/lib/maer-sync-katalog/katalog.db".into()))
+    let Some(v) = variable.filter(|v| !v.is_empty()) else { return Ok("/var/lib/maer-sync-katalog/katalog.db".into()) };
+    v.into_string().map_err(|v| format!("MAER_SYNC_KATALOG: '{}' is not text in UTF-8", v.to_string_lossy().escape_debug()))
 }
 
 /// The sources that have a reader today, in the order of their names.

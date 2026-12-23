@@ -9,7 +9,8 @@
 //! runs in a row, or again 24 hours after the first refusal, leaves one line
 //! more, `meldung quelle=... wiederholt abgewiesen grund=...`, once until a
 //! run of it succeeds; a host may forward it (werkzeug/meldung).
-//! `MAER_SYNC_KATALOG` names the catalog file.
+//! `MAER_SYNC_KATALOG` names the catalog file; a value that is no text ends
+//! the program with 6.
 //!
 //! `maer-sync-abruf --bestaetigt <quelle>` runs one full pass of that
 //! source that the operator confirmed, for a source the catalog refused
@@ -20,7 +21,8 @@ use maer_sync_abruf::programm::{befehl, katalog_pfad, Befehl, Programm};
 use maer_sync_abruf::ureq_holer::UreqHoler;
 
 fn main() -> std::process::ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // An argument that is no text stays an unknown one.
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let befehl = match befehl(&args) {
         Ok(b) => b,
         Err(e) => {
