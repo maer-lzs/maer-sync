@@ -17,8 +17,8 @@
 # Stage 2 is empty (`FROM scratch`): no shell, no libc, no package. The binary
 # is static and needs none of them. What it holds is the binary, the data
 # directory for uid 10001 and the two license texts.
-FROM rust@sha256:4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118 AS bau
-RUN apk add --no-cache musl-dev~1.2.5
+FROM rust@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS bau
+RUN apk add --no-cache musl-dev~1.2.6
 WORKDIR /bau
 # The same paths as `bau.sh`: the paths of the sources stand in the binary (in
 # the messages of a panic), and with other paths the binary in the image would

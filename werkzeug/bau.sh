@@ -6,7 +6,7 @@
 # Baut den Rust-Dienst im gepinnten Abbild, damit auf dem Wirt keine
 # Werkzeugkette liegt.
 #
-# The INDEX digest is pinned, not the tag: `rust:1.85-alpine` moves with
+# The INDEX digest is pinned, not the tag: `rust:1.100.1-alpine` moves with
 # the next point release, the digest does not. The index covers
 # linux/amd64 and linux/arm64/v8, so one value serves both hosts.
 # A new digest is a new dependency and is approved on its own, like a
@@ -30,8 +30,8 @@
 # ausserhalb des Baums hinterlassen, und "Rueckweg" heisst hier wegwerfen.
 set -eu
 
-GRUND="rust@sha256:4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118"
-ABBILD="maer-sync-bau:1.85.1"
+GRUND="rust@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32"
+ABBILD="maer-sync-bau:1.100.1"
 WURZEL=$(cd "$(dirname "$0")/.." && pwd)
 
 command -v docker >/dev/null 2>&1 || { echo "bau: docker fehlt" >&2; exit 1; }
@@ -59,9 +59,8 @@ docker image inspect "$GRUND" >/dev/null 2>&1 || {
   exit 1
 }
 
-# Die eigene Schicht: nur `musl-dev`, ohne das kein Proc-Macro linkt
-# (gemessen: »cannot find crti.o«). Sie entsteht aus dem gepinnten Grundabbild,
-# also gibt es keine zweite bewegliche Angabe.
+# The own layer holds `musl-dev`, which every proc macro links against, to its
+# version (see werkzeug/Dockerfile). It is made from the pinned base image.
 docker image inspect "$ABBILD" >/dev/null 2>&1 || {
   echo "bau: baue die Schicht $ABBILD aus $GRUND" >&2
   docker build -q -t "$ABBILD" -f "$(dirname "$0")/Dockerfile" "$(dirname "$0")" >/dev/null \

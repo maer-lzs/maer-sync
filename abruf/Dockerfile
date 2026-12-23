@@ -8,8 +8,8 @@
 # abruf/tests/zaeune.rs). The context is the repository root, because the
 # fetch program builds against the service's library. The result holds the binary, the catalog directory of its
 # own uid and the licence texts, nothing else.
-FROM rust@sha256:4333721398de61f53ccbe53b0b855bcc4bb49e55828e8f652d7a8ac33dd0c118 AS bau
-RUN apk add --no-cache musl-dev~1.2.5
+FROM rust@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS bau
+RUN apk add --no-cache musl-dev~1.2.6
 WORKDIR /bau
 ENV CARGO_HOME=/bau/ziel/cargo-home \
     CARGO_TARGET_DIR=/bau/ziel/abbau

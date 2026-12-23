@@ -249,13 +249,13 @@ war. Hier gibt es keine: die letzte Stufe ist leer, und die Baustufe ist per
 Digest gepinnt und wird nie ausgeliefert.
 
 **Was gepinnt ist und was nicht.** Das Basis-Abbild der Baustufe, mit seiner
-Rust-Toolchain, ist per Digest gepinnt. Das eine Paket, das dazukommt,
-`musl-dev`, ist auf seine Version gehalten, `1.2.5`, und nicht auf eine
+Rust-Toolchain, ist per Digest gepinnt. Das eine Paket, das daneben steht,
+`musl-dev`, ist auf seine Version gehalten, `1.2.6`, und nicht auf eine
 Revision: Alpine behält von einer Version nur die neueste Revision, und ein
 Pin auf eine Revision (`1.2.5-r11`) brach am 08.11.2026 jeden Bau, als der
 Index zu `1.2.5-r12` weitergezogen war. Eine Revision ist eine Korrektur
 derselben Version, also können zwei Wirte an zwei Tagen mit zwei Revisionen
-bauen, nie mit zwei Versionen. Verlässt `1.2.5` den Index, bricht der Bau ab,
+bauen, nie mit zwei Versionen. Verlässt `1.2.6` den Index, bricht der Bau ab,
 statt eine andere Version zu nehmen. `tests/abbild.rs` hält beide Dockerfiles
 auf derselben Version.
 

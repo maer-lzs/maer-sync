@@ -8,7 +8,7 @@
 
 **Warum im Container.** Das Lieferstueck ist ein statisches Binary, und Debian
 13 hat keine Rust-Standardbibliothek fuer musl (gemessen an `apt-cache`:
-`libstd-rust-dev` ohne musl-Ziel). Das Abbild `rust:1.85-alpine` bringt musl
+`libstd-rust-dev` ohne musl-Ziel). Das Abbild `rust:1.100.1-alpine` bringt musl
 nativ mit, sein Vorgabe-Ziel ist `x86_64-unknown-linux-musl` auf dem x86_64-Wirt und
 `aarch64-unknown-linux-musl` auf dem aarch64-Wirt. Beide Wirte bleiben ohne
 Werkzeugkette, und der Rueckweg heisst Abbild wegwerfen.
@@ -17,29 +17,20 @@ Werkzeugkette, und der Rueckweg heisst Abbild wegwerfen.
 Abbild nicht vor, bricht der Bau ab und nennt den Holbefehl, statt auf ein
 Etikett auszuweichen.
 
-**Eine eigene Schicht, und nur eine.** `Dockerfile` setzt auf das gepinnte
-Grundabbild genau ein Paket: `musl-dev`. Gemessen und nicht vermutet: das
-Grundabbild bringt `gcc` mit, aber nicht `musl-dev`, und jede Crate mit einem
-Proc-Macro (hier `curve25519-dalek-derive`) wird als Shared Object fuer den Wirt
-gebaut, wobei `ld` die Startdateien der C-Bibliothek sucht. Ohne `musl-dev`
-bricht das mit `cannot find crti.o` ab, **bei beiden Crate-Serien**, es ist also
-kein Crate-Problem. `bau.sh` baut die Schicht beim ersten Aufruf selbst.
+**Eine eigene Schicht, und nur eine.** `Dockerfile` hält auf dem gepinnten
+Grundabbild genau ein Paket fest: `musl-dev`. Jede Crate mit einem Proc-Macro
+(hier `curve25519-dalek-derive`) wird als Shared Object für den Wirt gebaut,
+wobei `ld` die Startdateien der C-Bibliothek sucht. `rust:1.100.1-alpine`
+bringt `musl-dev` 1.2.6 schon mit (gemessen am 23.12.2026, das Abbild von Rust
+1.85.1 tat das nicht); die Zeile bleibt als Prüfung stehen. `bau.sh` baut die
+Schicht beim ersten Aufruf selbst.
 
-**Die Schicht ist die zweite bewegliche Angabe, und sie ist gepinnt.** Der
-frueheste Satz hier behauptete, ihre Paketfassungen haengen am Digest des
-Grundabbilds; das war falsch. `apk add` liest den Index zur Bauzeit aus dem
-Netz. Gemessen: im Abbild liegt `musl 1.2.5-r9`, der Index bot am 24.09.2026
-`1.2.5-r11`. Deshalb steht die Fassung im `Dockerfile`, fail-closed, und ein
-Wechsel ist ein Commit mit Grund, wie beim Digest. Nebenwirkung, benannt:
-`musl-dev` hebt `musl` selbst auf seine Revision.
-
-**Gepinnt ist die Fassung, nicht die Revision** (`musl-dev~1.2.5`). Alpine
-haelt je Fassung nur die neueste Revision im Index. Der Pin auf `1.2.5-r11`
-brach am 08.11.2026 jeden Bau, auch den oeffentlichen Weg, weil der Index nur
-noch `1.2.5-r12` fuehrte. Eine Revision ist eine Korrektur derselben Fassung;
-zwei Wirte koennen also zwei Revisionen bekommen, nie zwei Fassungen. Fest am
-Digest bleibt das Grundabbild mit seiner Rust-Kette. `tests/abbild.rs` haelt
-beide Dockerfiles gleich und weist einen Pin mit `=` ab.
+**Gepinnt ist die Fassung, nicht die Revision** (`musl-dev~1.2.6`). Alpine
+hält je Fassung nur die neueste Revision im Index. Ein Pin auf `1.2.5-r11`
+brach am 08.11.2026 jeden Bau, weil der Index nur noch `1.2.5-r12` führte.
+Eine Revision ist eine Korrektur derselben Fassung; zwei Wirte können also
+zwei Revisionen bekommen, nie zwei Fassungen. `tests/abbild.rs` hält beide
+Dockerfiles gleich und weist einen Pin mit `=` ab.
 
 **Statisch heisst: Ziel setzen UND `+crt-static`.** Gemessen, und der frueheste
 Stand dieses Skripts hatte es anders begruendet: ohne gesetztes Ziel gilt der
