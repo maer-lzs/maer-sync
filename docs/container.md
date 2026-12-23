@@ -131,21 +131,35 @@ once, at least twelve characters.
 
 ### Updating the container, and the way back
 
-Run in the same probe on 28.11.2026. **Keep the image that is serving under
-a name of its own before you build the next one**; it is the way back.
+Run on 23.12.2026 with a project name of its own: from `v0.4.1` to a build
+that raises the store schema, and back. The new image was built beforehand,
+so the line with `git` and the `--build` were not part of that run.
+**Keep the image that is serving under a name of its own, and back up the
+store with it, before you build the next one.**
 
     docker image tag maer-sync:local maer-sync:previous
+    docker compose stop maer-sync
+    docker compose run --rm maer-sync backup /var/lib/maer-sync/before-update.sqlite
+
+    fits: 2 documents, 47 bytes, came back unchanged
+
+    mkdir -p -m 700 ~/maer-sync-backup
+    docker compose cp maer-sync:/var/lib/maer-sync/before-update.sqlite ~/maer-sync-backup/before-update.sqlite
+
+Go on when it says `fits`. (A store without documents says `not_measured`;
+the copy with its accounts is made all the same when none lies there yet.)
+Then the new version:
+
     git fetch origin && git checkout <the new tag>
     docker compose up -d --build
     docker compose exec maer-sync /maer-sync health
 
     healthy: 127.0.0.1:8099
 
-When the service did not change between the two versions (from `v0.4.0` to
-the `dev` of the same day only the fetch program did), the build gives the
-same image and Compose leaves the container running (`Container maer-sync
-Running`). The way back puts the kept image under the name Compose starts,
-on the same volume:
+The devices wait while the service is stopped and catch up afterwards.
+
+**The way back, first the image alone.** It keeps everything written since,
+and it is enough as long as the new version left the store schema as it was:
 
     docker image tag maer-sync:previous maer-sync:local
     docker compose up -d --no-build --force-recreate maer-sync
@@ -153,22 +167,40 @@ on the same volume:
 
     healthy: 127.0.0.1:8099
 
-    docker compose exec maer-sync /maer-sync devices someone
+If the service does not come up and `docker compose logs maer-sync` says `the
+store is at schema 4 and this service only knows 3` (the numbers may differ),
+the backup has to go back too. **What was written after the backup is then
+missing from the service**, so the first two lines put the whole volume aside:
 
-    account someone: form=secret set-by-operator=no moved-at=not yet
-    no device has signed in since version 6
+    docker compose stop maer-sync
+    docker compose cp maer-sync:/var/lib/maer-sync ~/maer-sync-backup/after-update
+    : > ~/maer-sync-backup/empty
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+    docker compose cp -a ~/maer-sync-backup/before-update.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+    docker compose up -d --no-build maer-sync
+    docker compose exec maer-sync /maer-sync health
+
+    healthy: 127.0.0.1:8099
+
+**The two empty files are not decoration.** `store.sqlite-wal` holds the
+latest writes of the newer build, and SQLite would play them into the restored
+store: measured without them, the older build refuses as before. The image has no
+shell to delete a file with, and an empty `-wal` says the same as none. **`-a`
+gives the files to the user of the service**; without it the service cannot
+write its store. `after-update` also holds the private key of the service:
+keep it private, and delete it when you no longer need it.
 
 **An older tag may no longer build, so do not count on rebuilding it.**
-Measured in the same probe: `v0.3.0` pins the build package to its revision
+Measured in the probe of 28.11.2026: `v0.3.0` pins the build package to its revision
 (`musl-dev=1.2.5-r11`), Alpine now carries only `r12`, and the build stops
 with `breaks: world[musl-dev=1.2.5-r11]`. From `v0.4.0` on the pin holds the
-version and not the revision (see *What the two files decide* below). The
-kept image is the way back; the store schema decides whether it may open the
-store again (see [Updating a running host](operation.md#updating-a-running-host-and-the-way-back)).
+version and not the revision (see *What the two files decide* below). What to
+rehearse before an update stands in [Updating a running host](operation.md#updating-a-running-host-and-the-way-back).
 
 ### The catalog index in the container
 
-Run in the same probe on 28.11.2026 at `v0.4.0`; it took 72 seconds to build
+Run in the probe on 28.11.2026 at `v0.4.0`; it took 72 seconds to build
 the fetch program and start both:
 
     MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \

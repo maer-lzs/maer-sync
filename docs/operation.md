@@ -33,12 +33,35 @@ the copy. If it answers 200, no device needs to sign in again.
 7. Count the documents with a backup and compare against step 2.
 
 **The way back** is the previous binary and the backup from step 2: stop, put
-the previous binary back, restore the backup over the store, start, prove.
+the previous binary back, put the backup in the place of the store, start,
+prove.
 **Everything written after that backup is lost**, and that is the price of the
 way back rather than an accident of it. A newer build may have raised the
 schema, and an older build refuses a store written by a newer one; it says so
 and does not serve. So the backup goes back, not the file that the newer build
 touched.
+
+**The store is up to three files, and they go aside together.**
+`sync.sqlite-wal` holds the latest writes, `sync.sqlite-shm` belongs to it,
+and after a stop both usually still lie there. A backup laid beside the old
+`-wal` does not hold: SQLite plays the old file into it, and the service is
+back at the newer schema and refuses. Move the three, do not delete them:
+what was written after the backup lies there and nowhere else.
+
+    sudo systemctl stop maer-sync.service
+    sudo sh -c 'cd /srv/maer-sync/data && mkdir after-update &&
+      for f in sync.sqlite sync.sqlite-wal sync.sqlite-shm; do
+        [ ! -e "$f" ] || mv "$f" after-update/
+      done'
+    sudo install -o <serviceuser> -g <serviceuser> -m 600 \
+      /backups/<the backup from step 2> /srv/maer-sync/data/sync.sqlite
+
+Then put the previous binary back and start. `identity.key` stays where it is.
+Run on 23.12.2026 in a throwaway folder without `sudo` and systemd, with a
+build that had raised the schema: the older build refused with the `-wal` left
+in place and served every document of the backup after these lines. The
+container has [its own commands](container.md#updating-the-container-and-the-way-back)
+for the same way.
 
 **Moving to version 6 has two conditions that no rehearsal on the host
 shows.** Version 6 raises the store schema to 3, so an older build refuses the

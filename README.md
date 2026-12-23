@@ -83,6 +83,7 @@ What a device does when it signs in, and how a forgotten password comes back: [d
 - `maer-sync backup <file>` copies the store, opens the copy as a restore would and exits 0 only when every document came back. A store with nothing in it says `not_measured` and exits 1, on purpose.
 - The key file is not in that backup, on purpose; copy it separately.
 - Before an update, keep the image or binary that is serving under a name of its own. An older tag may no longer build (measured: `v0.3.0` does not, since its build package left Alpine), so the kept image is the way back.
+- When the backup goes back, the store and its side files `-wal` and `-shm` go aside together. Left where they are, they bring the newer state back into the restored store.
 
 The whole procedure, and what the way back costs: [docs/operation.md](docs/operation.md).
 

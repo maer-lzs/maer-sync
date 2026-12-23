@@ -132,23 +132,37 @@ Probe sagte genau das und endete mit 1, wie sie soll (siehe [Schritt 9 in „Von
 
 ### Den Container aktualisieren, und der Rückweg
 
-Gelaufen in derselben Probe am 28.11.2026. **Behalte das Abbild, das gerade
-dient, unter einem eigenen Namen, bevor du das nächste baust**; es ist der
-Rückweg.
+Gelaufen am 23.12.2026 mit eigenem Projektnamen: von `v0.4.1` auf einen
+Build, der das Schema des Speichers anhebt, und zurück. Das neue Abbild war
+vorher gebaut, die Zeile mit `git` und das `--build` gehörten also nicht zu
+diesem Lauf.
+**Behalte das Abbild, das gerade dient, unter einem eigenen Namen und sichere
+den Speicher damit, bevor du das nächste baust.**
 
     docker image tag maer-sync:local maer-sync:previous
+    docker compose stop maer-sync
+    docker compose run --rm maer-sync backup /var/lib/maer-sync/before-update.sqlite
+
+    fits: 2 documents, 47 bytes, came back unchanged
+
+    mkdir -p -m 700 ~/maer-sync-backup
+    docker compose cp maer-sync:/var/lib/maer-sync/before-update.sqlite ~/maer-sync-backup/before-update.sqlite
+
+Mach weiter, wenn da `fits` steht. (Ein Speicher ohne Dokumente sagt
+`not_measured`; die Kopie mit seinen Konten entsteht trotzdem, wenn dort noch
+keine liegt.) Dann die neue Version:
+
     git fetch origin && git checkout <the new tag>
     docker compose up -d --build
     docker compose exec maer-sync /maer-sync health
 
     healthy: 127.0.0.1:8099
 
-Wenn sich der Dienst zwischen den beiden Versionen nicht geändert hat (von
-`v0.4.0` zum `dev` desselben Tages änderte sich nur das Abrufprogramm),
-ergibt der Bau dasselbe Abbild, und Compose lässt den Container laufen
-(`Container maer-sync
-Running`). Der Rückweg legt das behaltene Abbild unter den Namen, den Compose
-startet, auf demselben Volume:
+Die Geräte warten, solange der Dienst steht, und holen danach auf.
+
+**Der Rückweg, zuerst nur das Abbild.** Er behält alles, was seitdem
+geschrieben wurde, und er reicht, solange die neue Version das Schema des
+Speichers gelassen hat, wie es war:
 
     docker image tag maer-sync:previous maer-sync:local
     docker compose up -d --no-build --force-recreate maer-sync
@@ -156,23 +170,43 @@ startet, auf demselben Volume:
 
     healthy: 127.0.0.1:8099
 
-    docker compose exec maer-sync /maer-sync devices someone
+Kommt der Dienst nicht hoch und sagt `docker compose logs maer-sync` `the
+store is at schema 4 and this service only knows 3` (die Zahlen können andere
+sein), muss auch die Sicherung zurück. **Was nach der Sicherung geschrieben
+wurde, fehlt dann im Dienst**, also legen die ersten beiden Zeilen das ganze
+Volume beiseite:
 
-    account someone: form=secret set-by-operator=no moved-at=not yet
-    no device has signed in since version 6
+    docker compose stop maer-sync
+    docker compose cp maer-sync:/var/lib/maer-sync ~/maer-sync-backup/after-update
+    : > ~/maer-sync-backup/empty
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+    docker compose cp -a ~/maer-sync-backup/before-update.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+    docker compose up -d --no-build maer-sync
+    docker compose exec maer-sync /maer-sync health
+
+    healthy: 127.0.0.1:8099
+
+**Die zwei leeren Dateien sind keine Verzierung.** `store.sqlite-wal` hält die
+letzten Schreibvorgänge des neueren Builds, und SQLite spielte sie in den
+zurückgelegten Speicher: ohne sie gemessen, weist der ältere Build ab wie zuvor.
+Das Abbild hat keine Shell, mit der sich eine Datei löschen ließe, und eine
+leere `-wal` sagt dasselbe wie keine. **`-a` gibt die Dateien dem Benutzer des
+Dienstes**; ohne es kann der Dienst seinen Speicher nicht schreiben. In
+`after-update` liegt auch der private Schlüssel des Dienstes: halt den Ordner
+privat und lösch ihn, wenn du ihn nicht mehr brauchst.
 
 **Ein älterer Tag baut womöglich nicht mehr, also verlass dich nicht darauf,
-ihn neu zu bauen.** Gemessen in derselben Probe: `v0.3.0` pinnt das Baupaket
+ihn neu zu bauen.** Gemessen in der Probe vom 28.11.2026: `v0.3.0` pinnt das Baupaket
 auf seine Revision (`musl-dev=1.2.5-r11`), Alpine führt inzwischen nur noch
 `r12`, und der Bau bricht ab mit `breaks: world[musl-dev=1.2.5-r11]`. Ab
 `v0.4.0` hält der Pin die Version und nicht die Revision (siehe *Was die
-beiden Dateien entscheiden* unten). Das behaltene Abbild ist der Rückweg; das
-Speicherschema entscheidet, ob es den Speicher wieder öffnen darf (siehe den
-Abschnitt zum Aktualisieren und zum Rückweg in [Einen laufenden Wirt betreiben](operation.de.md)).
+beiden Dateien entscheiden* unten). Was vor einem Update zu proben ist, steht
+im Abschnitt zum Aktualisieren und zum Rückweg in [Einen laufenden Wirt betreiben](operation.de.md).
 
 ### Der Katalog-Index im Container
 
-Gelaufen in derselben Probe am 28.11.2026 bei `v0.4.0`; der Bau des
+Gelaufen in der Probe am 28.11.2026 bei `v0.4.0`; der Bau des
 Abrufprogramms und der Start beider dauerten 72 Sekunden:
 
     MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \

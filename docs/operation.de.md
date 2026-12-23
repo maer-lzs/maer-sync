@@ -33,12 +33,33 @@ Antwortet er 200, muss sich kein Gerät neu anmelden.
 7. Zähl die Dokumente mit einer Sicherung und vergleich mit Schritt 2.
 
 **Der Rückweg** ist die vorherige Binärdatei und die Sicherung aus Schritt 2: stoppen, die
-vorherige Binärdatei zurücklegen, die Sicherung über den Speicher zurückspielen, starten, beweisen.
+vorherige Binärdatei zurücklegen, die Sicherung an die Stelle des Speichers legen, starten, beweisen.
 **Alles, was nach dieser Sicherung geschrieben wurde, ist verloren**, und das ist der Preis des
 Rückwegs, kein Unfall dabei. Ein neuerer Build kann das Schema angehoben haben,
 und ein älterer Build weist einen Speicher ab, den ein neuerer geschrieben hat; er sagt das
 und bedient nicht. Also geht die Sicherung zurück, nicht die Datei, die der neuere Build
 angefasst hat.
+
+**Der Speicher besteht aus bis zu drei Dateien, und sie kommen zusammen beiseite.**
+`sync.sqlite-wal` hält die letzten Schreibvorgänge, `sync.sqlite-shm` gehört dazu,
+und nach einem Stopp liegen meist beide noch da. Eine Sicherung neben der alten
+`-wal` hält nicht: SQLite spielt die alte Datei in sie hinein, und der Dienst steht
+wieder beim neueren Schema und weist ab. Verschieb die drei, lösch sie nicht:
+was nach der Sicherung geschrieben wurde, liegt dort und sonst nirgends.
+
+    sudo systemctl stop maer-sync.service
+    sudo sh -c 'cd /srv/maer-sync/data && mkdir after-update &&
+      for f in sync.sqlite sync.sqlite-wal sync.sqlite-shm; do
+        [ ! -e "$f" ] || mv "$f" after-update/
+      done'
+    sudo install -o <serviceuser> -g <serviceuser> -m 600 \
+      /backups/<the backup from step 2> /srv/maer-sync/data/sync.sqlite
+
+Dann leg die vorherige Binärdatei zurück und starte. `identity.key` bleibt, wo sie ist.
+Gelaufen am 23.12.2026 in einem Wegwerf-Ordner ohne `sudo` und systemd, mit einem
+Build, der das Schema angehoben hatte: der ältere Build wies ab, solange die `-wal`
+dalag, und lieferte nach diesen Zeilen jedes Dokument der Sicherung aus. Der
+Container hat für denselben Weg [eigene Befehle](container.de.md#den-container-aktualisieren-und-der-rückweg).
 
 **Der Umstieg auf Version 6 hat zwei Bedingungen, die keine Probe auf dem Wirt
 zeigt.** Version 6 hebt das Schema des Speichers auf 3, also weist ein älterer Build den

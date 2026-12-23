@@ -83,6 +83,7 @@ Was ein Gerät bei der Anmeldung tut und wie ein vergessenes Passwort zurückkom
 - `maer-sync backup <datei>` kopiert den Speicher, öffnet die Kopie wie eine Wiederherstellung und endet nur dann mit 0, wenn jedes Dokument zurückkam. Ein Speicher ohne Inhalt meldet `not_measured` und endet mit 1, mit Absicht.
 - Die Schlüsseldatei ist mit Absicht nicht in dieser Sicherung; kopier sie getrennt.
 - Bewahre vor einem Update das Abbild oder Programm, das gerade dient, unter einem eigenen Namen auf. Ein älterer Tag lässt sich vielleicht nicht mehr bauen (gemessen: `v0.3.0` baut nicht mehr, weil sein Baupaket aus Alpine verschwunden ist), also ist das aufbewahrte Abbild der Rückweg.
+- Geht die Sicherung zurück, kommen der Speicher und seine Nebendateien `-wal` und `-shm` zusammen beiseite. Bleiben sie liegen, bringen sie den neueren Stand in den zurückgespielten Speicher.
 
 Der ganze Ablauf, und was der Rückweg kostet: [docs/operation.de.md](docs/operation.de.md).
 
