@@ -722,6 +722,8 @@ fn in_use() -> (Place, Store) {
     assert!(s.write("anna", "stands", b"{\"a\":2}", 1, "", Some("1"), false).unwrap().0.accepted());
     for device in ["phone", "tablet"] { s.issue_token("anna", common::SECRET, device).unwrap().unwrap(); }
     s.db.execute("UPDATE tokens SET withdrawn='password-changed' WHERE device='tablet'", []).unwrap();
+    // The store and its copy are compared in one order, whatever each has by itself.
+    s.db.execute_batch("PRAGMA reverse_unordered_selects=ON").unwrap();
     (p, s)
 }
 

@@ -240,7 +240,7 @@ fn an_older_store_is_raised_after_somebody_who_is_writing_to_it() {
         let _files = common::Files(path.clone().into());
         let other = rusqlite::Connection::open(&path).unwrap();
         other.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(())).unwrap();
-        other.execute_batch(&tables).unwrap();
+        other.execute_batch(&format!("{tables} INSERT INTO meta VALUES ('static_key', 'the key')")).unwrap();
         other.execute_batch("BEGIN IMMEDIATE; INSERT INTO documents VALUES ('bodo', 'stands', '', 1, x'7b7d', 1, 7.0)").unwrap();
         BESIDE.with(|b| *b.borrow_mut() = Some(other));
         let mut db = rusqlite::Connection::open(&path).unwrap();
@@ -249,6 +249,7 @@ fn an_older_store_is_raised_after_somebody_who_is_writing_to_it() {
         assert!(!ends(), "{name}: it waited for the other one");
         holds_its_documents(&s);
         assert!(s.current("bodo", "stands", "").unwrap().is_some(), "{name}");
+        assert_eq!(s.remembered_key().unwrap().as_deref(), Some("the key"), "{name}");
     }
 }
 
@@ -687,4 +688,27 @@ fn a_copy_that_fails_leaves_nothing_and_says_so() {
     assert!(said.contains("the rights of the copy cannot be set"), "{said}");
     assert_eq!(left(), 0);
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_sign_in_ends_on_the_account_as_it_is_when_its_turn_comes() {
+    for (what, meanwhile, signed_in) in [
+        ("somebody else writes", "INSERT INTO meta VALUES ('a note', 'x')", true),
+        ("the operator sets a password", "UPDATE accounts SET operator=1", false),
+        ("the account goes", "DELETE FROM accounts", false),
+    ] {
+        let path = wegwerf("turn");
+        let _files = common::Files(path.clone().into());
+        let mut s = Store::open(&path, 10, None).unwrap();
+        s.create_account("anna", SECRET).unwrap();
+        let check = s.sign_in_check("anna", "phone", Offer::Secret(SECRET.into()), None).unwrap().derive();
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.execute_batch(&format!("BEGIN IMMEDIATE; {meanwhile}")).unwrap();
+        BESIDE.with(|b| *b.borrow_mut() = Some(other));
+        s.db.busy_handler(Some(|_| ends())).unwrap();
+        let end = s.sign_in_finish(check).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(!ends(), "{what}: it waited");
+        assert_eq!(matches!(end, Anmeldung::Zeichen(_)), signed_in, "{what}");
+        assert_eq!(matches!(end, Anmeldung::Abgewiesen), !signed_in, "{what}");
+    }
 }
