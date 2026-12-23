@@ -487,7 +487,7 @@ fn b64_lesen(s: &str) -> Vec<u8> {
 fn a_query_is_read_to_its_last_byte_and_not_beyond() {
     for (query, value) in [
         ("a=%41", "A"), ("a=x%3A1", "x:1"), ("a=%41%42", "AB"), ("a=%4", "%4"), ("a=%", "%"), ("a=%%41", "%A"), ("a=%zz", "%zz"),
-        ("a=%4g", "%4g"), ("a=%g4", "%g4"), ("a=1+2", "1+2"), ("a=%e4", "\u{fffd}"), ("a=b=c", "b=c"), ("b&a=1&a", "1"), ("a=", ""),
+        ("a=%2F", "/"), ("a=%f0%9F%8e%B5", "\u{1f3b5}"), ("a=%4g", "%4g"), ("a=%g4", "%g4"), ("a=1+2", "1+2"), ("a=%e4", "\u{fffd}"), ("a=b=c", "b=c"), ("b&a=1&a", "1"), ("a=", ""),
     ] {
         assert_eq!(maer_sync::wege::frage_lesen(query.as_bytes()).get("a").map(|v| v.as_str()), Some(value), "{query}");
     }
