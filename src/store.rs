@@ -104,6 +104,21 @@ pub struct Store {
     salzgeheimnis: Option<Vec<u8>>,
 }
 
+/// Let the store keep its log beside it. While somebody else opens the same new
+/// file, SQLite refuses this step at once instead of waiting as everywhere else,
+/// so it is asked again for as long as a step waits there.
+fn with_a_log(db: &Connection) -> Result<(), StoreError> {
+    use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match db.pragma_update(None, "journal_mode", "WAL") {
+            Err(e) if matches!(e.sqlite_error_code(), Some(DatabaseBusy | DatabaseLocked)) && std::time::Instant::now() < end =>
+                std::thread::sleep(std::time::Duration::from_millis(10)),
+            done => return Ok(done?),
+        }
+    }
+}
+
 /// A copy of the store that waits beside its target. See `Store::copy_beside`.
 pub struct CopyBeside {
     beside: String,
@@ -237,7 +252,7 @@ impl Store {
     }
 
     fn over(db: Connection, keep: i64, shrink_floor: Option<f64>) -> Result<Self, StoreError> {
-        db.pragma_update(None, "journal_mode", "WAL")?;
+        with_a_log(&db)?;
         db.pragma_update(None, "foreign_keys", "ON")?;
         // What is deleted is overwritten, or a document that was dropped would
         // stand in the file until its page is used again. The log beside it
