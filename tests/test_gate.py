@@ -3,14 +3,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-"""The gate before a commit says green only for a measured run.
+"""werkzeug/vor-dem-commit.sh says "clear to commit" only for a measured run.
 
-`werkzeug/vor-dem-commit.sh` runs the witnesses of two packages, the service
-and the fetch program. It counted the result lines of both together: when
-one package did not compile, its line was missing, the other one counted,
-and the gate said green. Each case here runs a copy of the gate in a
-throwaway checkout, with a stand-in for `werkzeug/bau.sh` that answers per
-package.
+It adds the tree and runs the one gate there is, werkzeug/tor.sh. Each case
+runs both scripts as they are in a throwaway checkout whose steps are small
+programs.
 """
 import os
 import pathlib
@@ -19,73 +16,83 @@ import subprocess
 import tempfile
 import unittest
 
+from tests import gitquery
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-STAND_IN = """#!/bin/sh
-case "$*" in *--manifest-path*) r="$GATE_FETCH" ;; *) r="$GATE_SERVICE" ;; esac
+# Answers per package, and like cargo it moves a lock file that is behind
+# unless it is told that the lock file holds.
+BUILD = """#!/bin/sh
+case "$*" in *--manifest-path*) r="$FETCH"; lock=abruf/Cargo.lock ;; *) r="$SERVICE"; lock=Cargo.lock ;; esac
+case "$*" in *--locked*) ;; *) echo moved >> "$lock" ;; esac
 case "$r" in
   ok*) echo "test result: ok. ${r#ok } passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"; exit 0 ;;
   broken) echo "error[E0425]: cannot find value"; exit 101 ;;
-  silent) exit 0 ;;
+  touches) echo "test result: ok. 1 passed; 0 failed"; echo changed >> Cargo.toml; exit 0 ;;
 esac
-exit 2
+exit 0
 """
-
-ONE_FENCE = """import unittest
+FENCE = """import os
+import unittest
 
 
 class One(unittest.TestCase):
     def test_one(self):
-        pass
+        self.assertEqual(os.environ["FENCE"], "ok")
 """
+WITNESSES = '#!/bin/bash\necho "cases: 4, failures: 0"\nexit "${HOOKS:-0}"\n'
 
 
-def run_gate(service, fetch):
-    with tempfile.TemporaryDirectory() as d:
-        d = pathlib.Path(d)
-        (d / "werkzeug").mkdir()
-        shutil.copy(ROOT / "werkzeug" / "vor-dem-commit.sh", d / "werkzeug" / "vor-dem-commit.sh")
-        (d / "werkzeug" / "bau.sh").write_text(STAND_IN, encoding="utf-8")
-        (d / "werkzeug" / "bau.sh").chmod(0o755)
-        # The gate also runs the witnesses of the forwarding of messages; the
-        # copy carries them as they are, so that step measures here too.
-        (d / "werkzeug" / "meldung").mkdir()
-        for f in ("abruf-meldung.sh", "test-meldung.sh"):
-            shutil.copy(ROOT / "werkzeug" / "meldung" / f, d / "werkzeug" / "meldung" / f)
-        # The witnesses read the prefix of a message line where the program fixes it.
-        (d / "abruf" / "src").mkdir(parents=True)
-        shutil.copy(ROOT / "abruf" / "src" / "programm.rs", d / "abruf" / "src" / "programm.rs")
-        (d / "tests").mkdir()
-        (d / "tests" / "__init__.py").write_text("", encoding="utf-8")
-        (d / "tests" / "test_one.py").write_text(ONE_FENCE, encoding="utf-8")
-        for f in ("Cargo.toml", "Cargo.lock"):
-            (d / f).write_text("", encoding="utf-8")
-        subprocess.run(["git", "init", "-q", str(d)], check=True)
-        env = dict(os.environ, GATE_SERVICE=service, GATE_FETCH=fetch)
-        p = subprocess.run(["sh", str(d / "werkzeug" / "vor-dem-commit.sh")], cwd=d, env=env,
-                           capture_output=True, text=True)
-        return p.returncode, p.stdout + p.stderr
+class BeforeTheCommit(unittest.TestCase):
+    def setUp(self):
+        gitquery.need_git()
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.tree = pathlib.Path(work.name)
+        for path, text in {"werkzeug/bau.sh": BUILD, "werkzeug/haken/test-haken.sh": WITNESSES,
+                           "werkzeug/haken/test-server.sh": WITNESSES, "tests/__init__.py": "", "tests/test_one.py": FENCE,
+                           "Cargo.toml": "", "Cargo.lock": "", "abruf/Cargo.lock": "", ".gitignore": "ziel/\n__pycache__/\n"}.items():
+            (self.tree / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.tree / path).write_text(text, encoding="utf-8")
+            (self.tree / path).chmod(0o755)
+        for name in ("tor.sh", "vor-dem-commit.sh"):
+            shutil.copy(ROOT / "werkzeug" / name, self.tree / "werkzeug" / name)
+        self.git("init", "-q")
 
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.tree, check=True, capture_output=True, text=True).stdout
 
-class GateTests(unittest.TestCase):
-    def test_a_measured_run_passes(self):
-        # First, and it has to pass: otherwise every case below fails for
-        # the wrong reason.
-        rc, out = run_gate("ok 3", "ok 2")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("grün: 5", out)
+    def gate(self, **more):
+        env = dict(os.environ, **{"SERVICE": "ok 3", "FETCH": "ok 2", "FENCE": "ok", **more})
+        done = subprocess.run([str(self.tree / "werkzeug" / "vor-dem-commit.sh")], cwd=self.tree, env=env,
+                              capture_output=True, text=True, timeout=60)
+        return done.returncode, done.stdout + done.stderr
 
-    def test_a_service_that_does_not_compile_stops_the_gate(self):
-        rc, out = run_gate("broken", "ok 2")
-        self.assertEqual(rc, 1, out)
+    def test_a_measured_run_is_clear_and_the_index_holds_what_was_measured(self):
+        code, out = self.gate()
+        self.assertEqual(code, 0, out)
+        self.assertIn("cases in all: 14", out)
+        self.assertIn("clear to commit", out)
+        self.assertEqual(self.git("diff", "--name-only"), "", "the run left the index behind")
+        self.assertIn("werkzeug/tor.sh", self.git("ls-files"))
 
-    def test_a_fetch_program_that_does_not_compile_stops_the_gate(self):
-        rc, out = run_gate("ok 3", "broken")
-        self.assertEqual(rc, 1, out)
+    def test_whatever_is_red_or_unmeasured_holds_the_commit(self):
+        for more in ({"SERVICE": "broken"}, {"FETCH": "broken"}, {"SERVICE": "silent"}, {"FETCH": "silent"},
+                     {"FENCE": "red"}, {"HOOKS": "1"}):
+            with self.subTest(**more):
+                code, out = self.gate(**more)
+                self.assertEqual(code, 1, out)
+                self.assertNotIn("clear to commit", out)
 
-    def test_a_package_without_a_result_line_stops_the_gate(self):
-        rc, out = run_gate("silent", "ok 2")
-        self.assertEqual(rc, 1, out)
+    def test_a_tree_that_changed_during_the_run_holds_the_commit(self):
+        code, out = self.gate(SERVICE="touches")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Cargo.toml", out)
+
+    def test_the_log_of_a_red_run_is_kept_and_named(self):
+        _, out = self.gate(SERVICE="broken")
+        self.assertIn("ziel/gate-last-run.log", out)
+        self.assertIn("cannot find value", (self.tree / "ziel" / "gate-last-run.log").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

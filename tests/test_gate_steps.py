@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Laurenz Schröder
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional terms apply — see LICENSE-ADDITIONAL-TERMS
-"""werkzeug/tor.sh runs its steps side by side, and none of them gets lost.
+"""werkzeug/tor.sh runs its steps side by side, counts what each measured, and
+none of them gets lost.
 
 The script of this tree runs in a throwaway tree whose steps are small
 programs, so every step can be made red, slow or stuck on its own.
@@ -18,6 +19,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STEPS = ("service", "fetch", "fences", "hooks", "gate")
+#: How each program ends when it measured something, and how many cases.
+SAYS = {"service": ("test result: ok. 3 passed; 0 failed; 1 ignored\ntest result: ok. 4 passed; 0 failed", 7),
+        "fetch": ("test result: ok. 2 passed; 0 failed", 2),
+        "fences": ("", 1),
+        "hooks": ("cases: 5, failures: 0", 5),
+        "gate": ("cases: 6, failures: 0", 6)}
 
 # Every step leaves a mark when it starts and says its name; what it does then
 # comes from the environment. "meet" waits until all five have started.
@@ -27,11 +34,16 @@ if [ "${{MEET:-}}" = 1 ]; then
     for i in $(seq 100); do [ "$(ls "$MARKS" | wc -l)" -eq 5 ] && break; sleep 0.1; done
     [ "$(ls "$MARKS" | wc -l)" -eq 5 ] || {{ echo "{name} was alone"; exit 9; }}
 fi
-echo "says {name}"
+echo "says {name}, gate ${{MAER_SYNC_GATE:-unset}}"
+[ "${{SILENT:-}}" = "{name}" ] || echo "{says}"
 [ "${{STUCK:-}}" = "{name}" ] && exec sleep 60
 [ "${{RED:-}}" = "{name}" ] && exit 1
 exit 0
 """
+
+
+def step_text(name):
+    return STEP.format(name=name, says=SAYS[name][0])
 
 
 class GateSteps(unittest.TestCase):
@@ -43,16 +55,18 @@ class GateSteps(unittest.TestCase):
         (self.tree / "marks").mkdir()
         shutil.copy(ROOT / "werkzeug" / "tor.sh", self.tree / "werkzeug" / "tor.sh")
         self.step("werkzeug/bau.sh", "#!/bin/bash\ncase \"$*\" in *abruf*) %s ;; *) %s ;; esac\n"
-                  % (STEP.format(name="fetch"), STEP.format(name="service")))
-        self.step("werkzeug/haken/test-haken.sh", "#!/bin/bash\n" + STEP.format(name="hooks"))
-        self.step("werkzeug/haken/test-server.sh", "#!/bin/bash\n" + STEP.format(name="gate"))
-        self.step("fences.sh", "#!/bin/bash\n" + STEP.format(name="fences"))
+                  % (step_text("fetch"), step_text("service")))
+        self.step("werkzeug/haken/test-haken.sh", "#!/bin/bash\n" + step_text("hooks"))
+        self.step("werkzeug/haken/test-server.sh", "#!/bin/bash\n" + step_text("gate"))
+        self.step("fences.sh", "#!/bin/bash\n" + step_text("fences"))
         (self.tree / "tests" / "__init__.py").write_text("", encoding="utf-8")
         (self.tree / "tests" / "test_small.py").write_text(
-            "import subprocess, unittest\n"
+            "import os, subprocess, unittest\n"
             "class Small(unittest.TestCase):\n"
             "    def test_step(self):\n"
-            "        self.assertEqual(subprocess.run(['./fences.sh']).returncode, 0)\n", encoding="utf-8")
+            "        self.assertEqual(subprocess.run(['./fences.sh']).returncode, 0)\n"
+            "        if os.environ.get('SILENT') == 'fences':\n"
+            "            self.skipTest('nothing to ask here')\n", encoding="utf-8")
 
     def step(self, path, text):
         target = self.tree / path
@@ -60,27 +74,29 @@ class GateSteps(unittest.TestCase):
         target.chmod(0o755)
 
     def gate(self, **more):
-        env = dict(os.environ, MARKS=str(self.tree / "marks"), **more)
+        env = {k: v for k, v in os.environ.items() if k != "MAER_SYNC_GATE"}
+        env.update(more, MARKS=str(self.tree / "marks"))
         log = self.tree / "run.log"
         done = subprocess.run([str(self.tree / "werkzeug" / "tor.sh"), str(log)], env=env,
                               capture_output=True, text=True, timeout=50)
         return done.returncode, log.read_text(encoding="utf-8"), Path(str(log) + ".gate").read_text(encoding="utf-8")
 
     def lines(self, log):
-        """What the gate says of each step: name to (exit code, seconds)."""
-        return {name: (int(code), int(seconds)) for name, code, seconds in
-                re.findall(r"^step (\w+): exit (\d+), (\d+) s$", log, re.M)}
+        """What the gate says of each step: name to (exit code, cases)."""
+        return {name: (int(code), int(cases)) for name, code, cases in
+                re.findall(r"^step (\w+): exit (\d+), \d+ s, (\d+) cases$", log, re.M)}
 
     def test_all_green_is_green_and_every_step_has_its_line(self):
         code, log, gate = self.gate()
         self.assertEqual(code, 0, log)
-        self.assertEqual({n: c for n, (c, _) in self.lines(log).items()}, dict.fromkeys(STEPS, 0), log)
+        self.assertEqual(self.lines(log), {name: (0, cases) for name, (_, cases) in SAYS.items()}, log)
+        self.assertEqual(log.splitlines()[-1], "cases in all: 21")
         self.assertIn("says gate", gate)
         self.assertNotIn("says gate", log, "the witnesses of the server keep their own log")
 
     def test_the_outputs_stand_in_a_fixed_order(self):
         _, log, _ = self.gate()
-        self.assertEqual(re.findall(r"^says (\w+)$", log, re.M), ["service", "fetch", "fences", "hooks"])
+        self.assertEqual(re.findall(r"^says (\w+),", log, re.M), ["service", "fetch", "fences", "hooks"])
 
     def test_one_red_step_makes_the_gate_red_and_the_others_still_run(self):
         for red in STEPS:
@@ -91,6 +107,26 @@ class GateSteps(unittest.TestCase):
                 self.assertEqual(code, 1, log)
                 self.assertEqual({n for n, (c, _) in self.lines(log).items() if c != 0}, {red}, log)
                 self.assertEqual({m.name for m in (self.tree / "marks").iterdir()}, set(STEPS))
+
+    def test_a_step_that_measured_nothing_is_red(self):
+        # Every program ends with 0 here; only the count tells.
+        for silent in STEPS:
+            with self.subTest(silent=silent):
+                code, log, _ = self.gate(SILENT=silent)
+                self.assertEqual(code, 1, log)
+                self.assertEqual({n for n, (_, cases) in self.lines(log).items() if cases == 0}, {silent}, log)
+
+    def test_a_red_step_gives_no_count_for_the_whole(self):
+        for more in ({"RED": "hooks"}, {"SILENT": "gate"}):
+            with self.subTest(**more):
+                self.assertNotIn("cases in all", self.gate(**more)[1])
+
+    def test_the_service_step_knows_that_it_runs_in_the_gate(self):
+        # A case of the service that this host cannot run is red there
+        # instead of leaving itself out.
+        _, log, gate = self.gate()
+        self.assertEqual(re.findall(r"^says (\w+), gate (\S+)$", log + gate, re.M),
+                         [("service", "1"), ("fetch", "unset"), ("fences", "unset"), ("hooks", "unset"), ("gate", "unset")])
 
     def test_the_steps_run_side_by_side(self):
         code, log, gate = self.gate(MEET="1")

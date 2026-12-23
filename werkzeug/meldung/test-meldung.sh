@@ -120,6 +120,22 @@ PATH="$WEG/bin:$PATH" JOURNAL="$WEG/journal" MAER_SYNC_MELDUNG_STAND="$WEG/stand
 [ "$rc" -ne 0 ] && [ ! -e "$WEG/stand2" ]
 pruefe "W5 without a melder the run fails and moves nothing" $?
 
+# A melder that reads its standard input, as ssh and curl do, takes nothing
+# from the lines that are still to come.
+cat > "$WEG/bin/liest" <<'FAKE'
+#!/bin/sh
+cat > /dev/null
+printf '%s %s\n' "$1" "$2" >> "$WEG/gelesen"
+FAKE
+chmod +x "$WEG/bin/liest"
+printf '%s\n' "g1|lauf quelle=otr ausgang=ok" "g2|meldung quelle=otr eins" "g3|meldung quelle=otr zwei" "g4|meldung quelle=otr drei" > "$WEG/journal-liest"
+echo g1 > "$WEG/stand-liest"
+PATH="$WEG/bin:$PATH" WEG="$WEG" JOURNAL="$WEG/journal-liest" \
+  MAER_SYNC_MELDER="$WEG/bin/liest" MAER_SYNC_MELDUNG_STAND="$WEG/stand-liest" \
+  sh "$SKRIPT" > "$WEG/aus" 2>&1 < /dev/null; rc=$?
+[ "$rc" -eq 0 ] && [ "$(sed 's/.* //' "$WEG/gelesen" | tr '\n' ' ')" = "eins zwei drei " ] && [ "$(cat "$WEG/stand-liest")" = g4 ]
+pruefe "W11 a melder that reads its input leaves the other lines alone" $?
+
 # The cursor cannot be written: the run fails with a line on stderr, on the
 # first run and on a later one. A directory that is not there refuses the
 # write for root as well.
@@ -142,5 +158,5 @@ PRAEFIX=$(sed -n 's/^ *pub const MELDUNG_PRAEFIX: &str = "\(.*\)";$/\1/p' "$QUEL
 [ -n "$PRAEFIX" ] && grep -qF "\"$PRAEFIX\"*)" "$SKRIPT"
 pruefe "W10 the script picks out the lines by the prefix programm.rs fixes" $?
 
-echo "$faelle Faelle, $fehler rot"
+echo "cases: $faelle, failures: $fehler"
 [ "$fehler" -eq 0 ]
