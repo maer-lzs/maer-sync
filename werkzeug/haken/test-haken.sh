@@ -448,6 +448,12 @@ verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 0"')" "P8
 verdict "refuse:the run is not green" "$(run_push 'echo done')" "P8 push after a run that names no count"
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=0000000000000000000000000000000000000000" HEAD
 verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note for another tree"
+P8="$("$GIT" rev-parse "HEAD^{tree}")"
+"$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=0 tree=$P8" HEAD
+verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note of a run without cases"
+"$GIT" notes --ref=lauf add -f -m "kind=final result=red cases=3 tree=other
+kind=final result=green cases=0 tree=$P8" HEAD
+verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note of a run without cases below the count of another run"
 "$GIT" reset -q --hard origin/dev
 printf 'one\n' > docs/i.md && "$GIT" add docs/i.md && "$GIT" commit -q -m "Die Zeile wird nicht mehr gezeigt" --no-verify
 verdict "refuse:the message is not English" "$(run_push "$green")" "P9 a commit in the range breaks the rules of the message"
