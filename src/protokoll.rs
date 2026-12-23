@@ -3,46 +3,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Was der Betreiber sieht: jede Abweisung, und seit Scheibe 6 Teil 6 jeder
-//! Zugriff.
+//! What the operator sees: every refusal and every access.
 //!
-//! **Regel 3: kein Fehler verschwindet spurlos.** Ohne diese Zeilen ist der
-//! Fall, für den der Dienst gebaut ist (ein Gerät schreibt leer, wird
-//! abgewiesen, der Klient schluckt die 409), für den Betreiber unsichtbar,
-//! solange er dauert.
+//! Without these lines the case this service is built for would be invisible: a
+//! device writes an empty state, is refused, and swallows the 409.
 //!
-//! **Und seit dem 19.09.2026 die zweite Hälfte: kein Zugriff verschwindet
-//! spurlos.** Gemessen an der Python-Fassung: ihr Zugriffsprotokoll sieht nur
-//! den Umschlag (`POST /v1/session 200`, hundertfach), nie den inneren Weg,
-//! und Erfolge nie. Ein Betreiber, der wissen will, ob ein Gerät seine Wahl
-//! geschrieben hat, findet dort nichts. Deshalb nennt hier jede Zugriffszeile
-//! den INNEREN Weg: Art, Bereich, Status, bei Abweisung den Grund. Der
-//! Umschlag selbst bekommt nur dann eine Zeile, wenn ER scheitert.
+//! **An access names the INNER path**: method, path, scope, status, and for a
+//! refusal the reason. The envelope around it (`POST /v1/session`) gets a line of
+//! its own only when IT fails.
 //!
-//! **Und was eine Zeile NIE nennt: ein Zeichen, ein Geheimnis, einen Körper.**
-//! Das Protokoll ist die Stelle, an der ein Wert in Dateien wandert, die
-//! jemand anders liest, in Sicherungen und in Fehlerberichte. Ein Zaun über
-//! dem Quelltext hält das, nicht die Aufmerksamkeit beim Schreiben.
+//! **What a line NEVER names: a token, a secret, a body.** The log travels into
+//! files other people read, into backups and into reports. A fence over the
+//! source holds that.
 //!
-//! **Die Zeilen reisen, sie werden nicht geschrieben.** Genau wie die Ansage:
-//! die Entscheidung, dass etwas zu melden ist, fällt hier und ist ohne Netz
-//! prüfbar; wer sie wegträgt und in einen Strom schreibt, ist der Transport.
-//! Ein `eprintln!` mitten in der Entscheidung wäre bequem und machte jeden
-//! Zeugen davon abhängig, einen Strom abzufangen. Der Transport stempelt beim
-//! Wegtragen die Zeit und, bei einem Zugriff, die Dauer: beides kennt nur er.
+//! **The lines travel, they are not written here.** That something is worth a
+//! line can be checked without a stream; the transport carries it away and adds
+//! what only it knows, the time and for an access how long it took.
 
-/// Die zwei Stufen, die dieser Dienst benutzt. Woertlich die Namen, die
-/// Pythons `logging` in die Zeile schreibt.
+/// The two levels this service uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stufe {
-    /// Etwas wurde abgewiesen. Der Betreiber soll es sehen.
+    /// Something was refused.
     Warnung,
-    /// Etwas ist geschehen, das erwartbar ist und trotzdem zählt.
+    /// Something expected happened that still counts.
     Hinweis,
 }
 
 impl Stufe {
-    /// Wie Pythons `logging` sie nennt.
+    /// The word for it in a line.
     pub fn name(&self) -> &'static str {
         match self {
             Stufe::Warnung => "WARNING",
@@ -51,15 +39,12 @@ impl Stufe {
     }
 }
 
-/// Wovon eine Zeile handelt. Die Zeugen der Meldungen zählen gegen die an
-/// Python gemessene Tafel, und Python kennt keine Zugriffszeilen; ohne diese
-/// Trennung würde jede Zugriffszeile dort als Abweichung zählen.
+/// What a line is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Art {
-    /// Eine Abweisung oder ein Ereignis, wie Python sie schreibt.
+    /// A refusal or an event.
     Meldung,
-    /// Ein Zugriff, mit seinem inneren Weg. Nur diese Sorte bekommt vom
-    /// Transport eine Dauer.
+    /// An access with its inner path. Only these get a duration from the transport.
     Zugriff,
 }
 
@@ -137,19 +122,15 @@ impl Access<'_> {
     }
 }
 
-/// Die Quelle, wie sie in der Zeile steht, oder ein Strich.
-///
-/// Ein Strich und nicht das Weglassen des Feldes: eine Zeile ohne `from=`
-/// liesse den Leser raten, ob die Quelle unbekannt war oder das Feld vergessen
-/// wurde.
+/// The source as it stands in a line, or a dash. A line without `from=` would
+/// leave open whether the source was unknown or forgotten.
 pub fn woher(client: Option<&str>) -> String {
     client.unwrap_or("-").to_string()
 }
 
-/// Ein Sitzungsname, wie er in einer Zeile steht: die ersten acht Zeichen,
-/// oder ein Strich. Der Name ist kein Geheimnis (er reist im Klaren im Kopf
-/// der Anfrage), aber er ist lang, und acht Zeichen reichen, um zwei
-/// Sitzungen in einem Protokoll auseinanderzuhalten.
+/// The name of a session as it stands in a line: its first eight letters, or a
+/// dash. The name is no secret, but it is long, and eight tell two sessions
+/// apart.
 pub fn sitzung_kurz(name: Option<&str>) -> String {
     match name {
         Some(n) if n.len() >= 8 => n[..8].to_string(),

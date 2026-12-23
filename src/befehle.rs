@@ -3,16 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Die Befehle des Betreibers.
+//! The commands of the operator.
 //!
-//! **Ohne sie ist das Erzeugnis nicht aufstellbar**: man kann kein Konto
-//! anlegen und keine Sicherung ziehen. Das Lieferstück heißt „installieren
-//! heißt kopieren", und dazu gehört, dass der Betreiber danach etwas tun kann.
-//!
-//! Namen, Argumente und **Ausgänge** sind die der Python-Fassung, gemessen in
-//! `vektoren/befehle.json` und nicht nachgebaut. Ein Ausgang, der sich um eins
-//! verschiebt, macht aus einer geglückten Sicherung eine gescheiterte, und der
-//! Zeitplan des Betreibers alarmiert dann auf die falsche.
+//! Names, arguments and exit codes are fixed in `vektoren/befehle.json`: a
+//! schedule that runs the backup reads its exit code, and a code that moved
+//! would turn a good backup into a failed one.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -24,22 +19,17 @@ use crate::identity::{decide, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::store::Store;
 
-/// Wohin der Speicher zeigt, aus der Umgebung, mit derselben Vorgabe wie
-/// Python.
+/// Where the store is, from the environment or the default.
 pub fn db_pfad() -> String {
     std::env::var("MAER_SYNC_DB").unwrap_or_else(|_| "maer-sync.sqlite".into())
 }
 
-/// Den Laden kopieren und die Rückkehr **im selben Lauf** proben.
+/// Copy the store and rehearse its return **in the same run**. A copy nobody
+/// ever opened is a file and not yet a backup, and a second step of its own
+/// would be forgotten.
 ///
-/// *Eine Sicherung, die nie geöffnet wurde, ist eine Datei, keine Sicherung.*
-/// Deshalb sind es nicht zwei Schritte: wer den zweiten vergisst, hat eine
-/// Datei und glaubt, er habe eine Sicherung.
-///
-/// Die Größen des lebenden Ladens werden **vor** der Kopie gelesen. Ein
-/// Schrieb, der dazwischen landet, erscheint als `differs` mit dem Namen des
-/// Dokuments. Das ist eine Probe zum Wiederholen, kein Fehlalarm zum
-/// Abschalten.
+/// The sizes of the living store are read **before** the copy. A write that
+/// lands in between shows as `differs` with the name of the document.
 ///
 /// The copy is rehearsed BESIDE its target and takes the place only when it
 /// came back fitting. A copy that opened but holds no documents proves
@@ -86,9 +76,8 @@ fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> Restore
             Some(&format!("the copy did not get written: {e}"))),
     };
 
-    // Die Kopie wird in einem Wegwerf-Verzeichnis geöffnet, genau wie eine
-    // Rückkehr sie öffnen würde, und sie muss die Gestaltsprüfung bestehen
-    // wie jeder Laden.
+    // Opened in a folder of its own, the way a return would open it, and through
+    // the same check of its form as every store.
     let wegwerf = match rehearsal_folder(&std::env::temp_dir()) {
         Ok(w) => w,
         Err(e) => return restore_verdict(Some(&gesichert), None,
@@ -134,10 +123,10 @@ pub fn befehl_backup(pfad: Option<&str>) -> i32 {
     if urteil.passed() { 0 } else { 1 }
 }
 
-/// `account <owner>`, das Geheimnis von der Eingabe.
+/// `account <owner>`, the secret from the input.
 ///
-/// **Nie von der Befehlszeile**: ein Argument steht in der Prozessliste, die
-/// jeder auf der Maschine lesen kann, und landet in der Geschichte der Shell.
+/// **Never from the command line**: an argument stands in the list of processes
+/// everybody on the host can read, and in the history of the shell.
 pub fn befehl_account(owner: Option<&str>) -> i32 {
     let Some(owner) = owner.filter(|o| !o.is_empty()) else {
         eprintln!("usage: maer-sync account <owner>   (secret on stdin)");
@@ -163,15 +152,13 @@ pub fn befehl_account(owner: Option<&str>) -> i32 {
     }
 }
 
-/// `account-remove <owner>`, aber erst nach einer datierten Sicherung, die
-/// ihre eigene Rückkehr geprobt hat.
+/// `account-remove <owner>`, but only after a dated backup that has rehearsed
+/// its own return: a slip in the name must not cost a history there is no way
+/// back to.
 ///
-/// *„Wenn es Daten frisst, geht das auf uns":* ein Tippfehler im Namen darf
-/// keine Hörgeschichte kosten, für die es keinen Weg zurück gibt.
-///
-/// **Das Netz schützt Dokumente, die es gibt.** Ein leerer Laden hat nichts zu
-/// verlieren, und seine Probe sagt `not measured` statt `fits`; nur auf
-/// `passed` zu schauen wiese also eine harmlose Entfernung ab.
+/// **The backup guards documents that exist.** An empty store has nothing to
+/// lose, and its rehearsal says `not measured` and not `fits`; looking only at
+/// `passed` would refuse a harmless removal.
 ///
 /// "The documents could not be read" is a third answer and never "there are
 /// none": the account stays. It also stays when the backup of an empty store
@@ -217,13 +204,11 @@ with the next checkpoint of the service"),
     }
 }
 
-/// Wohin `health` fragt: die Bindung des Dienstes, und eine Bindung an ALLE
-/// Adressen heisst fuer eine Frage von innen die Schleife.
+/// Where `health` asks: the address the service is bound to. A service bound to
+/// ALL addresses, as in a container, is asked over the loopback.
 ///
-/// `0.0.0.0:8099` im Container bindet alle Adressen, und dorthin kann man
-/// nicht fragen; `127.0.0.1:8099` erreicht denselben Dienst. Eine Bindung, die
-/// sich nicht lesen laesst, ist `None` und kein geratener Port: eine Probe, die
-/// irgendwohin fragt, prueft den falschen Dienst und meldet ihn gesund.
+/// A binding that cannot be read is `None` and no guessed port: a check that
+/// asks just anywhere finds another service and calls this one healthy.
 pub fn ziel_aus_bindung(bindung: &str) -> Option<std::net::SocketAddr> {
     let a: std::net::SocketAddr = bindung.trim().parse().ok()?;
     let ip = match a.ip() {
@@ -234,9 +219,8 @@ pub fn ziel_aus_bindung(bindung: &str) -> Option<std::net::SocketAddr> {
     Some(std::net::SocketAddr::new(ip, a.port()))
 }
 
-/// Ob eine Antwort `/v1/health` gesund ist: Status 200 UND der Koerper, den der
-/// Dienst dort gibt. Nur der Status waere zu wenig: ein fremder Dienst auf
-/// demselben Port antwortet auch mit 200.
+/// Whether an answer to `/v1/health` is a healthy one: status 200 AND the body
+/// this service gives there. Another service on the same port answers 200 too.
 pub fn gesund(antwort: &[u8]) -> bool {
     let text = String::from_utf8_lossy(antwort);
     let mut zeilen = text.lines();
@@ -251,13 +235,11 @@ pub fn gesund(antwort: &[u8]) -> bool {
     status_ok && koerper_ok
 }
 
-/// `health`: fragt den laufenden Dienst nach `/v1/health`, 0 fuer gesund, 1
-/// fuer alles andere.
+/// `health`: asks the running service for `/v1/health`, 0 for healthy, 1 for
+/// everything else.
 ///
-/// **Fuer den Container**, der kein curl und kein Python traegt: das Abbild
-/// enthaelt nur dieses Binary, also fragt es sich selbst. Ohne HTTP-Klienten
-/// aus einer Crate (das waere eine Aufnahme), von Hand ueber TCP: eine Zeile
-/// hin, die Antwort zurueck, drei Sekunden Frist.
+/// **For the container**, which holds this program and nothing else, so it asks
+/// itself. Written out over TCP: one request, one answer, three seconds.
 pub fn befehl_health() -> i32 {
     let bindung = std::env::var("MAER_SYNC_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
     let Some(ziel) = ziel_aus_bindung(&bindung) else {
@@ -270,8 +252,8 @@ pub fn befehl_health() -> i32 {
     }
 }
 
-/// Die eigentliche Frage an `ziel`, ohne Umgebung: `Ok` mit dem Satz fuer
-/// gesund, `Err` mit dem Grund fuer alles andere.
+/// The question to `ziel`, without the environment: `Ok` with the sentence for
+/// healthy, `Err` with the reason for everything else.
 pub fn gesundheit_fragen(ziel: std::net::SocketAddr) -> Result<String, String> {
     use std::io::{Read as _, Write as _};
     let frist = std::time::Duration::from_secs(3);
@@ -292,15 +274,14 @@ pub fn gesundheit_fragen(ziel: std::net::SocketAddr) -> Result<String, String> {
     }
 }
 
-/// `reset <owner>`: ein Einmal-Passwort fuer ein Konto, dessen Passwort
-/// verloren ist.
+/// `reset <owner>`: a one-time password for an account whose password is lost.
 ///
-/// **Der Dienst erzeugt es, nicht der Betreiber**, und zeigt es genau einmal.
-/// Es taugt nur zum Wechsel: eine Anmeldung damit antwortet 428, kein Zeichen
-/// entsteht, und das Geraet fragt sofort ein neues Passwort. Jedes Zeichen des
-/// Kontos ist danach zurueckgezogen. Der Betreiber kennt das Einmal-Passwort,
-/// und deshalb darf es nie der Schluessel der Feed-Zugaenge werden: das
-/// verhindert, dass das Konto in die Form `secret` faellt.
+/// **The service makes it, not the operator**, and shows it exactly once. It is
+/// only good for a change: a sign-in with it answers 428, no token comes of it,
+/// and the device asks for a new password at once. Every token of the account
+/// is withdrawn. The operator knows this password, so it must never become the
+/// key of the feed credentials; the form `secret` the account falls back to
+/// prevents that.
 pub fn befehl_reset(owner: Option<&str>) -> i32 {
     let Some(owner) = owner.filter(|o| !o.is_empty()) else {
         eprintln!("usage: maer-sync reset <owner>");
@@ -321,13 +302,13 @@ pub fn befehl_reset(owner: Option<&str>) -> i32 {
     }
 }
 
-/// `devices <owner>`: je Geraet die Form der letzten Anmeldung.
+/// `devices <owner>`: for every device the form of its last sign-in.
 ///
-/// Die Messung fuer Bedingung (b): bevor ein Konto den Schluessel der
-/// Feed-Zugaenge aus dem Passwort nimmt, darf sich seit dem Wechsel kein
-/// Geraet mehr mit einem Passwort angemeldet haben, das der Dienst kennt.
-/// Formen: `proof` (Fassung 6), `secret` (Fassung 5), `move` (der Umzug),
-/// `change` (ein Wechsel), `reset` (ein Wechsel nach dem Einmal-Passwort).
+/// An account may take the key of its feed credentials from the password only
+/// when, since the change, no device has signed in with a password the service
+/// knows. The forms: `proof` (version 6), `secret` (version 5), `move` (the
+/// move of the account), `change` (a change), `reset` (a change after the
+/// one-time password).
 pub fn befehl_devices(owner: Option<&str>) -> i32 {
     let Some(owner) = owner.filter(|o| !o.is_empty()) else {
         eprintln!("usage: maer-sync devices <owner>");
@@ -358,11 +339,8 @@ pub fn befehl_devices(owner: Option<&str>) -> i32 {
     }
 }
 
-/// `key`, `key --adopt`, `key --new`.
-///
-/// Drei Befehle in einem, weil sie eine Frage beantworten: wer ist dieser
-/// Dienst. Zeigen ist der gewöhnliche Fall und ändert nichts, deshalb ist es
-/// die Form ohne Schalter.
+/// `key`, `key --adopt`, `key --new`: who this service is. Showing it is the
+/// ordinary case and changes nothing, so it is the form without a switch.
 pub fn befehl_key(uebernehmen: bool, neu: bool) -> i32 {
     if uebernehmen && neu {
         eprintln!("--adopt takes the key that is there, --new makes one. Not both.");

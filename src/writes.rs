@@ -3,32 +3,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Die ganze Entscheidung hinter einem Schrieb, an einer Stelle und ohne I/O.
+//! The whole decision behind a write, in one place and without I/O.
 //!
-//! Die Tore daneben beantworten je eine Frage. Irgendetwas muss sie in einer
-//! ORDNUNG stellen, und die Ordnung ist selbst eine Entscheidung, die Daten
-//! verlieren oder einen Klienten verwirren kann. Deshalb liegt sie hier, mit
-//! Zeugen, statt in einem Anfrage-Behandler, wo sie wie Installation aussaehe.
+//! The gates beside it answer one question each. The ORDER they are asked in is
+//! a decision of its own:
 //!
-//! Warum diese Ordnung:
-//!
-//! 1. Die Vorbedingung zuerst. Ein Klient mit veralteter Fassung muss hoeren,
-//!    dass er neu lesen, mischen und wiederkommen soll, das ist die ganze
-//!    Schleife. Kaeme die Schrumpf-Abweisung zuerst, hoerte er "dein Stand ist
-//!    zu klein", waehrend die Wahrheit "du siehst einen alten an" ist, und er
-//!    wuerde das Falsche reparieren.
-//! 2. Das Format als naechstes. Ein Klient, der aelter ist als das Dokument,
-//!    darf nicht schreiben, egal wie gross, und er muss diesen Grund hoeren
-//!    und keinen Groessen-Grund.
-//! 3. Die Groesse zuletzt. Jetzt wissen wir, dass der Schreiber aktuell ist
-//!    und die richtige Fassung ansieht, also ist ein Einbruch wirklich einer.
+//! 1. The precondition first. A device with an old version has to hear that it
+//!    should read anew, merge and come back. Refused for the size first, it would
+//!    hear that its state is too small and repair the wrong thing.
+//! 2. The format next. A device older than the document must not write, whatever
+//!    the size, and has to hear that reason.
+//! 3. The size last. Now the writer is known to be current, so a drop really is
+//!    one.
 
 use crate::admission::admit;
 use crate::formats::write_verdict;
 
-/// Der gespeicherte Stand ist nicht der, den der Klient zuletzt sah.
+/// The stored state is not the one the device saw last.
 pub const STALE: u16 = 412;
-/// Der Klient darf dieses Dokument in dieser Gestalt gar nicht schreiben.
+/// The device may not write this document in this form at all.
 pub const REFUSED: u16 = 409;
 pub const WRITTEN: u16 = 200;
 
@@ -42,9 +35,8 @@ impl WriteDecision {
     pub fn accepted(&self) -> bool { self.status == WRITTEN }
 }
 
-/// Alles, was ein Urteil ueber einen Schrieb braucht. Als eigenes Ding, weil
-/// acht Stellungsparameter eine Verwechslung sind, die der Uebersetzer nicht
-/// findet.
+/// Everything a verdict on a write needs. With names, because eight arguments in
+/// a row could be mixed up without the compiler noticing.
 #[derive(Debug, Clone)]
 pub struct Write<'a> {
     pub stored_bytes: Option<i64>,
@@ -61,13 +53,11 @@ pub fn decide(w: &Write<'_>) -> Result<WriteDecision, String> {
     let exists = w.stored_etag.is_some();
 
     if exists {
-        let stored_etag = w.stored_etag.expect("gerade geprueft");
+        let stored_etag = w.stored_etag.expect("just checked");
         match w.if_match {
             None => {
-                // Schweigen ist kein Anspruch, aktuell zu sein. Ein Klient,
-                // der ein bestehendes Dokument ueberschreibt, ohne die
-                // gelesene Fassung zu nennen, ist genau das blinde
-                // Ueberschreiben, gegen das dieser Dienst existiert.
+                // Silence is no claim to be current. Replacing a document without naming the
+                // version that was read is the blind overwriting this service stands against.
                 return Ok(WriteDecision { status: STALE, reason:
                     "this document exists and the write named no version; \
 read it, merge, and write again naming what you read".into() });
@@ -79,9 +69,8 @@ read it, merge, and write again naming what you read".into() });
             Some(_) => {}
         }
     } else if let Some(im) = w.if_match {
-        // Ein Klient mit einer Fassung eines Dokuments, das nicht da ist, hat
-        // ein Wettrennen gegen ein Loeschen verloren oder spricht mit dem
-        // falschen Speicher.
+        // A device with a version of a document that is not there lost a race
+        // against a removal, or speaks with the wrong store.
         return Ok(WriteDecision { status: STALE, reason: format!(
             "no such document, but the write named version {im}") });
     }

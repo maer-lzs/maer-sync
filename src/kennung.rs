@@ -3,18 +3,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der statische Schlüssel als DATEI: lesen, hinlegen, und die eine Tür, die
-//! der Dienst benutzt.
+//! The static key as a FILE: reading it, laying it down, and the one door the
+//! service uses.
 //!
-//! Die ENTSCHEIDUNG liegt in `identity::decide` und ist rein, an Vektoren
-//! bezeugt und ohne Platte. Hier steht nur, was sie nicht sein kann: eine
-//! Datei, ihre Rechte und der Vermerk im Speicher. Die Trennung ist der
-//! Grund, warum die fünf Fälle überhaupt prüfbar sind.
+//! The rule itself is `identity::decide`, which knows no disk. Here is what it
+//! cannot be: a file, its rights, and the record in the store.
 //!
-//! **Ein statischer Schlüssel, der sich still ändert, ist keiner.** Deshalb
-//! schreibt die Tür in genau zwei Fällen, die die reine Entscheidung schon
-//! erlaubt hat: sie macht den ersten Schlüssel, und sie vermerkt einen, den
-//! der Speicher nie gesehen hat. Sie ersetzt nie einen.
+//! **A static key that changes silently is none.** So the door writes in
+//! exactly two cases, both allowed by the rule before: it makes the first key,
+//! and it records one the store has never seen. It never replaces one.
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -29,11 +26,11 @@ use crate::wege::{base64, base64_lesen};
 pub const KEY_NAME: &str = "identity.key";
 pub const KEY_MODE: u32 = 0o600;
 
-/// Der Dienst weigert sich zu dienen, und sagt warum.
+/// The service refuses to serve, and says why.
 #[derive(Debug)]
 pub struct RefusedToServe(pub String);
 
-/// Wo der Schlüssel liegt: `MAER_SYNC_KEY`, sonst neben der Datenbank.
+/// Where the key lies: `MAER_SYNC_KEY`, otherwise beside the database.
 pub fn key_path(db_path: Option<&str>) -> PathBuf {
     if let Ok(genannt) = std::env::var("MAER_SYNC_KEY") {
         if !genannt.is_empty() {
@@ -46,12 +43,11 @@ pub fn key_path(db_path: Option<&str>) -> PathBuf {
     db.parent().unwrap_or(Path::new(".")).join(KEY_NAME)
 }
 
-/// Der private Schlüssel aus seiner Datei, oder nichts, wenn es keine gibt.
+/// The private key from its file, or nothing when there is none.
 ///
-/// Eine Datei, die DA ist und sich nicht als Schlüssel lesen lässt, gilt
-/// **nicht** als Abwesenheit. Abwesend heißt „dieser Dienst ist neu"; eine
-/// beschädigte Datei heißt, dass jemand einen Schlüssel hat und es nicht
-/// dieser ist, und neu anzufangen würfe den echten weg.
+/// A file that IS there and does not read as a key is **not** absence. Absent
+/// means that this service is new; a damaged file means that somebody has a key
+/// and it is not this one, and beginning anew would throw the real one away.
 pub fn read_key(pfad: &Path) -> Result<Option<[u8; 32]>, RefusedToServe> {
     // Only "it is not there" is absence. A folder that cannot be looked into
     // may hold the key all the same.
@@ -121,11 +117,8 @@ impl Drop for Beside<'_> {
     fn drop(&mut self) { let _ = std::fs::remove_file(&self.file); }
 }
 
-/// Sagen, nicht darüber abweisen.
-///
-/// Ein Schlüssel, den jeder lesen kann, ist ein echter Befund, und er ist
-/// zugleich die Gestalt, in der eine Einhängung oder ein zurückgeholtes
-/// Archiv ohne jemandes Schuld ankommt.
+/// Said, and not refused over: a mount or an unpacked archive can hand the file
+/// over like that without anybody's fault.
 fn warnen_wenn_andere_lesen_koennen(pfad: &Path) {
     use std::os::unix::fs::PermissionsExt;
     if let Ok(daten) = std::fs::metadata(pfad) {
@@ -137,7 +130,7 @@ fn warnen_wenn_andere_lesen_koennen(pfad: &Path) {
     }
 }
 
-/// Der Schlüssel, mit dem dieser Dienst antwortet, oder eine Weigerung.
+/// The key this service answers with, or a refusal.
 pub fn open_identity(laden: &mut Store, pfad: &Path)
     -> Result<([u8; 32], String), RefusedToServe>
 {
@@ -161,8 +154,8 @@ pub fn open_identity(laden: &mut Store, pfad: &Path)
         eprintln!("a static key was made: {abdruck} (every device that connects will pin it)");
         (neu, abdruck)
     } else {
-        (privat.expect("jeder andere Fall hat einen Schluessel"),
-         gefunden.expect("jeder andere Fall hat einen Abdruck"))
+        (privat.expect("every other case has a key"),
+         gefunden.expect("every other case has a fingerprint"))
     };
 
     if urteil.name == "make_one" || urteil.name == "remember" {
@@ -176,13 +169,12 @@ pub fn open_identity(laden: &mut Store, pfad: &Path)
 }
 
 
-/// Sagen, dass der Schluessel, der hier liegt, jetzt der richtige ist.
+/// Say that the key lying here is the right one from now on.
 ///
-/// Der Weg des Betreibers, eine Aenderung zu WOLLEN, nachdem ein Dienst
-/// umgezogen ist oder auf eine Maschine zurueckgeholt wurde, die ihren
-/// eigenen Schluessel hat. Es vermerkt; es macht nie einen, denn ein
-/// `adopt`, das still erzeugte, waere genau die stille Ersetzung, gegen die
-/// diese Datei geschrieben ist.
+/// For an operator who WANTS the change, after moving the service or bringing it
+/// back on a host with a key of its own. It records and never makes one: an
+/// `adopt` that made a key would be the silent replacement this file stands
+/// against.
 pub fn adopt(laden: &mut Store, pfad: &Path) -> Result<(String, Option<String>), RefusedToServe> {
     let Some(privat) = read_key(pfad)? else {
         return Err(RefusedToServe(format!(
@@ -197,16 +189,11 @@ device will have to accept again, run `key --new`.", pfad.display())));
     Ok((gefunden, war))
 }
 
-/// Eine neue Kennung machen, mit Absicht, und sagen, was sie kostet.
+/// Make a new identity, on purpose.
 ///
-/// **Die alte Schluesseldatei wird BEHALTEN, nicht ueberschrieben**, und ihr
-/// Name traegt ein Datum. Eine versehentliche Drehung ist sonst nicht
-/// rueckholbar, und das einzige, was schlimmer ist als ein Identitaetswechsel,
-/// ist einer, den man nicht rueckgaengig machen kann.
-///
-/// Innerhalb einer Sekunde traefe eine zweite Drehung denselben Namen, und
-/// diese Funktion ist dafuer da, keine Schluessel zu verlieren: dann wird
-/// hochgezaehlt.
+/// **The old key file is KEPT**, with a date in its name: a slip can then be
+/// taken back. A second time within the same second would meet the same name and
+/// is counted up.
 pub fn make_new(laden: &mut Store, pfad: &Path)
     -> Result<(String, Option<String>, Option<String>), RefusedToServe>
 {

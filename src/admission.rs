@@ -3,21 +3,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Das eine Tor, durch das jeder Schrieb geht: darf dieser Stand den
-//! gespeicherten ersetzen?
+//! The gate every write passes: may this state replace the stored one?
 //!
-//! Der Verlustfall, den wir wirklich kennen, ist nicht ein kaputtes Update,
-//! sondern ein Geraet, das beim Start einen LEEREN Stand schreibt, bevor es
-//! geladen hat. Das Tor sieht deshalb auf BYTES und sonst nichts: jedes
-//! Stueck Bedeutung im Dienst macht eine spaetere Aenderung teurer, und die
-//! Byte-Laenge sieht beide verlustreichen Formen schon, den leeren Schrieb
-//! und den ploetzlichen Einbruch.
+//! The loss it stands against is a device that writes an EMPTY state at its
+//! start, before it has loaded. So it looks at bytes and at nothing else: the
+//! length shows both forms of that loss, the empty write and the sudden drop,
+//! and the service does not have to understand a document for it.
 //!
-//! Eine Abweisung ist nie stumm. Jedes Urteil traegt den Satz, der es
-//! erklaert; ein Tor, das einen Schrieb wortlos fallen liesse, waere genau
-//! das Versagen, gegen das es gebaut ist.
+//! A refusal is never silent. Every verdict carries the sentence that explains
+//! it.
 
-/// Angenommen oder nicht, und immer WARUM, in einem Satz.
+/// Accepted or not, and always why, in one sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verdict {
     pub accepted: bool,
@@ -29,13 +25,11 @@ impl Verdict {
     pub(crate) fn nein(reason: String) -> Self { Self { accepted: false, reason } }
 }
 
-/// Wie viel eines Standes in einem Schrieb verschwinden darf, bevor das Tor
-/// den Klienten fragen will, ob er es gemeint hat. Eine GEWAEHLTE Vorgabe,
-/// keine Messung.
+/// The smallest share of the stored state a write may have before the device
+/// has to declare that it meant it. A default somebody chose, not a measurement.
 pub const DEFAULT_SHRINK_FLOOR: f64 = 0.5;
 
-/// Prozent in der Form, die die Python-Seite schreibt (dort ein Format mit
-/// Prozentzeichen und null Nachkommastellen).
+/// A share as a whole percentage.
 fn prozent(anteil: f64) -> String {
     format!("{:.0}%", anteil * 100.0)
 }
@@ -56,18 +50,16 @@ pub fn admit(
         return Err(format!("shrink floor outside (0, 1]: {shrink_floor}"));
     }
 
-    // Nichts gespeichert: es gibt keinen Bestand zu verlieren, und eine
-    // Abweisung hier hiesse, dass eine frische Installation nie ihren ersten
-    // Stand schreiben koennte.
+    // Nothing is stored, so nothing can be lost. A refusal here would keep a new
+    // installation from ever writing its first state.
     let Some(stored) = stored_bytes else {
         return Ok(Verdict::ja(format!("first state, {incoming_bytes} bytes, nothing to lose")));
     };
     if stored == 0 {
         return Ok(Verdict::ja(format!("stored state was empty, {incoming_bytes} bytes accepted")));
     }
-    // DER Fall: leer ueber voll. Das ist der Start-Schrieb, und er wird auch
-    // dann abgewiesen, wenn er ehrlich gemeint ist, solange der Klient es
-    // nicht sagt.
+    // Empty over full is refused even when it is meant honestly, unless the
+    // device says so.
     if incoming_bytes == 0 {
         return Ok(if declared_shrink {
             Verdict::ja(format!("empty state accepted, the client declared it (was {stored} bytes)"))

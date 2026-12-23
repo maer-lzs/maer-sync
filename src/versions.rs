@@ -3,23 +3,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Welche gespeicherten Fassungen einen Schrieb ueberleben, und welche gehen.
+//! Which versions of a document survive a write, and which go.
 //!
-//! Die Forderung sagt "versionierte Staende statt einer Sicherung", und sie
-//! sagt warum: EINE Konstruktion deckt beide Verluste, die wir benennen
-//! koennen, ein kaputtes Update und einen Klienten, der Unsinn geschrieben
-//! hat. Eine Sicherung, die einmal nachts laeuft, deckt innerhalb der Nacht
-//! keinen von beiden.
+//! Keeping versions covers two losses at once: a broken update, and a device
+//! that wrote nonsense. A backup that runs once a night covers neither within
+//! that night.
 
-/// Teilt die Fassungen in das, was bleibt, und das, was geht.
+/// Parts the versions into what stays and what goes.
 ///
-/// Die Kennungen kommen aeltestes zuerst, so wie der Speicher sie
-/// zurueckgibt. Beide Rueckgaben behalten diese Ordnung.
+/// The names come with the oldest first, the way the store gives them. Both
+/// parts keep that order.
 pub fn rotate(version_ids: &[String], keep: i64) -> Result<(Vec<String>, Vec<String>), String> {
     if keep < 1 {
-        // Null Fassungen zu behalten hiesse, den gerade geschriebenen Stand
-        // zu loeschen. Ein Speicher, der nichts haelt, ist keiner, und der
-        // Rufer hat einen Fehler und keine Vorliebe.
+        // Keeping none would delete the state that was just written.
         return Err(format!("a store keeps at least one version, asked for {keep}"));
     }
     let ids: Vec<String> = version_ids.to_vec();

@@ -3,19 +3,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Wie die Sitzung entsteht: Noise, Muster `NK`, in der Schreibweise
+//! How a session begins: Noise, pattern `NK`, written as
 //! `Noise_NK_25519_ChaChaPoly_SHA256`.
 //!
-//! **Nichts erfunden.** Das Muster steht im Rahmenwerk, und die zwei
-//! veroeffentlichten Vektoren entscheiden, ob diese Umsetzung es trifft. `NK`,
-//! weil das Geraet den statischen Schluessel des Dienstes vorher kennt und
-//! selbst anonym bleibt; genau diese Anonymitaet schuetzt die ANMELDUNG, die
-//! das Kontogeheimnis traegt und vor jedem Zeichen stattfindet.
+//! The pattern is the one of the framework, and its published vectors show
+//! whether this meets it. `NK`, because the device knows the static key of the
+//! service beforehand and stays anonymous itself; that protects the SIGN-IN,
+//! which happens before there is any token.
 //!
-//! Die Ableitung ist HKDF-SHA256 mit leerem `info`, und das ist keine
-//! Annaeherung: das Rahmenwerk kettet HMAC als `out1 = HMAC(tk, 0x01)`,
-//! `out2 = HMAC(tk, out1 || 0x02)`, und genau das ist HKDF-Expand mit leerem
-//! `info`, waehrend `temp_key = HMAC(ck, ikm)` HKDF-Extract mit `salt = ck` ist.
+//! The derivation is HKDF-SHA256 with an empty `info`, exactly: the framework
+//! chains HMAC as `out1 = HMAC(tk, 0x01)`, `out2 = HMAC(tk, out1 || 0x02)`,
+//! which is HKDF-Expand with an empty `info`, and `temp_key = HMAC(ck, ikm)` is
+//! HKDF-Extract with `salt = ck`.
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
@@ -45,11 +44,11 @@ fn hash(data: &[u8]) -> [u8; HASHLEN] {
     Sha256::digest(data).into()
 }
 
-/// Die Ableitung des Rahmenwerks, zwei oder drei Ausgaben.
+/// The derivation of the framework, two or three outputs.
 pub fn hkdf(chaining_key: &[u8; HASHLEN], ikm: &[u8], outputs: usize) -> Vec<[u8; HASHLEN]> {
     let hk = Hkdf::<Sha256>::new(Some(chaining_key), ikm);
     let mut okm = vec![0u8; HASHLEN * outputs];
-    hk.expand(&[], &mut okm).expect("HASHLEN mal drei ist erlaubt");
+    hk.expand(&[], &mut okm).expect("three times HASHLEN is allowed");
     okm.chunks(HASHLEN)
         .map(|c| {
             let mut a = [0u8; HASHLEN];
@@ -64,12 +63,10 @@ pub fn dh(private: &[u8; 32], public: &[u8; 32]) -> [u8; 32] {
     secret.diffie_hellman(&PublicKey::from(*public)).to_bytes()
 }
 
-/// Ein Schluessel einer Richtung und sein Zaehler.
+/// The key of one direction and its counter.
 ///
-/// Der Zaehler ist der Grund, warum das ein eigenes Ding ist: ein zweimal
-/// benutzter Zaehler mit demselben Schluessel bricht ChaCha20-Poly1305
-/// vollstaendig. Er darf deshalb nie von aussen kommen, nur hier gezaehlt
-/// werden.
+/// A counter used twice with the same key breaks ChaCha20-Poly1305 completely,
+/// so it never comes from outside and is only counted here.
 pub struct CipherState {
     key: Option<[u8; KEYLEN]>,
     nonce: u64,
@@ -79,9 +76,8 @@ impl CipherState {
     pub fn new(key: Option<[u8; KEYLEN]>) -> Self {
         Self { key, nonce: 0 }
     }
-    /// Der Zaehler dieser Chiffre: vier Nullbyte, dann acht Byte little
-    /// endian. Jede andere Schreibweise verschluesselt auch und passt zu
-    /// niemandem.
+    /// The nonce: four zero bytes, then the counter in eight bytes, little endian.
+    /// Any other way of writing it encrypts as well and fits nobody.
     fn aead_nonce(&self) -> Nonce {
         let mut raw = [0u8; 12];
         raw[4..].copy_from_slice(&self.nonce.to_le_bytes());
@@ -111,7 +107,7 @@ impl CipherState {
     }
 }
 
-/// Kettenschluessel und laufender Hash, wie das Rahmenwerk sie nennt.
+/// The chaining key and the running hash, as the framework names them.
 pub struct SymmetricState {
     pub h: [u8; HASHLEN],
     chaining_key: [u8; HASHLEN],
@@ -120,9 +116,7 @@ pub struct SymmetricState {
 
 impl SymmetricState {
     pub fn new(protocol_name: &[u8]) -> Self {
-        // Ein Name von hoechstens HASHLEN Byte wird mit Nullen aufgefuellt,
-        // NICHT gehasht. Der eine Name hier ist genau 32 Byte lang, und die
-        // Regel des Rahmenwerks haengt daran.
+        // A name of at most HASHLEN bytes is filled up with zeros and NOT hashed.
         let mut h = [0u8; HASHLEN];
         if protocol_name.len() <= HASHLEN {
             h[..protocol_name.len()].copy_from_slice(protocol_name);
@@ -172,8 +166,7 @@ struct KemState {
     remote: Option<EncapsulationKey<MlKem768>>,
 }
 
-/// Eine Seite von `NK`, von ihrer ersten Nachricht bis zu den zwei
-/// Sitzungsschluesseln.
+/// One side of `NK`, from its first message to the two keys of the session.
 pub struct HandshakeState {
     initiator: bool,
     pub symmetric: SymmetricState,
@@ -192,10 +185,9 @@ fn drawn<const N: usize>() -> Result<[u8; N], HandshakeError> {
 }
 
 impl HandshakeState {
-    /// `ephemeral_private` ist NUR einspeisbar, damit die veroeffentlichten
-    /// Vektoren nachgefahren werden koennen. Jeder andere Rufer laesst es
-    /// weg; ein Handschlag, der einen fluechtigen Schluessel wiederverwendet,
-    /// ist keiner.
+    /// `ephemeral_private` can be handed in ONLY so that the published vectors can
+    /// be reproduced. Every other caller leaves it out: a handshake that uses an
+    /// ephemeral key twice is none.
     pub fn new(
         initiator: bool,
         prologue: &[u8],
@@ -234,8 +226,8 @@ impl HandshakeState {
     ) -> Result<Self, HandshakeError> {
         let mut symmetric = SymmetricState::new(name);
         symmetric.mix_hash(prologue);
-        // Die Vorab-Nachricht von NK: der statische Schluessel des
-        // Antwortenden ist beiden vorher bekannt, also mischen ihn beide ein.
+        // The message before the first of NK: both sides know the static key of the
+        // responder, so both mix it in.
         if initiator {
             let rs = remote_static.ok_or_else(|| HandshakeError("NK needs the responder's static key".into()))?;
             symmetric.mix_hash(&rs);
@@ -252,12 +244,8 @@ impl HandshakeState {
     }
 
     pub fn write_message(&mut self, payload: &[u8]) -> Result<Vec<u8>, HandshakeError> {
-        // Ist keiner eingespeist, entsteht hier einer. Woertlich Pythons
-        // Verhalten, und die einzige Stelle, an der einer entstehen darf:
-        // wer einen fluechtigen Schluessel wiederverwendet, fuehrt keinen
-        // Handschlag. Scheibe 1 hat das Einspeisen gebaut, weil sie nur
-        // Vektoren nachfahren musste; ein Dienst, der selbst antwortet,
-        // braucht die andere Haelfte.
+        // Without one handed in it is made here, and this is the only place where one
+        // may be made.
         let eph = match self.ephemeral_private {
             Some(e) => e,
             None => {
@@ -324,11 +312,9 @@ impl HandshakeState {
         re.copy_from_slice(&message[..KEYLEN]);
         self.remote_ephemeral = Some(re);
         self.symmetric.mix_hash(&re);
-        // Der Anrufer mischt `ee` ein, der Antwortende `es`. Ohne den zweiten
-        // Fall bleibt seine Chiffre OHNE Schluessel, und dann gibt
-        // `decrypt_with_ad` den Text unveraendert zurueck: der Handschlag
-        // sieht aus als ginge er auf, und ein gekipptes Byte faellt nicht auf.
-        // Genau so ist dieser Fehler hier aufgefallen.
+        // The initiator mixes in `ee`, the responder `es`. Without that the cipher of
+        // the responder would have NO key, `decrypt_with_ad` would give the text back
+        // as it is, and the handshake would seem to succeed with a flipped byte in it.
         if self.initiator {
             let eph = self
                 .ephemeral_private
@@ -370,11 +356,10 @@ impl HandshakeState {
         self.symmetric.decrypt_and_hash(rest)
     }
 
-    /// Die zwei Sitzungsschluessel: der ANRUFER sendet mit dem ersten.
+    /// The two keys of the session: the INITIATOR sends with the first.
     ///
-    /// Beim Antwortenden sind sie deshalb vertauscht. Ohne den Tausch
-    /// verschluesseln beide Seiten mit demselben Schluessel und entschluesseln
-    /// mit dem anderen, und die Sitzungsnachrichten der Vektoren passen nicht.
+    /// For the responder they are therefore swapped. Otherwise both sides would
+    /// encrypt with the same key.
     pub fn split(&self) -> (CipherState, CipherState) {
         let (send, receive) = self.symmetric.split();
         if self.initiator { (send, receive) } else { (receive, send) }

@@ -3,37 +3,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Wer fragt, und ob er darf.
+//! Who asks, and whether they may.
 //!
-//! Die Forderung stellt das mit Absicht beiseite: "getrennt zu behandeln und
-//! getrennt abzunehmen. Wenn hier ein Fehler ist, stehen die Hoerstaende
-//! anderer Leute offen, und das ist die eine Sorte Fehler, die man nicht mit
-//! einem Update repariert."
+//! Three mistakes are easy to make here and expensive to find:
 //!
-//! Drei Dinge, um die herum das hier gebaut ist, und jedes davon ist ein
-//! Fehler, der leicht zu machen und teuer zu finden ist:
+//! - **One answer for every failure.** An account that does not exist and a
+//!   wrong secret give the same sentence. Anything else would turn the sign-in
+//!   into a list of who has an account here.
+//! - **Comparison in constant time.** One that returns at the first wrong byte
+//!   gives the secret away byte by byte.
+//! - **A token is not a name.** The caller presents a token; the OWNER comes
+//!   from the answer of the store and from nothing the caller wrote.
 //!
-//! - **Eine Antwort fuer jedes Scheitern.** Ein fehlendes Konto und ein
-//!   falsches Geheimnis geben denselben Satz. Alles andere macht den Zugang
-//!   zu einer Liste, wer hier ein Konto hat.
-//! - **Zeitkonstanter Vergleich.** Ein Vergleich, der beim ersten falschen
-//!   Byte zurueckkehrt, verraet das Geheimnis Byte fuer Byte.
-//! - **Ein Zeichen ist kein Name.** Der Rufer legt ein Zeichen vor; der
-//!   BESITZER kommt aus der Antwort des Speichers und aus nichts, was der
-//!   Rufer geschrieben hat.
-//!
-//! The scrypt derivation lives further down (`ableiten`, `secret_matches`);
-//! `secret_matches_with` takes the derivation as an argument, so every check
-//! before it and every refusal can be measured without the cost of scrypt.
+//! `matches_with` takes the derivation as an argument, so every check before it
+//! and every refusal can be measured without the cost of scrypt.
 
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-/// Das Einzige, was ein abgewiesener Rufer je hoert. Es sagt nichts darueber,
-/// welche Haelfte falsch war.
+/// All a refused caller ever hears. It does not say which half was wrong.
 pub const DENIED: &str = "not authorized";
 
-/// Von wem die Anfrage ist, oder von niemandem.
+/// Whom a request is from, or nobody.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caller {
     pub owner: Option<String>,
@@ -45,15 +36,13 @@ impl Caller {
     fn niemand() -> Self { Self { owner: None, reason: DENIED.to_string() } }
 }
 
-/// Was fuer ein Zeichen gespeichert wird. Ein Zeichen hat schon viel Entropie,
-/// ein einfacher Abdruck genuegt also; ein langsamer Hash bei JEDER Anfrage
-/// waere eine selbst zugefuegte Dienstverweigerung, also genau der umgekehrte
-/// Handel zu dem, den ein Passwort braucht.
+/// What is stored of a token. A token has plenty of entropy, so a plain digest
+/// is enough; a slow hash at EVERY request would let anybody exhaust the host.
 pub fn token_digest(token: &str) -> String {
     hex(&Sha256::digest(token.as_bytes()))
 }
 
-/// Die zerlegte gespeicherte Form.
+/// A stored form in its parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stored {
     pub n: u64,
@@ -63,12 +52,10 @@ pub struct Stored {
     pub key: Vec<u8>,
 }
 
-/// Zerlegt die gespeicherte Form, oder nichts.
+/// The parts of a stored form, or nothing.
 ///
-/// Ein unbekanntes Verfahren ist eine Abweisung und KEIN Rueckfall auf ein
-/// schwaecheres. Ein Speicher mit einer Form, die dieser Bau nicht lesen kann,
-/// heisst, dass jemand zurueckgerollt hat, und die Antwort ist "nein" und
-/// nicht "dann eben durchlassen".
+/// An unknown method is a refusal and never a fall back to a weaker one: a
+/// form this build cannot read means that somebody rolled the service back.
 pub fn parse_stored(stored: &str) -> Option<Stored> {
     let teile: Vec<&str> = stored.split('$').collect();
     if teile.len() != 6 || teile[0] != "scrypt" { return None; }
@@ -81,12 +68,12 @@ pub fn parse_stored(stored: &str) -> Option<Stored> {
     })
 }
 
-/// Ob `offered` das Geheimnis hinter `stored` ist, mit der Ableitung als
-/// Argument.
+/// Whether `offered` is what stands behind `stored`, with the derivation as an
+/// argument.
 ///
-/// Eine unlesbare gespeicherte Form ist `false` und nie ein Fehler, den ein
-/// Behandler in eine andere Antwort verwandeln koennte als ein falsches
-/// Geheimnis: die GESTALT des Scheiterns darf sich auch nicht unterscheiden.
+/// An unreadable stored form is `false` and never an error a handler could turn
+/// into another answer than the one for a wrong secret: the SHAPE of a failure
+/// must not differ either.
 pub fn matches_with<F>(stored: &str, offered: &[u8], derive: F) -> bool
 where
     F: Fn(&[u8], &[u8], u64, u32, u32, usize) -> Option<Vec<u8>>,
@@ -105,10 +92,10 @@ pub fn bearer(header: Option<&str>) -> Option<&str> {
     Some(rest.trim()).filter(|t| kind.eq_ignore_ascii_case("bearer") && !t.is_empty())
 }
 
-/// Macht aus einer Kopfzeile einen Rufer.
+/// The caller behind an `Authorization` header.
 ///
-/// `besitzer_von` nimmt den Abdruck eines Zeichens und antwortet mit dem
-/// Besitzer. Der Besitzer kommt von DORT und von nirgends sonst.
+/// `besitzer_von` takes the digest of a token and answers with its owner. The
+/// owner comes from THERE and from nowhere else.
 pub fn caller_for<F>(header: Option<&str>, besitzer_von: F) -> Caller
 where
     F: Fn(&str) -> Option<String>,
@@ -120,12 +107,11 @@ where
     }
 }
 
-// --------------------------------------------------- Die Ableitung selbst
+// --------------------------------------------------- The derivation itself
 
-/// scrypt, mit Parametern, die gewaehlt und nicht geerbt sind: `n = 2^15` mit
-/// `r = 8` kostet 32 MiB und etwa ein Zehntel einer Sekunde je Pruefung. Genug,
-/// dass Raten keine Strategie ist, klein genug, dass ein Geraet, das alle paar
-/// Minuten abgleicht, es nie merkt.
+/// scrypt with `n = 2^15` and `r = 8` costs 32 MiB and about a tenth of a
+/// second for each check: enough that guessing is no strategy, little enough
+/// that a device that signs in now and then does not notice.
 pub const SCRYPT_LOG_N: u8 = 15;
 pub const SCRYPT_R: u32 = 8;
 pub const SCRYPT_P: u32 = 1;
@@ -143,15 +129,12 @@ pub fn derivations() -> u64 { DERIVED.with(|d| d.get()) }
 /// scrypt over these bytes, or nothing when the parameters are none.
 fn derive(input: &[u8], salt: &[u8], n: u64, r: u32, p: u32, length: usize) -> Option<Vec<u8>> {
     DERIVED.with(|d| d.set(d.get() + 1));
-    // Das Rahmenwerk nimmt den Logarithmus, die gespeicherte Form nennt die
-    // Zahl. Eine Zahl, die keine Zweierpotenz ist, kommt aus einer fremden
-    // oder kaputten Form und ist ein Nein, kein Fehler.
+    // scrypt takes the logarithm, the stored form names the number. One that is
+    // no power of two comes from a foreign or damaged form.
     if n == 0 || !n.is_power_of_two() { return None; }
     let log_n = n.trailing_zeros() as u8;
-    // Die Laenge kommt allein vom Ausgabepuffer: `new_with_output_len` haengt
-    // am Merkmal `phc`, und die Doku der Crate sagt ausdruecklich, dass eine
-    // dort gesetzte Laenge ohnehin ignoriert wird. Also drei Argumente und
-    // ein Puffer der gewuenschten Groesse, ohne ein Merkmal dafuer zu holen.
+    // The length comes from the output buffer alone. `new_with_output_len` needs
+    // the feature `phc`, and scrypt ignores a length set there anyway.
     let params = scrypt::Params::new(log_n, r, p).ok()?;
     let mut aus = vec![0u8; length];
     scrypt::scrypt(input, salt, &params, &mut aus).ok()?;
@@ -178,24 +161,17 @@ pub fn secret_matches(stored: &str, offered: &str) -> bool {
     matches_with(stored, offered.as_bytes(), derive)
 }
 
-/// Ein frisches Geraete-Zeichen.
+/// A new token for a device.
 ///
-/// **Keine neue Abhaengigkeit dafuer**: die Quelle ist `/dev/urandom`, also
-/// genau das, was auch Pythons `secrets` darunter benutzt, und auf dem einzigen
-/// Ziel dieses Baus (Linux) immer da. Eine Crate fuer 32 Byte Zufall waere
-/// mehr, als die Frage wert ist.
-///
-/// **Fail-closed:** laesst die Quelle sich nicht lesen, gibt es einen Fehler
-/// und NIE ein schwaecheres Zeichen. Ein Zeichen aus einer Ersatzquelle waere
-/// genau der stille Fehler, den niemand bemerkt.
+/// The bytes come from `zufall`. When that cannot be read there is an error and
+/// NEVER a weaker token: nobody would notice one from another source.
 pub fn new_token() -> Result<String, String> {
     Ok(hex(&zufall(32)?))
 }
 
-/// `n` Byte aus `/dev/urandom`, oder ein Fehler. EINE Quelle fuer alles, was
-/// hier zufaellig sein muss: das Zeichen, das Salz einer Ableitung und der
-/// Name einer Sitzung. Drei Stellen mit drei Quellen waeren drei Gelegenheiten,
-/// eine davon schwach zu machen.
+/// `n` bytes from `/dev/urandom`, or an error. The ONE source for everything
+/// that has to be random here: the token, the salt of a derivation, the name of
+/// a session, the key of the service.
 pub fn zufall(n: usize) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let mut f = std::fs::File::open("/dev/urandom")
@@ -205,11 +181,10 @@ pub fn zufall(n: usize) -> Result<Vec<u8>, String> {
     Ok(roh)
 }
 
-/// Bytes als Hex. Oeffentlich, weil der Sitzungsname dieselbe Schreibweise
-/// braucht wie Pythons `secrets.token_hex`.
+/// Bytes as lower case hex.
 pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 
-/// Hex zurueck in Bytes, oder nichts.
+/// Hex back into bytes, or nothing.
 pub fn hex_lesen(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 { return None; }
     s.as_bytes().chunks(2)
@@ -217,74 +192,70 @@ pub fn hex_lesen(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-// ------------------------------------------------- Fassung 6: ein Geheimnis
+// ------------------------------------------------- The proof of version 6
 
-/// Wie lang ein Beweis ist: `HKDF-SHA256(M, "maer sign in v1")`, 32 Byte.
+/// The length of a proof: `HKDF-SHA256(M, "maer sign in v1")`, 32 bytes.
 pub const PROOF_BYTES: usize = 32;
 
-/// Wie lang das Salz eines Kontos ist, das die Geraete dehnen.
+/// The length of the salt of an account that the devices stretch with.
 pub const KONTO_SALZ_BYTES: usize = 16;
 
-/// Die Dehnung auf dem Geraet, die Fassung 6 vorschreibt. Weniger nimmt der
-/// Dienst nicht an; mehr darf eine spaetere Fassung verlangen.
+/// The stretching on the device that version 6 prescribes. The service takes
+/// no less; a later version may ask for more.
 pub const KDF: &str = "pbkdf2-hmac-sha256";
 pub const MIN_ROUNDS: u64 = 600_000;
 
-/// Die gespeicherte Form eines BEWEISES, wie `hash_secret` fuer ein Passwort.
+/// The stored form of a PROOF.
 ///
-/// Der Dienst dehnt den Beweis noch einmal mit scrypt: gestohlene Daten
-/// kosten dann je geratenem Passwort beide Dehnungen, die des Geraets und
-/// diese. Gerechnet wird ueber die 32 rohen Bytes, nicht ueber ihre
-/// base64-Schreibweise.
+/// The service stretches the proof once more with scrypt: for stolen data every
+/// guessed password then costs both, the stretching of the device and this one.
+/// It is taken over the 32 raw bytes, not over their base64 form.
 pub fn hash_proof(proof: &[u8], salt: &[u8]) -> Result<String, String> {
     if proof.len() != PROOF_BYTES { return Err("a proof is 32 bytes".into()); }
     stored_form(proof, salt)
 }
 
-/// Ob `proof` der Beweis hinter `stored` ist. Dieselben Regeln wie fuer ein
-/// Geheimnis: unlesbar ist `false`, nie ein Fehler anderer Gestalt.
+/// Whether `proof` is the one behind `stored`. As for a secret: unreadable is
+/// `false`, never an error of another shape.
 pub fn proof_matches(stored: &str, proof: &[u8]) -> bool {
     proof.len() == PROOF_BYTES && matches_with(stored, proof, derive)
 }
 
-/// Die Zeit einer Pruefung verbrauchen, OHNE die Eingabe anzufassen.
+/// Spend the time of one check WITHOUT touching the offer.
 ///
-/// Fuer ein `secret`, das an ein umgezogenes Konto geht: der Vertrag sagt, es
-/// wird weder gedehnt noch verglichen noch geloggt. Die Antwort kaeme dann
-/// aber sofort, und eine sofortige Abweisung verriete an der Dauer, dass das
-/// Konto umgezogen ist. Also wird dieselbe Arbeit an einem FESTEN Wert getan.
+/// For a `secret` offered to an account that has moved: it is neither
+/// stretched nor compared nor logged. Answered at once, the refusal would tell
+/// by its duration that the account has moved, so the same work is done on a
+/// fixed value.
 pub fn zeit_verbrauchen() {
     let _ = derive(b"maer sync: time spent on nothing", &[0u8; SALT_BYTES],
                    1 << SCRYPT_LOG_N, SCRYPT_R, SCRYPT_P, KEY_BYTES);
 }
 
-/// Das Schein-Salz fuer einen Namen, der kein umgezogenes Konto ist.
+/// The made-up salt for a name that is no moved account.
 ///
-/// Aus dem Geheimnis des Dienstes und dem Namen, jedes Mal gleich: fragt
-/// jemand zweimal nach demselben unbekannten Namen, bekommt er zweimal
-/// dasselbe, und ein wechselndes Salz verriete sonst, dass es kein echtes
-/// ist.
+/// From the secret of the service and the name, the same every time: a salt that
+/// changed from one question to the next would show that it is not a real one.
 pub fn schein_salz(geheimnis: &[u8], owner: &str) -> Vec<u8> {
     let hk = hkdf::Hkdf::<Sha256>::new(None, geheimnis);
     let mut info = b"maer salt v1 ".to_vec();
     info.extend_from_slice(owner.as_bytes());
     let mut aus = vec![0u8; KONTO_SALZ_BYTES];
-    // Die Laenge ist fest und weit unter der Grenze von HKDF (255 * 32).
-    hk.expand(&info, &mut aus).expect("16 Byte liegen unter der Grenze von HKDF");
+    // Fixed, and far below the limit of HKDF (255 * 32).
+    hk.expand(&info, &mut aus).expect("16 bytes are below the limit of HKDF");
     aus
 }
 
-/// Das Alphabet des Einmal-Passworts: 22 Buchstaben ohne die, die man
-/// verwechselt (I und L mit 1, O und Q mit 0). Dasselbe Mass wie der Code, den
-/// das Einmal-Passwort ersetzt.
+/// The alphabet of the one-time password: 22 letters without those that are
+/// mistaken for another (I and L for 1, O and Q for 0).
 pub const EINMAL_ALPHABET: &[u8; 22] = b"ABCDEFGHJKMNPRSTUVWXYZ";
 pub const EINMAL_LAENGE: usize = 24;
 
-/// Ein Einmal-Passwort fuer den Betreiber, oder ein Fehler.
+/// A one-time password for the operator, or an error.
 ///
-/// Gleichverteilt: ein Byte wird nur genommen, wenn es unter dem groessten
-/// Vielfachen von 22 liegt, das in ein Byte passt. `byte % 22` allein wuerde
-/// die ersten Buchstaben bevorzugen.
+/// Every letter is equally likely: a byte counts only below the largest
+/// multiple of 22 that fits in one. `byte % 22` alone would favour the first
+/// letters.
 pub fn einmal_passwort() -> Result<String, String> {
     let grenze = (256 / EINMAL_ALPHABET.len() * EINMAL_ALPHABET.len()) as u8;
     let mut aus = String::with_capacity(EINMAL_LAENGE);

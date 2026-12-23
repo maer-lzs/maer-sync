@@ -3,23 +3,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Das Urteil ueber eine geprobte Rueckkehr: ist die Sicherung wirklich
-//! zurueckgekommen?
+//! The verdict on a rehearsed return: did the backup really come back?
 //!
-//! "Eine Sicherung, die nie zurueckgespielt wurde, ist keine." Deshalb oeffnet
-//! der Sicherungsbefehl im selben Lauf seine eigene Kopie in einem
-//! Wegwerf-Speicher und fragt hier, ob sie passt.
+//! The backup command opens its own copy in a store of its own in the same run
+//! and asks here whether it fits.
 //!
-//! **Drei Ausgaenge, und der dritte ist der Punkt.** Eine Probe, die nicht
-//! laufen konnte, ist KEINE bestandene Probe. Das ist die Regel-7-Gestalt in
-//! ihrer reinsten Form: ein Fehlschlag, der wie eine Messung aussieht. Was
-//! zwei Ausgaenge meldet, meldet eines Tages "passt" fuer eine Probe, die nie
-//! stattgefunden hat.
+//! **Three outcomes, and the third is the point.** A rehearsal that could not
+//! run is NOT one that passed: with two outcomes it would have to be reported
+//! as one of them.
 //!
-//! Verglichen werden GROESSEN je Kennung, nicht Inhalte: der Dienst liest
-//! nicht, was er haelt, und ein Dokument, das mit der richtigen Kennung und
-//! der richtigen Laenge zurueckkommt, ist so weit, wie ein Byte-Speicher
-//! ehrlich aussagen kann.
+//! What is compared are SIZES by name and not contents: the service does not
+//! read what it holds, and a document that comes back under its name and at its
+//! length is as much as a store of bytes can honestly say.
 
 use std::collections::BTreeMap;
 
@@ -34,18 +29,15 @@ pub struct RestoreVerdict {
 }
 
 impl RestoreVerdict {
-    /// Nur `FITS` besteht. `NOT_MEASURED` besteht NICHT, und diese eine
-    /// Stelle koennte versucht sein, es anders zu sehen.
+    /// Only `FITS` passes. `NOT_MEASURED` does NOT.
     pub fn passed(&self) -> bool { self.outcome == FITS }
     fn neu(outcome: &str, reason: String) -> Self {
         Self { outcome: outcome.to_string(), reason }
     }
 }
 
-/// Urteilt ueber eine Probe.
-///
-/// Die beiden Karten bilden Dokumentkennung auf Byte-Laenge ab: was die
-/// Sicherung zu halten behauptete, und was aus dem Wegwerf-Speicher kam.
+/// The verdict on a rehearsal. Both maps lead from the name of a document to
+/// its length: what the backup claimed to hold, and what came back.
 pub fn restore_verdict(
     backed_up: Option<&BTreeMap<String, i64>>,
     read_back: Option<&BTreeMap<String, i64>>,
@@ -59,9 +51,8 @@ pub fn restore_verdict(
         return RestoreVerdict::neu(NOT_MEASURED,
             "not measured, the rehearsal handed back nothing to compare".into());
     };
-    // Eine Probe auf einer leeren Sicherung vergleicht nichts mit nichts und
-    // kaeme gruen heraus. Das ist der Fehlschlag, der wie eine Messung
-    // aussieht, also bekommt er seine eigene Antwort.
+    // Comparing nothing with nothing would always fit, so an empty backup gets
+    // an answer of its own.
     if aus.is_empty() {
         return RestoreVerdict::neu(NOT_MEASURED, "not measured, the backup held no documents".into());
     }

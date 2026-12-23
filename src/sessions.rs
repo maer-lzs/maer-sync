@@ -3,42 +3,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Wann eine verschluesselte Sitzung endet, und welche weicht, wenn der Raum
-//! voll ist.
+//! When an encrypted session ends, and which one gives way when there is no
+//! room left.
 //!
-//! **Warum das eine Regel ist und keine Zahl im Transport**, und beides ist
-//! gemessen und nicht angenommen:
-//!
-//! 1. Der Handschlag ist ANONYM, so will es das Muster. `NK` heisst, dass der
-//!    Rufer nichts beweist, bevor er drin ist, und genau das schuetzt die
-//!    ANMELDUNG. Der Preis: jeder, der den Dienst erreicht, darf eine Sitzung
-//!    verlangen. **Eine Decke allein beantwortet das NICHT**, sie verwandelt
-//!    Erschoepfung in VERDRAENGUNG: ein Fremder, der weiter fragt, schiebt
-//!    echte Geraete einzeln hinaus, ohne Absturz, ohne Wachstum, ohne
-//!    Protokollzeile. Deshalb fragt die Regel zuerst: hat diese Sitzung je
-//!    eine Anfrage getragen, die bewies, wer fragt? Eine, die das nicht hat,
-//!    ist ein Handschlag und sonst nichts, und Handschlaege weichen zuerst.
-//! 2. Eine Sitzung, die endet, darf nicht wie ein Fehler aussehen. Die Antwort
-//!    des Klienten ist ein neuer Handschlag und ein zweiter Versuch, nie ein
-//!    Satz an einen Menschen.
+//! 1. The handshake is ANONYMOUS: with `NK` the caller proves nothing before it
+//!    is inside, which is what protects the SIGN-IN. So everybody who reaches
+//!    the service may ask for a session. **A cap alone does not answer that**: a
+//!    stranger that keeps asking would push out real devices one by one, without
+//!    a crash and without a line in the log. So the rule asks first whether a
+//!    session ever carried a request that showed who asks. One that did not is a
+//!    handshake and nothing more, and handshakes give way first.
+//! 2. A session that ends must not look like a fault. The device answers with a
+//!    new handshake and a second attempt, never with a sentence to a person.
 
-/// Eine Stunde ohne ein Wort. Die Takte des Klienten sind 10, 30 und 60
-/// Sekunden, eine arbeitende App kann das also nie ausloesen.
+/// An hour without a word. A device that works asks every 10 to 60 seconds and
+/// never gets there.
 pub const IDLE_SECONDS: f64 = 3600.0;
-/// Eine Sitzung, die nie etwas bewiesen hat, bekommt eine MINUTE.
+/// A session that never proved anything gets a MINUTE.
 pub const UNPROVEN_IDLE_SECONDS: f64 = 60.0;
-/// Ein Tag, auch fuer eine Sitzung, die nie schweigt.
+/// A day, also for a session that is never silent.
 pub const MAX_AGE_SECONDS: f64 = 86400.0;
-/// Wie viele gleichzeitig gehalten werden. Eine Decke fuer den anonymen
-/// Rufer, kein Kapazitaetsplan.
+/// How many are held at once: a cap for anonymous callers.
 pub const CAPACITY: usize = 4096;
 
 pub const LIVE: &str = "live";
 pub const IDLE: &str = "idle";
 pub const OLD: &str = "old";
 
-/// Die Zahlen zusammen, damit ein Zeuge sie senken kann, ohne das Modul
-/// anzufassen.
+/// The numbers together, so a witness can lower them.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub idle_seconds: f64,
@@ -58,7 +50,7 @@ impl Default for Limits {
     }
 }
 
-/// Eine Sitzung, wie die Buchfuehrung sie sieht.
+/// A session as the rules see it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sitzung {
     pub id: String,
@@ -67,13 +59,12 @@ pub struct Sitzung {
     pub proven: bool,
 }
 
-/// Ob eine Sitzung noch benutzt werden darf, und wenn nicht, warum nicht.
+/// Whether a session may still be used, and if not, why not.
 ///
-/// `proven` hat mit Absicht KEINE Vorgabe: eine Vorgabe waere eine Vermutung
-/// ueber die sicherheitsrelevanteste Eingabe hier.
+/// `proven` has NO default on purpose: it would be a guess at the one input
+/// here that security depends on.
 ///
-/// Das Alter wird VOR der Stille geprueft. Eine Sitzung kann beides sein, und
-/// die aeltere der beiden Bedingungen haette sie zuerst beendet.
+/// The age is checked BEFORE the silence: a session can be both.
 pub fn standing(created_at: f64, last_used_at: f64, now: f64, proven: bool, limits: &Limits)
     -> &'static str
 {
@@ -87,36 +78,31 @@ pub fn standing(created_at: f64, last_used_at: f64, now: f64, proven: bool, limi
     LIVE
 }
 
-/// Welche Sitzungen gehen, damit EINE mehr passt.
+/// Which sessions go, so that ONE more fits.
 ///
-/// **Unbewiesene zuerst, und das ist der ganze Zweck.** Nur "zuletzt benutzt"
-/// ist genau falsch unter dem einen Druck, den dieser Speicher wirklich
-/// trifft: der Handschlag ist anonym, ein Fremder kann Sitzungen so schnell
-/// machen, wie das Netz erlaubt, und jede neue ist die zuletzt benutzte. Unter
-/// reinem LRU ueberleben also immer die Fremden.
+/// **The unproven first.** "Least recently used" alone is wrong under the one
+/// pressure this store really meets: every new session of a stranger is the
+/// most recently used one, so only the strangers would survive.
 ///
-/// **Die Grenze, und sie ist echt:** eine Flut konkurriert weiter mit dem
-/// ersten Handschlag eines echten Geraets, denn der ist auch unbewiesen. Ein
-/// Fremder kann also eine Anmeldung verzoegern; hinausschieben kann er
-/// niemanden, der schon angemeldet ist.
+/// **The limit of it:** a flood still competes with the first handshake of a
+/// real device, which is unproven too. So a stranger can delay a sign-in, but
+/// cannot push out a device that has signed in.
 pub fn give_way(sessions: &[(String, f64, bool)], limits: &Limits) -> Vec<String> {
     if sessions.len() < limits.capacity {
         return Vec::new();
     }
     let surplus = sessions.len() - limits.capacity + 1;
     let mut order: Vec<&(String, f64, bool)> = sessions.iter().collect();
-    // Unbewiesene vor bewiesenen, dann zuletzt benutzt innerhalb jeder Gruppe.
-    // Stabil, wie die Python-Seite: bei gleichem Schluessel bleibt die Ordnung.
+    // The unproven before the proven, then the least recently used in each group.
+    // With the same key the order stays.
     order.sort_by(|a, b| {
         a.2.cmp(&b.2).then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
     });
     order.into_iter().take(surplus).map(|r| r.0.clone()).collect()
 }
 
-/// Die Kennungen, die JETZT fallen: alles, was nicht `live` ist.
-///
-/// Getrennt von `give_way` mit Absicht. Dies beantwortet "was ist tot", und
-/// das ist wahr, ob jemand Platz will oder nicht.
+/// The names that fall NOW: everything that is not `live`, whether somebody
+/// wants room or not.
 pub fn sweep(sessions: &[Sitzung], now: f64, limits: &Limits) -> Vec<String> {
     sessions.iter()
         .filter(|s| standing(s.created_at, s.last_used_at, now, s.proven, limits) != LIVE)
@@ -124,20 +110,14 @@ pub fn sweep(sessions: &[Sitzung], now: f64, limits: &Limits) -> Vec<String> {
         .collect()
 }
 
-/// Alles, was gehen muss, damit eine mehr passt. EINE Tuer.
+/// Everything that has to go, so that one more fits. ONE door, because the
+/// ORDER is what matters: first the dead, then those that give way.
 ///
-/// **Das gibt es, weil die ORDNUNG die Entscheidung ist**, und ein Rufer, der
-/// zwei Aufrufe machte, bekaeme sie falsch. Erst fegen und dann weichen lassen
-/// ist nicht dasselbe wie umgekehrt:
-///
-/// zwei bewiesene Sitzungen, seit Stunden still, und ein echtes Geraet mitten
-/// im Handschlag, in einem Speicher fuer drei.
-///
-/// Erst weichen lassen, und die Regel wirft das echte Geraet hinaus, weil ein
-/// Handschlag vor einer bewiesenen Sitzung weicht und beide toten Zeilen ihren
-/// Platz noch besetzen. Erst fegen, und die zwei toten gehen, das Geraet
-/// bleibt, und es weicht ueberhaupt niemand. **Eine tote Sitzung darf eine
-/// lebende nie ihren Platz kosten.**
+/// Take two proven sessions, silent for hours, and a real device in its
+/// handshake, in a store for three. The other way round the device would be
+/// thrown out, because a handshake gives way before a proven session and both
+/// dead ones still hold their places. **A dead session must never cost a living
+/// one its place.**
 pub fn room_for_one(sessions: &[Sitzung], now: f64, limits: &Limits) -> Vec<String> {
     let mut tot: Vec<String> = sweep(sessions, now, limits);
     tot.sort();

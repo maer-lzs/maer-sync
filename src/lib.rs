@@ -3,13 +3,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 1: was INNEN reist, wer der Dienst IST, und wie die Sitzung entsteht.
+//! The Mär sync service as a library: everything it decides, apart from the
+//! wire in `main.rs`.
 //!
-//! Die drei Module hier sind rein. Sie kennen keine Datei, keinen Socket und
-//! keine Uhr, und genau deshalb sind sie an den veroeffentlichten Vektoren
-//! pruefbar. Was sie tun, steht byte-fuer-byte in `core/frames.py`,
-//! `core/identity.py` und `core/handshake.py` der Python-Fassung; diese hier
-//! ist eine zweite Umsetzung derselben Zahlen, keine neue Absicht.
+//! Rules without a file, a socket or a clock: `admission`, `formats`, `frames`,
+//! `handshake`, `identity`, `listeners`, `paths`, `restore`, `sessions`,
+//! `versions`, `versuche` and `writes`. The modules named like a rule with a
+//! state behind it add what a rule cannot be: the store, the sessions with
+//! their keys, the key file, the commands.
 
 pub mod admission;
 pub mod aufstieg;

@@ -3,19 +3,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Wozu eine Fassungsnummer da ist: einen Rueckweg sicher zu machen.
+//! What a version number is for: to make a way back safe.
 //!
-//! ZWEI Nummern leben hier, und sie duerfen nicht verwechselt werden. Die
-//! DOKUMENT-Fassung gehoert dem Klienten: der Dienst liest kein Dokument,
-//! kann also selbst kein Feld verlieren, aber er kann ein Geraet anhalten,
-//! das es wuerde. Die SPEICHER-Fassung gehoert dem Dienst: ein
-//! zurueckgerollter Dienst wandert nicht rueckwaerts und raet nicht, er
-//! verweigert den Betrieb und sagt es.
+//! TWO numbers live here, and they must not be mixed up. The version of a
+//! DOCUMENT belongs to the device: the service reads no document and can lose no
+//! field itself, but it can stop a device that would. The version of the STORE
+//! belongs to the service: one that was rolled back does not migrate backwards
+//! and does not guess, it refuses to run and says so.
 
 use crate::admission::Verdict;
 
-/// Darf ein Klient mit writer_format ein Dokument in stored_format
-/// ueberschreiben?
+/// May a device at `writer_format` replace a document at `stored_format`?
 pub fn write_verdict(stored_format: Option<i64>, writer_format: Option<i64>) -> Result<Verdict, String> {
     let Some(writer) = writer_format else {
         return Err("a writer names its format: None".into());
@@ -35,7 +33,7 @@ pub fn write_verdict(stored_format: Option<i64>, writer_format: Option<i64>) -> 
 the newer form carries fields the older one would drop")))
 }
 
-/// Darf ein Dienst mit service_schema einen Speicher mit store_schema oeffnen?
+/// May a service at `service_schema` open a store at `store_schema`?
 pub fn serve_verdict(store_schema: Option<i64>, service_schema: Option<i64>) -> Result<Verdict, String> {
     let Some(service) = service_schema else {
         return Err("the service names its schema: None".into());

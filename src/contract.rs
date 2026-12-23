@@ -3,18 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Vertrag, von DIESER Seite gemessen.
+//! The contract, measured from this side.
 //!
-//! Zwei Seiten, die je nur ihre eigene Datei gegen ihre eigene Konstante
-//! halten, bleiben beide gruen, waehrend die Konstanten auseinanderlaufen:
-//! **genau das ist am 18.09.2026 passiert**, als ein Satz in den Vertrag kam
-//! und der Zweig-Digest von `547d9a75` auf `fc35e150` wanderte, waehrend die
-//! App-Seite die alte Zahl hielt. Beide Suiten blieben gruen.
-//!
-//! Bis die Python-Fassung am 24.09.2026 aus diesem Repo ging, hielt der Zeuge
-//! daneben drei Dinge gegeneinander: die Datei, diese Konstante und die der
-//! Python-Seite. Jetzt sind es zwei. Was er nicht sehen kann, ist die App: sie
-//! liegt in einem anderen Repo, und ihr Nachzug bleibt ein Schritt von Hand.
+//! A side that holds only its own file against its own constant stays green
+//! while the two sides drift apart. The witness holds the file against the
+//! constant here. What it cannot see is the app in its own repository: there
+//! the file has to be brought up to date by hand.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +17,7 @@ use sha2::{Digest, Sha256};
 /// The SHA-256 digest of CONTRACT.md, the bytes both repositories hold.
 pub const DIGEST: &str = "c8b89e750ca6e5e5b1fe159e463852cebf803f29528846407f9b6e7a06b386b0";
 
-/// Die Fassung, die dieser Bau bedient.
+/// The version this build speaks.
 pub const VERSION: &str = "6";
 
 /// The additions to this version the service carries. An addition adds
@@ -35,11 +29,10 @@ pub fn digest_of(bytes: &[u8]) -> String {
     crate::authorization::hex(&Sha256::digest(bytes))
 }
 
-/// Der maschinenlesbare Block des Vertrags, Name auf Werte.
+/// The machine-readable block of the contract, names to values.
 ///
-/// Gibt nichts zurueck, wenn der Block fehlt: ein Vertrag ohne ihn ist kein
-/// Vertrag, den eine Maschine pruefen kann, und das soll auffallen statt als
-/// leere Karte durchzugehen.
+/// Nothing when the block is missing: that has to stand out and must not pass
+/// as an empty map.
 pub fn declared(text: &str) -> Option<BTreeMap<String, Vec<String>>> {
     let start = text.find("<!-- maer-sync-contract\n")? + "<!-- maer-sync-contract\n".len();
     let rest = &text[start..];

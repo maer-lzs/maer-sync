@@ -3,20 +3,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Die Gestalt dessen, was INNEN in einer Sitzung reist.
+//! The form of what travels INSIDE a session.
 //!
-//! Zwei Byte Kopflaenge big endian, ein kleiner JSON-Kopf, dann der rohe
-//! Koerper. Der Koerper geht ausdruecklich nicht durch JSON: Dokumente sind
-//! die Masse des Verkehrs, und base64 machte jedes um ein Drittel groesser.
+//! Two bytes for the length of the head, big endian, a small JSON head, then
+//! the raw body. The body does not go through JSON: documents are most of the
+//! traffic, and base64 would make each of them a third larger.
 
 use serde_json::Value;
 
 pub const LENGTH_BYTES: usize = 2;
 pub const LONGEST_HEAD: usize = (1 << (8 * LENGTH_BYTES)) - 1;
 
-/// Die Bytes sind kein Rahmen. EIN Fehler fuer jede Art, falsch zu sein: die
-/// Antwort des Rufers ist dieselbe, und sie zu unterscheiden beschriebe den
-/// Leser demjenigen, der ihn abtastet.
+/// These bytes are no frame. ONE error for every way to be wrong: the caller
+/// gets the same answer, and telling them apart would describe the reader to
+/// whoever probes it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct NotAFrame(pub String);
 
@@ -26,9 +26,8 @@ impl std::fmt::Display for NotAFrame {
     }
 }
 
-/// Der Kopf, wie ihn beide Seiten schreiben: sortierte Schluessel, keine
-/// Leerzeichen. `serde_json` sortiert von sich aus, weil seine Karte eine
-/// geordnete ist; das ist hier Vertrag und nicht Zufall.
+/// The head as both sides write it: keys in order, no spaces. `serde_json`
+/// orders them by itself, because its map is an ordered one.
 pub fn head_bytes(head: &Value) -> Result<Vec<u8>, NotAFrame> {
     serde_json::to_vec(head).map_err(|e| NotAFrame(format!("the head is not writable: {e}")))
 }
@@ -76,8 +75,7 @@ pub fn unpack_owned(mut frame: Vec<u8>) -> Result<(Value, Vec<u8>), NotAFrame> {
     Ok((head, frame))
 }
 
-/// Die Kopfzeilen eines Kopfs, Namen kleingeschrieben, wie sie vom Draht
-/// kommen.
+/// The headers of a head, their names in lower case, as they come off the wire.
 pub fn headers_of(head: &Value) -> Result<std::collections::BTreeMap<String, String>, NotAFrame> {
     let mut aus = std::collections::BTreeMap::new();
     let Some(obj) = head.get("headers") else { return Ok(aus) };
@@ -93,14 +91,14 @@ pub fn headers_of(head: &Value) -> Result<std::collections::BTreeMap<String, Str
     Ok(aus)
 }
 
-/// Die Methoden, die ein versiegelter Antrag tragen darf.
+/// The methods a sealed request may carry.
 pub const METHODS: [&str; 3] = ["GET", "PUT", "POST"];
 
-/// Methode, Pfad, Frage und Kopfzeilen aus einem Antrags-Kopf.
+/// Method, path, query and headers of the head of a request.
 ///
-/// Das Ziel wird am ERSTEN `?` geteilt, so wie ein Server eine Anfragezeile
-/// teilt, und die Frage kommt als BYTES zurueck, weil der Rest des Dienstes
-/// sie so liest.
+/// The target is cut at the FIRST `?`, the way a server cuts a request line,
+/// and the query comes back as BYTES, because the rest of the service reads it
+/// that way.
 pub fn request_of(head: &Value)
     -> Result<(String, String, Vec<u8>, std::collections::BTreeMap<String, String>), NotAFrame>
 {

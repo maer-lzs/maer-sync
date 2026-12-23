@@ -3,39 +3,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Die Versuchsgrenze an den Anmeldewegen.
+//! The limit on attempts at the sign-in paths.
 //!
-//! Bis Fassung 6 gab es keine: ein falsches Geheimnis kostete eine Zeile im
-//! Protokoll und sonst nichts. Seit das Passwort beides traegt, die Anmeldung
-//! und den Schluessel der Feed-Zugaenge, haengt die Sicherheit gegen Raten
-//! allein an der Staerke des Passworts, und Raten ueber die Leitung darf dann
-//! nicht beliebig schnell gehen.
+//! The password carries both the sign-in and the key of the feed credentials, so
+//! guessing it over the wire must not go at any speed.
 //!
-//! Gezaehlt wird je PAAR aus Konto und Adresse, und zwar **Fehlversuche**:
-//! zehn in einem Fenster von fuenfzehn Minuten, danach ist das Paar bis zum
-//! Ende des Fensters gesperrt. Drei Dinge daran sind Absicht:
+//! What counts are **failed attempts** for each PAIR of account and address: ten
+//! in a window of fifteen minutes, then the pair is locked until the window
+//! ends. Beside it every address has a limit of its own over all names.
 //!
-//! - **Ein unbekanntes Konto zaehlt genauso.** Sonst waere die Grenze eine
-//!   Auskunft darueber, wen es gibt.
-//! - **Nur das Paar, nicht das Konto allein.** Eine Grenze je Konto ueber alle
-//!   Adressen waere ein Hebel, mit dem ein Fremder den Besitzer aussperrt.
-//! - **Geprueft wird VOR jeder Ableitung.** Eine Sperre, die erst nach dem
-//!   teuren Vergleich greift, spart dem Wirt nichts.
+//! - **An unknown account counts the same.** Otherwise the limit would tell who
+//!   exists.
+//! - **Not the account alone.** With a limit for an account over all addresses a
+//!   stranger could lock out its owner.
+//! - **It is checked BEFORE any derivation.** A lock after the expensive
+//!   comparison spares the host nothing.
 //!
-//! Die Buchfuehrung lebt im Speicher und nicht im Laden: nach einem Neustart
-//! ist sie leer. Das ist hingenommen, weil ein Neustart selten ist und das
-//! Fenster kurz; ein Zaehler im Laden hiesse einen Schrieb je Fehlversuch, und
-//! damit waere ein Ratender derjenige, der die Datei waechst.
+//! The counts live in memory and not in the store: after a restart they are
+//! empty. A count in the store would mean a write for every failed attempt, and
+//! whoever guesses would make the file grow.
 //!
-//! Die Uhr kommt von aussen, als Zahl. So ist jede Entscheidung hier ohne
-//! Warten bezeugbar.
+//! The clock comes from outside as a number, so a witness need not wait.
 
 use std::collections::HashMap;
 
-/// Wie viele Fehlversuche ein Paar im Fenster hat.
+/// How many failed attempts a pair has in a window.
 pub const GRENZE: u32 = 10;
 
-/// Wie lang ein Fenster ist, in Sekunden.
+/// How long a window is, in seconds.
 pub const FENSTER_S: f64 = 15.0 * 60.0;
 
 /// How many failed attempts one ADDRESS has in a window, over all names. High
@@ -54,9 +49,9 @@ pub enum Entry {
     Busy,
 }
 
-/// Wie viele Paare hoechstens gefuehrt werden. Die Menge waechst mit jedem
-/// neuen Namen, den ein Ratender versucht; ohne Deckel waere die Grenze
-/// selbst der Weg, den Speicher des Wirts zu fuellen.
+/// How many pairs are held at most. Every new name somebody tries adds one, so
+/// without a cap the limit itself would be the way to fill the memory of the
+/// host.
 pub const DECKEL: usize = 10_000;
 
 #[derive(Debug, Clone, Copy)]
@@ -126,17 +121,17 @@ impl Versuche {
         one_less(&mut self.under_way_of, &adresse.to_string());
     }
 
-    /// Wie lange das Paar noch gesperrt ist, in ganzen Sekunden, oder nichts.
+    /// How long the pair is still locked, in whole seconds, or nothing.
     ///
-    /// Aufgerundet: eine Antwort `Retry-After: 0` hiesse "sofort", und ein
-    /// Geraet, das sofort wiederholt, traefe noch die Sperre.
+    /// Rounded up: `Retry-After: 0` would mean at once, and a device that asks
+    /// again at once would still meet the lock.
     pub fn gesperrt(&self, konto: &str, adresse: &str, jetzt: f64) -> Option<u64> {
         let of_pair = locked(self.paare.get(&pair(konto, adresse)), GRENZE, jetzt);
         let of_address = locked(self.addresses.get(adresse), PER_ADDRESS, jetzt);
         of_pair.max(of_address)
     }
 
-    /// Ein Fehlversuch. Ein abgelaufenes Fenster faengt neu an.
+    /// A failed attempt. A window that has run out begins anew.
     pub fn fehlschlag(&mut self, konto: &str, adresse: &str, jetzt: f64) {
         if self.paare.len() >= DECKEL {
             make_room(&mut self.paare, GRENZE, jetzt);
@@ -160,7 +155,7 @@ impl Versuche {
         self.paare.remove(&pair(konto, adresse));
     }
 
-    /// Wie viele Paare gefuehrt werden. Fuer Zeugen.
+    /// How many pairs are held. For witnesses.
     pub fn anzahl(&self) -> usize { self.paare.len() }
 
 }
@@ -185,21 +180,20 @@ fn make_room<K: Clone + std::hash::Hash + Eq>(m: &mut HashMap<K, Stand>, limit: 
     }
 }
 
-/// Welchen Gegenstellen `X-Real-IP` geglaubt wird, wenn niemand etwas sagt:
-/// der Schleife, also genau dem Proxy auf demselben Wirt.
+/// Which peers are believed about `X-Real-IP` when nobody says otherwise: the
+/// loopback, so the proxy on the same host.
 pub const VERTRAUT_VORGABE: &str = "127.0.0.1,::1";
 
-/// Wie der Betreiber die Liste nennt.
+/// What the operator calls the list.
 pub const VERTRAUT_VAR: &str = "MAER_SYNC_TRUSTED_PROXIES";
 
-/// Die Liste der vertrauten Proxys aus dem Wert der Umgebungsvariablen.
+/// The list of trusted proxies from the value of the variable.
 ///
-/// **Ein Eintrag, der keine Adresse ist, ist ein Fehler und kein Weglassen.**
-/// Eine Liste, die still kuerzer wird, glaubt einem Proxy nicht mehr, und die
-/// Grenze zaehlt dann wieder alle Geraete unter einer Adresse; das sieht von
-/// innen gesund aus. Deshalb bricht der Start ab und nennt den Eintrag. Ein
-/// leerer Eintrag zaehlt ebenso als unlesbar, und Netze (`10.0.0.0/8`) gibt es
-/// mit Absicht nicht: vertraut wird einer Maschine, keinem Bereich.
+/// **An entry that is no address is an error and is not left out.** A list that
+/// silently grows shorter stops believing a proxy, and then all devices behind
+/// it count as one address; from the inside that looks healthy. So the start
+/// stops and names the entry. An empty entry counts as unreadable too, and there
+/// are no networks (`10.0.0.0/8`) on purpose: what is trusted is a host.
 pub fn vertraute_aus(wert: Option<&str>) -> Result<Vec<std::net::IpAddr>, String> {
     let text = wert.unwrap_or(VERTRAUT_VORGABE);
     text.split(',')
@@ -211,17 +205,15 @@ pub fn vertraute_aus(wert: Option<&str>) -> Result<Vec<std::net::IpAddr>, String
         .collect()
 }
 
-/// Die Adresse, fuer die gezaehlt wird.
+/// The address an attempt counts for.
 ///
-/// Hinter dem Proxy ist die Gegenstelle der Proxy selbst: auf demselben Wirt
-/// die Schleife, vor einem Container das Tor seiner Bruecke. Eine Grenze auf
-/// dieser Adresse griffe fuer alle zugleich. Der Proxy setzt `X-Real-IP`.
-/// **Geglaubt wird die Kopfzeile nur, wenn die Gegenstelle in `vertraut`
-/// steht**: kaeme die Anfrage von woanders, koennte sie sich mit der
-/// Kopfzeile jede Adresse geben und die Grenze nach Belieben zuruecksetzen.
+/// Behind a proxy the peer is the proxy itself, and a limit on its address would
+/// meet everybody at once. The proxy sets `X-Real-IP`. **The header is only
+/// believed when the peer is in `vertraut`**: anybody else could give itself any
+/// address with it and reset the limit at will.
 ///
-/// Die Gegenstelle kommt als `ip:port`; gezaehlt wird ohne Port, sonst waere
-/// jede neue Verbindung ein neues Paar.
+/// The peer comes as `ip:port`; what counts is the address without the port, or
+/// every new connection would be a new pair.
 pub fn adresse_aus(gegenstelle: Option<&str>, real_ip: Option<&str>,
                    vertraut: &[std::net::IpAddr]) -> String {
     let ohne_port = gegenstelle.map(ohne_port).unwrap_or_default();
@@ -235,8 +227,8 @@ pub fn adresse_aus(gegenstelle: Option<&str>, real_ip: Option<&str>,
 }
 
 fn ohne_port(s: &str) -> String {
-    // `[::1]:4711` und `1.2.3.4:4711`. Eine nackte IPv6-Adresse ohne Klammern
-    // hat mehrere Doppelpunkte und keinen Port.
+    // `[::1]:4711` and `1.2.3.4:4711`. An IPv6 address without brackets has
+    // several colons and no port.
     if let Some(rest) = s.strip_prefix('[') {
         return rest.split(']').next().unwrap_or("").to_string();
     }

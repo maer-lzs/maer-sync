@@ -3,16 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Die lebenden Sitzungen, nach Namen.
+//! The living sessions, by name.
 //!
-//! Die REGELN liegen in `sessions`: wann eine Sitzung steht, wer weicht, was
-//! gefegt wird. Hier kommen die Schlüssel dazu, also das, was eine Regel
-//! nicht mehr rein sein lässt. Die Trennung ist keine Ästhetik: alle Zahlen
-//! von `sessions` sind an `vektoren/sitzungen.json` bezeugt, und das ginge
-//! nicht mehr, wenn ein Chiffrezustand daneben läge.
+//! The RULES are in `sessions`: when a session stands, and which gives way. Here
+//! the keys are added. The rules stay apart from them, so all their numbers can
+//! be witnessed with `vektoren/sitzungen.json`.
 //!
-//! Die Uhr ist einspeisbar. Anders ist eine Stunde Stille in einer Suite,
-//! die schnell bleiben muss, nicht zu bezeugen.
+//! The clock is handed in, so a witness need not wait for an hour of silence.
 
 use std::collections::HashMap;
 
@@ -20,14 +17,13 @@ use crate::authorization::{hex, zufall};
 use crate::handshake::{CipherState, HandshakeError, HandshakeState};
 use crate::sessions::{room_for_one, standing, Limits, Sitzung, LIVE};
 
-/// Wie lang ein Sitzungsname ist. Ein Name ist kein Geheimnis, aber ein
-/// RATBARER Name ließe einen Fremden fremde Sitzungen vom Fegen abhalten oder
-/// sie aus dem Laden drängen.
+/// How long the name of a session is. A name is no secret, but one that can be
+/// GUESSED would let a stranger ask for the sessions of others.
 pub const NAME_BYTES: usize = 16;
 
-/// Keine solche Sitzung, oder eine, die zu Ende ist. EIN Fehler für beides,
-/// mit Absicht: die Antwort des Rufers ist dieselbe (ein neuer Handschlag),
-/// und die zwei zu unterscheiden verriete, ob ein Name je existiert hat.
+/// No such session, or one that has ended. ONE error for both: the caller does
+/// the same, a new handshake, and telling them apart would show whether a name
+/// ever existed.
 #[derive(Debug, PartialEq, Eq)]
 pub struct UnknownSession(pub String);
 
@@ -69,19 +65,17 @@ impl SessionStore {
     pub fn len(&self) -> usize { self.zeilen.len() }
     pub fn is_empty(&self) -> bool { self.zeilen.is_empty() }
 
-    // ------------------------------------------------------ Eine anlegen
+    // ------------------------------------------------------ Making one
 
-    /// Einen Handschlag beantworten und die Sitzung behalten. Gibt Namen,
-    /// Antwort und die Nutzlast der ersten Nachricht zurück.
+    /// Answer a handshake and keep the session. Gives its name, the answer, and
+    /// the payload of the first message.
     ///
-    /// Der Platz wird gemacht, BEVOR die Sitzung dazukommt, durch die eine
-    /// Tür, die erst fegt und dann verdrängt: eine tote Zeile darf eine
-    /// lebende nie ihren Platz kosten.
+    /// Room is made BEFORE the session is added, through the one door that drops the
+    /// dead first: a dead one must never cost a living one its place.
     ///
-    /// Ein Handschlag, der nicht aufgeht, fliegt aus `read_message` heraus,
-    /// und nichts wird gespeichert. Ein Rufer, der den Austausch nicht zu
-    /// Ende bringt, hinterlässt hier keine Spur, und genau das macht eine
-    /// gescheiterte Flut kostenlos.
+    /// A handshake that does not open ends in `read_message`, and nothing is
+    /// stored. A caller that does not finish leaves no trace here, so a flood of
+    /// failed ones costs nothing.
     pub fn open(&mut self, first_message: &[u8], static_private: &[u8; 32], prologue: &[u8])
         -> Result<(String, Vec<u8>, Vec<u8>), HandshakeError>
     {
@@ -118,7 +112,7 @@ impl SessionStore {
         Ok((name, reply, payload))
     }
 
-    // ------------------------------------------------------ Eine benutzen
+    // ------------------------------------------------------ Using one
 
     fn lebende(&mut self, name: &str) -> Result<&mut Zeile, UnknownSession> {
         let now = (self.uhr)();
@@ -128,28 +122,25 @@ impl SessionStore {
             Some(z) => standing(z.made, z.last_used(now), now, z.proven, &limits) != LIVE,
         };
         if tot {
-            // Auf der Stelle fallen gelassen statt dem nächsten Fegen
-            // überlassen: sie kann nie wieder benutzt werden, und sie zu
-            // halten ließe einen Fremden einen Namen am Leben halten, indem
-            // er nach ihm fragt.
+            // Dropped at once: it can never be used again, and keeping it would let a
+            // stranger keep a name alive by asking for it.
             self.zeilen.remove(name);
             return Err(UnknownSession("this session has ended".into()));
         }
         Ok(self.zeilen.get_mut(name).unwrap())
     }
 
-    /// Ob eine Sitzung dieses Namens noch Nachrichten tragen kann. Der Socket
-    /// fragt, BEVOR er annimmt, damit ein Fremder mit erfundenem Namen an der
-    /// Tür abgewiesen wird statt auf einer Liste zu landen.
+    /// Whether a session of this name can still carry messages. The socket asks
+    /// BEFORE it accepts, so a stranger with an invented name is turned away at the
+    /// door and never comes on a list.
     pub fn is_live(&mut self, name: &str) -> bool {
         self.lebende(name).is_ok()
     }
 
-    /// Eine Nachricht öffnen.
+    /// Open a message.
     ///
-    /// **Der Zeitpunkt der Benutzung wird nur bei ERFOLG vermerkt.** Ein
-    /// Fremder, der einen Namen kennt und Rauschen schickt, darf diese Sitzung
-    /// nicht am Leben halten können.
+    /// **The time of use is noted only when it OPENS.** A stranger that knows a name
+    /// and sends noise must not be able to keep the session alive.
     pub fn unseal(&mut self, name: &str, ciphertext: &[u8], ad: &[u8])
         -> Result<Vec<u8>, SitzungsFehler>
     {
@@ -168,13 +159,12 @@ impl SessionStore {
         zeile.send.encrypt_with_ad(ad, plaintext).map_err(SitzungsFehler::Chiffre)
     }
 
-    /// Sagen, dass diese Sitzung eine Anfrage getragen hat, die bewiesen hat,
-    /// WER fragt. Von hier an weicht sie erst, wenn jeder Handschlag gewichen
-    /// ist.
+    /// Say that this session carried a request that showed WHO asks. From here on
+    /// it gives way only when every handshake has.
     ///
-    /// Getrennt von `unseal`, weil eine Nachricht zu öffnen beweist, dass
-    /// jemand die Schlüssel hält, nicht dass er ein KONTO hält. Das Zeichen
-    /// darin beweist das zweite, und nur die Schicht, die es liest, weiß es.
+    /// Apart from `unseal`: opening a message shows that somebody holds the keys,
+    /// not that they hold an ACCOUNT. The token inside shows the second, and only
+    /// the layer that reads it knows.
     pub fn prove(&mut self, name: &str) -> Result<(), UnknownSession> {
         self.lebende(name)?.proven = true;
         Ok(())
@@ -200,7 +190,7 @@ impl SessionStore {
         }
     }
 
-    // ------------------------------------------------------- Hauswirtschaft
+    // ------------------------------------------------------- Keeping house
 
     fn als_zeilen(&self, now: f64) -> Vec<Sitzung> {
         self.zeilen.iter().map(|(name, z)| Sitzung {
@@ -209,10 +199,9 @@ impl SessionStore {
     }
 }
 
-/// Was beim Benutzen einer Sitzung schiefgehen kann. Die zwei sind
-/// auseinandergehalten, weil der Dienst sie VERSCHIEDEN beantwortet: eine
-/// unbekannte Sitzung ist 410 und ein neuer Handschlag, eine unechte
-/// Nachricht ist 400 und die Sitzung überlebt sie.
+/// What can go wrong when a session is used. The service answers the two
+/// DIFFERENTLY: an unknown session is 410 and a new handshake, a message that
+/// does not open is 400, and the session survives it.
 #[derive(Debug)]
 pub enum SitzungsFehler {
     Unbekannt(UnknownSession),

@@ -3,22 +3,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Draht: hier trifft die Entscheidung auf die Leitung.
+//! The wire: here the decisions meet the network.
 //!
-//! Alles, was entschieden wird, steht in der Bibliothek und ist ohne Netz
-//! bezeugt. Hier steht nur, was ohne Netz nicht zu haben ist, und das ist
-//! genau die Stelle, an der Integrationsfehler leben:
+//! Everything that is decided stands in the library and is witnessed without a
+//! network. Here is only what cannot be had without one:
 //!
-//! - **Einen Körper von der Leitung lesen.** Ein Abbruch mitten im Körper und
-//!   ein Körper, der kürzer ist als angekündigt, sind nur hier zu erkennen.
-//!   `wege.rs` bekommt einen GANZEN Körper oder gar keinen.
-//! - **Den Aufstieg zur Leitung.** Die Kopfzeilen, der Schlüssel, das 101.
-//! - **Die Ansage zustellen.** `wege.rs` entscheidet, dass angesagt wird, und
-//!   legt die Ansage in die Antwort; wer sie wegträgt, ist hier.
+//! - **Reading a body.** One that breaks off, or is shorter than announced, can
+//!   only be told here. `wege.rs` gets a WHOLE body or none.
+//! - **The upgrade to a socket.** The headers, the key, the 101.
+//! - **Carrying an announcement away.** `wege.rs` puts it into the answer.
 //!
-//! **Kein `#[tokio::main]`:** das Merkmal `macros` ist nicht im Baum, weil es
-//! eine Crate kostet und genau eine Zeile spart. Die Laufzeit entsteht von
-//! Hand, und das ist ohnehin die ehrlichere Form, weil man sieht, was sie ist.
+//! **No `#[tokio::main]`:** the feature `macros` would bring a crate to save
+//! one line, so the runtime is built by hand.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -47,8 +43,8 @@ use maer_sync::protokoll::{Access, Art, Zeile};
 use maer_sync::store::{Store, DEFAULT_KEEP};
 use maer_sync::wege::{busy, read_settings, Anfrage, Ansage, Antwort, App, Step, GRENZE, PLAIN_WAYS};
 
-/// Ein Körper, der in einem Stück dasteht. Von Hand, weil `http-body-util`
-/// eine Aufnahme wäre (Regel 4) und die zwei Fälle hier zwanzig Zeilen sind.
+/// A body that is there in one piece. `http-body-util` would be a crate more
+/// for these lines.
 struct Voll(Option<Bytes>);
 
 impl Body for Voll {
@@ -61,14 +57,12 @@ impl Body for Voll {
     }
 }
 
-/// Der laufende Dienst: die Entscheidungen, und die Drähte, an denen jemand
-/// zuhört.
+/// The running service: the decisions, and the wires somebody listens on.
 struct Dienst {
     app: Mutex<App>,
-    /// Je offenem Horcher ein Weg hinaus, unter der Kennung, die der Horcher
-    /// selbst trägt. **Getrennt von der Ansageliste in `App`**, weil die dort
-    /// eine Entscheidung ist und das hier eine Leitung: wer beides in einen
-    /// Topf wirft, kann die Entscheidung nicht mehr ohne Netz prüfen.
+    /// A way out for every open listener, under the name the listener itself has.
+    /// **Apart from the list in `App`**: that one is a decision and can be checked
+    /// without a network, this one is a wire.
     draehte: Mutex<HashMap<String, UnboundedSender<Tat>>>,
     /// Memory for bodies, apart for callers that have shown who they are: what
     /// strangers send never takes the place of a signed-in device.
@@ -144,9 +138,7 @@ if that is your proxy, name it in {}, or all devices behind it count as one addr
     }
 }
 
-/// Eine Zeile auf stdout, sofort. Der Strom ist zeilenweise gepuffert, aber
-/// ein Betreiber, der `tail -f` liest, soll nicht darauf wetten muessen:
-/// das Leeren steht ausdruecklich da.
+/// A line to stdout, at once: whoever reads along does not wait for a buffer.
 fn zeile_schreiben(zeile: &str) {
     use std::io::Write;
     let aus = std::io::stdout();
@@ -167,7 +159,7 @@ fn zugriff_schreiben(von: &str, method: &str, pfad: &str, status: u16, grund: &s
     zeile_ausgeben(&line, beginn);
 }
 
-/// One decided line with its time, and an access with how long it took.
+/// One line with its time, and an access with how long it took.
 fn zeile_ausgeben(z: &Zeile, beginn: std::time::Instant) {
     let dauer = if z.art == Art::Zugriff {
         format!(" ms={}", beginn.elapsed().as_millis())
@@ -175,18 +167,9 @@ fn zeile_ausgeben(z: &Zeile, beginn: std::time::Instant) {
     zeile_schreiben(&format!("{} {} maer.sync {}{}", clock::stamp(), z.stufe.name(), z.satz, dauer));
 }
 
-/// Die Befehle des Betreibers, und `serve` als Vorgabe ohne Befehl.
+/// The commands of the operator, and `serve` as the default without one.
 ///
-/// Von Hand zerlegt statt mit einer Crate: es sind fuenf Befehle und zwei
-/// Schalter, und eine Abhaengigkeit dafuer waere mehr, als die Frage wert
-/// ist. Namen, Argumente und **Ausgaenge** sind die der Python-Fassung,
-/// gemessen in `vektoren/befehle.json`.
-///
-/// **Was NICHT nachgebaut wird und warum:** bei einem fehlenden Argument
-/// antwortet dort `argparse` mit einem Wortlaut, der den Python-Aufruf nennt.
-/// Diese Fassung nennt ihren eigenen Aufruf und trifft denselben Ausgang; die
-/// Tafel haelt diese zwei Faelle als `satz_von: argparse` fest, damit der
-/// Unterschied benannt ist und nicht stillschweigend uebergangen wird.
+/// Names, arguments and **exit codes** are fixed in `vektoren/befehle.json`.
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let wort = |i: usize| args.get(i).map(|s| s.as_str());
@@ -209,9 +192,7 @@ fn main() -> std::process::ExitCode {
                 befehle::befehl_key(hat("--adopt"), hat("--new")) as u8);
         }
         Some("--help") | Some("-h") | Some("help") => {
-            // Wie drueben: die Form nennen und mit 0 gehen, nicht dienen.
-            // Der gefaehrliche Fall waere, dass `--help` versehentlich den
-            // Dienst startet.
+            // Name the form and leave with 0. It must never start the service.
             println!("usage: maer-sync [serve|backup <copy.sqlite>|account <owner>|\
 account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]");
             println!();
@@ -237,8 +218,8 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
 
     let wo = std::env::var("MAER_SYNC_DB").unwrap_or_else(|_| "maer-sync.sqlite".into());
     let adresse = std::env::var("MAER_SYNC_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
-    // Vor allem anderen: eine unlesbare Liste haelt den Start an, statt still
-    // kuerzer zu werden (siehe `versuche::vertraute_aus`).
+    // Before everything else: a list that cannot be read stops the start instead
+    // of growing shorter silently (see `versuche::vertraute_aus`).
     let vertraut = match maer_sync::versuche::vertraute_aus(
         std::env::var(maer_sync::versuche::VERTRAUT_VAR).ok().as_deref())
     {
@@ -256,11 +237,9 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
             return std::process::ExitCode::from(2);
         }
     };
-    // Die Kennung wird HIER geöffnet und nicht in `App`: eine zu machen ist
-    // eine Entscheidung mit Folgen für jedes Gerät, also gehört sie dorthin,
-    // wo ein Dienst absichtlich zusammengesetzt wird. Eine Weigerung wird
-    // nicht verschluckt: ein Dienst, der nicht sagen kann, wer er ist, darf
-    // nicht hochkommen.
+    // The identity is opened HERE and not in `App`: making one has consequences
+    // for every device, so it belongs where a service is put together on purpose. A
+    // service that cannot say who it is must not come up.
     let pfad = key_path(Some(&wo));
     let (privat, abdruck) = match open_identity(&mut laden, &pfad) {
         Ok(k) => k,
@@ -349,8 +328,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
                 let dienen = service_fn(move |anfrage| {
                     bedienen(Arc::clone(&dienst), anfrage, von.clone(), Arc::clone(&place))
                 });
-                // `with_upgrades`, sonst endet die Verbindung mit der
-                // 101-Antwort und der Aufstieg kommt nie an.
+                // Without `with_upgrades` the connection would end with the 101.
                 if let Err(e) = http1::Builder::new()
                     .timer(TokioTimer::new())
                     .header_read_timeout(load::HEAD_WAIT)
@@ -358,7 +336,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
                     .with_upgrades()
                     .await
                 {
-                    // Ein Rufer, der einfach geht, ist kein Fehler des Wirts.
+                    // A caller that simply leaves is no fault of the host.
                     let text = e.to_string();
                     if !text.contains("closed") && !text.contains("reset") {
                         eprintln!("connection from {}: {text}", wer.ip());
@@ -369,8 +347,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
     })
 }
 
-/// Eine Anfrage von der Leitung. Erst der Aufstieg, dann die gewöhnlichen
-/// Wege.
+/// A request from the wire. The upgrade first, then the ordinary paths.
 async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, connection: Arc<Place>)
     -> Result<Response<Voll>, Infallible>
 {
@@ -465,14 +442,11 @@ fn hinaus(gab: Antwort) -> Response<Voll> {
     for (k, v) in &gab.headers {
         bau = bau.header(k.as_str(), v.as_str());
     }
-    bau.body(Voll(Some(Bytes::from(gab.body)))).expect("die Antwort ist wohlgeformt")
+    bau.body(Voll(Some(Bytes::from(gab.body)))).expect("the answer is well formed")
 }
 
-/// Die Sätze der abgebrochenen und der zu grossen Körper, je Weg.
-///
-/// Sie stehen HIER und nicht in `wege.rs`, weil nur hier auffallen kann, dass
-/// ein Körper unvollständig ist. Sie sind wörtlich die der Python-Fassung, und
-/// der Weg entscheidet, welcher es ist.
+/// The sentences for a body that broke off or was too large, by path. They
+/// stand HERE because only here it can be noticed.
 fn satz_unvollstaendig(pfad: &str) -> (&'static str, &'static str) {
     match pfad {
         "/v1/session" | "/v2/session" => ("reason", "the handshake broke off mid request"),
@@ -496,10 +470,10 @@ fn einfach(status: u16, (feld, satz): (&str, &str)) -> Response<Voll> {
         .header("content-type", "application/json")
         .header("content-length", koerper.len().to_string())
         .body(Voll(Some(Bytes::from(koerper))))
-        .expect("die Antwort ist wohlgeformt")
+        .expect("the answer is well formed")
 }
 
-// ------------------------------------------------------------ Der Aufstieg
+// ------------------------------------------------------------ The upgrade
 
 fn ist_aufstieg(kopfzeilen: &std::collections::BTreeMap<String, String>) -> bool {
     let sagt = |name: &str, wort: &str| kopfzeilen.get(name)
@@ -508,12 +482,11 @@ fn ist_aufstieg(kopfzeilen: &std::collections::BTreeMap<String, String>) -> bool
     sagt("upgrade", "websocket") && sagt("connection", "upgrade")
 }
 
-/// Die 101 bauen und den Horcher hinter der Verbindung starten.
+/// Build the 101 and start the listener behind the connection.
 ///
-/// **Der Horcher wird eröffnet, BEVOR die 101 hinausgeht**, und das ist keine
-/// Feinheit: die Entscheidung, ob dieser Rufer überhaupt zuhören darf, fällt
-/// im Klaren vor dem Annehmen. Fällt sie gegen ihn, steigt hier gar nichts
-/// auf, und er bekommt seine Zahl statt einer offenen Leitung.
+/// **The listener is opened BEFORE the 101 goes out**: whether this caller may
+/// listen at all is decided before accepting. If not, nothing is upgraded, and
+/// it gets its status and no open wire.
 fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
               kopfzeilen: std::collections::BTreeMap<String, String>, _von: String,
               held: (Arc<Place>, Option<Place>), beginn: std::time::Instant)
@@ -526,13 +499,10 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
     };
 
     let (mut horcher, taten) = dienst.decide(beginn, |app| app.horcher_oeffnen(&pfad, &kopfzeilen, Some(&_von)));
-    // Eine Abweisung reist als Schliesscode, und ohne Aufstieg gibt es keine
-    // Leitung, auf der er reisen könnte. Also sagt es der Status: dieselbe
-    // Entscheidung, nur in der Sprache, die vor dem Aufstieg gilt.
+    // A refusal travels as a close code, and without the upgrade there is no wire
+    // for one. The status says it instead.
     if let Some(Tat::Schliessen(code)) = taten.first() {
-        // Der Status ist die 403, die vor dem Aufstieg gilt; der Grund ist der
-        // Schliesscode, den der Rufer NICHT sieht (gemessen: uvicorn
-        // verschluckt ihn). Hier steht er, damit der Betreiber ihn hat.
+        // The caller never sees the close code, so it stands in the log.
         let refused = abgewiesener_aufstieg(*code);
         zugriff_schreiben(&_von, "GET", &pfad, refused.status().as_u16(),
                           &format!("{} code={code}", grund_fuer(*code)), beginn);
@@ -562,11 +532,10 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
             Some(WebSocketConfig::default()
                 .max_message_size(Some(load::SMALL_BODY)).max_frame_size(Some(load::SMALL_BODY)))).await;
 
-        // **Zwei Aufgaben statt `select!`.** Die eine haelt die Schreibseite
-        // und leert den Kanal, die andere liest und legt hinein, was daraus
-        // folgt. Damit gibt es genau einen Schreiber, die Reihenfolge der
-        // Worte auf der Leitung ist die des Kanals, und das Merkmal `macros`
-        // (eine Crate fuer eine Zeile) bleibt draussen.
+        // **Two tasks instead of `select!`**, which would take the feature `macros`.
+        // One holds the writing side and empties the channel, the other reads and
+        // puts in what follows from it. So there is exactly one writer, and the order
+        // on the wire is the order of the channel.
         use futures_util::StreamExt;
         let (mut schreibt, mut liest) = leitung.split();
         let von_s = von_h.clone();
@@ -574,8 +543,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
             use futures_util::SinkExt;
             while let Some(tat) = vom_dienst.recv().await {
                 let nachricht = match tat {
-                    // Das Annehmen geschah eine Schicht tiefer: die 101 ging
-                    // hinaus, bevor der Aufstieg ueberhaupt begann.
+                    // That was the 101, which has gone out already.
                     Tat::Annehmen => continue,
                     Tat::SendeText(t) => Message::Text(t.into()),
                     Tat::SendeBytes(b) => Message::Binary(b.into()),
@@ -596,8 +564,8 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
             let _ = schreibt.close().await;
         });
 
-        // Das Verbinden ist fuer die Maschine ein eigenes Wort: erst danach
-        // steht der Horcher auf der Ansageliste.
+        // The connection is a word of its own for the machine: only after it the
+        // listener is on the list.
         let taten = mitschrift.decide(beginn, |app| app.horcher_wort(&mut horcher, Wort::Verbunden));
         for tat in taten {
             let _ = an_den_draht.send(tat);
@@ -625,7 +593,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
                 Ok(Message::Binary(b)) => Wort::Bytes(b.to_vec()),
                 Ok(Message::Text(t)) => Wort::Text(t.to_string()),
                 Ok(Message::Close(_)) => Wort::Getrennt,
-                // Steuerworte beantwortet die Leitung selbst.
+                // The WebSocket itself answers control frames.
                 Ok(_) => continue,
             };
             let fertig = wort == Wort::Getrennt;
@@ -639,8 +607,8 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
                 break;
             }
         }
-        // Beide Haelften des Kanals fallen lassen, sonst wartet der Schreiber
-        // ewig auf ein Wort, das nicht mehr kommt.
+        // Drop both halves of the channel, or the writer waits forever for a word that
+        // does not come.
         drop(an_den_draht);
         aufraeumen(&mitschrift, &mut horcher, &id);
         zeile_schreiben(&format!("{} INFO maer.sync socket closed from={von_h}", clock::stamp()));
@@ -655,11 +623,10 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         .header("connection", "Upgrade")
         .header("sec-websocket-accept", accept_key(&schluessel))
         .body(Voll(None))
-        .expect("die Antwort ist wohlgeformt")
+        .expect("the answer is well formed")
 }
 
-/// Einen Horcher von beiden Listen nehmen: von der Ansageliste der
-/// Entscheidung und von den Draehten des Transports.
+/// Take a listener off both lists: the announcements of `App` and the wires.
 fn aufraeumen(dienst: &Dienst, horcher: &mut maer_sync::horcher::Horcher, id: &str) {
     {
         let mut app = dienst.app.lock().unwrap();
@@ -668,40 +635,18 @@ fn aufraeumen(dienst: &Dienst, horcher: &mut maer_sync::horcher::Horcher, id: &s
     dienst.draehte.lock().unwrap().remove(id);
 }
 
-/// Ein abgewiesener Aufstieg, GENAU wie die Python-Aufstellung ihn abweist.
-///
-/// **Gemessen, nicht angenommen** (18.09.2026, Fassung 5 aus `main` unter
-/// uvicorn 0.53.0 in eigener venv): ein `websocket.close` VOR dem `accept`
-/// wird zu `403` mit LEEREM Koerper, bei jedem Grund gleich, ob falscher Weg,
-/// fehlendes Zeichen, unbekanntes Zeichen oder erfundene Sitzung. Der
-/// Schliesscode, den unser Python-Code sehr wohl setzt, geht also im SERVER
-/// verloren, nicht bei uns.
-///
-/// **Was NICHT nachgebildet wird, und warum.** Die zwei gemessenen
-/// uvicorn-Fassungen antworten verschieden: 0.52.4 schickt `Connection:
-/// close`, `Content-Type: text/plain` und eine Grundphrase, 0.53.0 nur
-/// `content-length: 0`. Stabil ist allein **Status und leerer Koerper**; der
-/// Rest ist Zierrat dessen, der serviert, und ihn nachzubauen hiesse, sich an
-/// eine Fassung eines fremden Servers zu binden.
-///
-/// **Warum ueberhaupt nachgebildet statt verbessert.** Eine feiner
-/// unterscheidende Antwort (404, 401, 426, 410) waere nuetzlicher und stand
-/// hier auch kurz. Sie macht die zwei Umsetzungen aber von aussen
-/// UNTERSCHEIDBAR, und genau das soll dieser Bau nicht; ausserdem liest die
-/// App den Status heute gar nicht. Die bessere Auskunft ist nicht verworfen,
-/// sondern an die richtige Stelle verschoben: sie gehoert in den VERTRAG,
-/// dann machen es beide Seiten.
+/// A refused upgrade: `403` with an EMPTY body, whatever the reason. The
+/// contract describes it so, and the app does not read the status; a finer
+/// answer would have to stand in the contract first.
 fn abgewiesener_aufstieg(code: u16) -> Response<Voll> {
-    // `content-length: 0` ist nicht Zierrat, sondern noetig: ohne sie waehlt
-    // hyper `chunked` und schickt die Abschlussmarke, also fuenf Byte auf der
-    // Leitung, wo uvicorn null schickt. Gemessen, nicht vermutet.
-    // A store that did not answer refused nobody, and 403 here means "not
-    // authorized".
+    // Without `content-length: 0` hyper would choose `chunked` and send five bytes
+    // for an empty body. A store that did not answer refused nobody, and 403 here
+    // means "not authorized".
     let bau = if code == maer_sync::horcher::FAILED { Response::builder().status(500) }
               else { Response::builder().status(403) };
     bau.header("content-length", "0")
         .body(Voll(None))
-        .expect("die Antwort ist wohlgeformt")
+        .expect("the answer is well formed")
 }
 
 fn grund_fuer(code: u16) -> &'static str {

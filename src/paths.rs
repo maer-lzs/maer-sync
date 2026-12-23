@@ -3,22 +3,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Einen Anfragepfad lesen, ohne zu wissen, was davon etwas bedeutet.
+//! Read a request path without knowing what any of it means.
 //!
-//! Der Dienst prueft die FORM einer Sorte und eines Bereichs, nie die
-//! Zugehoerigkeit. Eine Liste der fuenf bekannten Sorten wuerde Unsinn
-//! abweisen, machte aber "eine sechste Sorte" zu einem Dienst-Update, und die
-//! Forderung ist, dass der Dienst so wenig wie moeglich versteht.
-//!
-//! Die Python-Seite schreibt die zwei Formen als Regex. Hier stehen sie als
-//! Zeichenpruefung, weil keine Regex-Crate abgenommen ist und eine dafuer zu
-//! holen mehr waere als die Frage wert ist. Die Formen sind klein genug, dass
-//! man sie ohne Muster lesen kann, und die Vektoren halten beide Seiten gleich.
+//! The service checks the FORM of a kind and of a scope, never whether it knows
+//! them: a list of the known kinds would make every new one an update of the
+//! service.
 
 pub const VERSION: &str = "v1";
 
-/// Kurz, klein geschrieben, ohne Satzzeichen ausser einem Strich: erstes
-/// Zeichen a bis z, danach bis zu 31 weitere aus a bis z, 0 bis 9 und Strich.
+/// Short, lower case, no punctuation but a dash: a letter from a to z, then up
+/// to 31 more of a to z, 0 to 9 and dash.
 fn ist_name(s: &str) -> bool {
     let b = s.as_bytes();
     if b.is_empty() || b.len() > 32 { return false; }
@@ -26,8 +20,8 @@ fn ist_name(s: &str) -> bool {
     b[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
-/// Ein Bereich ist heute eine Geraetekennung, darf also mehr Formen tragen und
-/// darf fehlen. Er darf nur nicht lang genug sein, um eine Ladung zu sein.
+/// A scope is the name of a device today, so it may take more forms and may be
+/// missing. It must only not be long enough to carry a load.
 fn ist_bereich(s: &str) -> bool {
     if s.len() > 64 { return false; }
     s.as_bytes().iter().all(|c| {
@@ -47,22 +41,20 @@ fn sorte_aus(path: &str, mitte: &str) -> Option<String> {
     if ist_name(parts[2]) { Some(parts[2].to_string()) } else { None }
 }
 
-/// Aus einem Dokumentpfad die Sorte, oder None, wenn es keiner ist.
-///
-/// None statt eines Fehlers: ein nicht passender Pfad ist eine 404, und das
-/// ist eine gewoehnliche Antwort und kein Fehler.
+/// The kind of a document path, or None when it is none. A path that does not
+/// fit is an ordinary 404 and no error.
 pub fn parse_document_path(path: &str) -> Option<String> {
     sorte_aus(path, "doc")
 }
 
-/// Aus einem Listenpfad die Sorte. Die Liste gibt Namen und Fassungen zurueck,
-/// nie Koerper, damit der Dienst weiter nichts darueber lernt, was er haelt.
+/// The kind of a listing path. A listing gives names and versions, never
+/// bodies.
 pub fn parse_listing_path(path: &str) -> Option<String> {
     sorte_aus(path, "docs")
 }
 
-/// Ob ein Bereich als Adresse taugt. Der leere Bereich ist der gewoehnliche
-/// Fall: ein Dokument, das nicht je Geraet liegt, hat einen.
+/// Whether a scope is fit for an address. The empty one is the ordinary case: a
+/// document that is not kept per device has it.
 pub fn valid_scope(scope: Option<&str>) -> bool {
     ist_bereich(scope.unwrap_or(""))
 }

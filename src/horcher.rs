@@ -3,28 +3,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 5: der Horcher, als Zustandsmaschine.
+//! The listener as a state machine: **words in, deeds out.** Whoever checks it
+//! needs no network.
 //!
-//! Die Ansage ist das, was einen eigenen Dienst lohnt: die Uebernahme muss ein
-//! gesperrtes, spielendes Geraet erreichen, und ein stiller Push tut das
-//! messbar nicht. Deshalb ist dieser Teil kein Beiwerk, und deshalb steht er
-//! hier als Maschine und nicht als Schleife um einen Socket: **Woerter herein,
-//! Taten hinaus.** Wer ihn pruefen will, braucht kein Netz.
+//! A failure is answered with a NUMBER and nothing else, so the numbers are
+//! fixed in `vektoren/horcher.json`.
 //!
-//! Der Dienst antwortet hier im Fehlerfall mit einer ZAHL und sonst nichts.
-//! Ein falscher Schliesscode ist auf dem Geraet von keinem anderen zu
-//! unterscheiden, also steht die Tabelle in `vektoren/horcher.json`, an der
-//! Python-Fassung gemessen.
-//!
-//! **Die Asymmetrie ist die Sache, nicht ein Detail.** Ein Horcher im Klaren
-//! wird VOR dem Annehmen geschlossen, wenn sein Zeichen nicht taugt: erst
-//! anzunehmen und dann zu schliessen setzte einen Fremden so lange auf die
-//! Ansageliste, wie das dauert. Ein versiegelter Horcher kann das nicht, weil
-//! das Zeichen in der Aufstiegsanfrage nicht reisen kann (sie ist das eine
-//! Ungesiegelte auf diesem Weg). Er nimmt also erst an, verlangt als ERSTES
-//! Wort einen versiegelten Rahmen mit dem Zeichen, und kommt erst dann auf die
-//! Liste. Ein Fremder mit erfundenem Sitzungsnamen wird trotzdem vor dem
-//! Annehmen abgewiesen.
+//! **The two kinds are let in at different moments.** A listener in the clear
+//! is closed BEFORE it is accepted when its token is no good: accepting it first
+//! would put a stranger on the list of announcements for that long. A sealed
+//! one cannot be judged there, because the request for the upgrade is not
+//! sealed and the token must not travel in it. So it is accepted, has to send a
+//! sealed frame with the token as its FIRST word, and only then comes on the
+//! list. A session that does not exist is still turned away before that.
 
 use std::collections::BTreeMap;
 
@@ -34,24 +25,24 @@ use crate::protokoll::{woher, Zeile};
 use crate::sitzungsladen::SitzungsFehler;
 use crate::wege::{store_failed, Ansage, App};
 
-/// Der Weg, auf dem angesagt wird. Der einzige.
+/// The one path announcements travel on.
 pub const WEG: &str = "/v1/changes";
 
-/// Nicht dieser Weg.
+/// Not this path.
 pub const NICHT_DER_WEG: u16 = 4004;
-/// Kein Zeichen, oder eines, das niemandem gehoert.
+/// No token, or one that belongs to nobody.
 pub const NICHT_BERECHTIGT: u16 = 4401;
-/// Dieser Dienst spricht nur innerhalb einer Sitzung.
+/// This service speaks only inside a session.
 pub const NUR_INNEN: u16 = 4426;
-/// Diese Sitzung gibt es nicht mehr.
+/// There is no such session any more.
 pub const SITZUNG_ZU_ENDE: u16 = 4410;
-/// Das war kein versiegelter Rahmen.
+/// That was no sealed frame.
 pub const KEIN_RAHMEN: u16 = 4400;
-/// The service could not decide, because its store did not answer. The code
+/// The service could not judge, because its store did not answer. The code
 /// WebSocket itself has for that; it says nothing about the token.
 pub const FAILED: u16 = 1011;
 
-/// Was von der Leitung hereinkommt.
+/// What comes in from the wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wort {
     Verbunden,
@@ -60,8 +51,8 @@ pub enum Wort {
     Getrennt,
 }
 
-/// Was hinausgeht. Wer sie wegtraegt, spricht das Protokoll; diese Maschine
-/// nicht.
+/// What goes out. Whoever carries it speaks the protocol; this machine does
+/// not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tat {
     Annehmen,
@@ -71,8 +62,7 @@ pub enum Tat {
 }
 
 impl Tat {
-    /// Der ASGI-Name der Tat. Nur damit die gemessenen Vektoren und diese
-    /// Maschine dieselbe Sprache sprechen.
+    /// The name of the deed in `vektoren/horcher.json`.
     pub fn art(&self) -> &'static str {
         match self {
             Tat::Annehmen => "websocket.accept",
@@ -82,12 +72,12 @@ impl Tat {
     }
 }
 
-/// Wie ein Horcher seine Ansage bekommen will.
+/// How a listener wants its announcement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Zustellart {
-    /// Als Text, wie die aelteren Geraete es kennen.
+    /// As text, the way older devices know it.
     Klar,
-    /// Versiegelt in DIESER Sitzung.
+    /// Sealed in THIS session.
     Versiegelt(String),
 }
 
@@ -103,20 +93,20 @@ pub struct Listening {
 enum Zustand {
     /// Abgewiesen, bevor irgendetwas geschah.
     Zu,
-    /// Wartet auf das Verbinden, danach wird angenommen und eingetragen.
+    /// Waits for the connection; is then accepted and put on the list.
     WartetImKlaren,
-    /// Wartet auf das Verbinden, danach wird angenommen, aber NICHT
-    /// eingetragen: es fehlt noch der erste versiegelte Rahmen.
+    /// Waits for the connection; is then accepted but NOT put on the list, because
+    /// the first sealed frame is still missing.
     WartetVersiegelt,
-    /// Angenommen, wartet auf den ersten versiegelten Rahmen.
+    /// Accepted, waits for the first sealed frame.
     WartetAufDenErstenRahmen,
-    /// Auf der Liste.
+    /// On the list.
     Offen,
 }
 
 pub struct Horcher {
     zustand: Zustand,
-    /// Woher der Rufer kommt, fuer die Protokollzeilen nach dem Annehmen.
+    /// Where the caller comes from, for the lines of the log after the upgrade.
     von: String,
     /// The name of this listener on the list: a count, so no two are ever the
     /// same. It never leaves the service, so nobody has to be unable to guess it.
@@ -133,17 +123,13 @@ impl Horcher {
 }
 
 impl App {
-    /// Einen Horcher eroeffnen. Die Abweisungen fallen HIER, vor dem ersten
-    /// Wort: in der Python-Fassung steht das Schliessen ebenso vor dem
-    /// `receive`, und das ist kein Zufall, sondern der Punkt.
+    /// Open a listener. Refusals happen HERE, before the first word.
     pub fn horcher_oeffnen(&mut self, pfad: &str, kopfzeilen: &BTreeMap<String, String>,
                            client: Option<&str>)
         -> (Horcher, Vec<Tat>)
     {
-        // Die Quelle kommt als Argument, nicht aus einer Kopfzeile. Eine
-        // Kopfzeile schreibt der RUFER, und eine Protokollzeile, deren
-        // Herkunftsfeld der Rufer selbst setzen kann, ist keine Auskunft
-        // ueber ihn, sondern eine von ihm.
+        // The source comes as an argument and not out of a header: the CALLER writes
+        // the headers, and could name any origin there.
         let von = woher(client);
         self.listeners_opened += 1;
         let id = self.listeners_opened.to_string();
@@ -168,7 +154,7 @@ impl App {
         if !self.plain_ways {
             return zu(NUR_INNEN);
         }
-        // Ein unberechtigter Socket wird geschlossen, BEVOR er angenommen ist.
+        // A socket without the right is closed BEFORE it is accepted.
         let header = kopfzeilen.get("authorization").map(|s| s.as_str());
         let caller = match self.store.caller(header) {
             Ok(c) => c,
@@ -187,7 +173,7 @@ impl App {
         }, vec![])
     }
 
-    /// Ein Wort von der Leitung, und was daraus folgt.
+    /// A word from the wire, and what follows from it.
     pub fn horcher_wort(&mut self, h: &mut Horcher, wort: Wort) -> Vec<Tat> {
         match (h.zustand, &wort) {
             (Zustand::Zu, _) => vec![],
@@ -201,15 +187,15 @@ impl App {
                 h.zustand = Zustand::WartetAufDenErstenRahmen;
                 vec![Tat::Annehmen]
             }
-            // Irgendetwas anderes als ein Verbinden ist kein Anfang. Die
-            // Python-Fassung kehrt dann wortlos zurueck, ohne zu schliessen.
+            // Anything but a connection is no beginning. Nothing was accepted, so there
+            // is nothing to close.
             (Zustand::WartetImKlaren, _) | (Zustand::WartetVersiegelt, _) => {
                 h.zustand = Zustand::Zu;
                 vec![]
             }
 
             (Zustand::WartetAufDenErstenRahmen, Wort::Bytes(roh)) => {
-                let name = h.sitzung.clone().expect("versiegelt heisst: mit Sitzung");
+                let name = h.sitzung.clone().expect("a sealed listener has a session");
                 let klar = match self.sessions.unseal(&name, roh, b"") {
                     Ok(k) => k,
                     Err(SitzungsFehler::Unbekannt(_)) => return Self::schliessen(h, SITZUNG_ZU_ENDE),
@@ -246,9 +232,7 @@ impl App {
                 self.enter(h, Zustellart::Versiegelt(name));
                 vec![]
             }
-            // Ein erstes Wort, das keine Bytes ist, ist kein versiegelter
-            // Rahmen. Text faellt hier hinein, und das ist Absicht: ein
-            // Horcher innerhalb einer Sitzung spricht nur versiegelt.
+            // Text is no sealed frame: a listener inside a session speaks only sealed.
             (Zustand::WartetAufDenErstenRahmen, Wort::Text(_)) =>
                 Self::schliessen(h, KEIN_RAHMEN),
             (Zustand::WartetAufDenErstenRahmen, Wort::Getrennt) => {
@@ -261,9 +245,8 @@ impl App {
                 self.horcher_austragen(h);
                 vec![]
             }
-            // Der Klient hat auf diesem Weg nichts zu sagen. Was er schickt,
-            // wird NICHT gelesen statt gelesen und verworfen: ein Kanal, der
-            // nur ansagt, laesst sich nicht zu etwas anderem ueberreden.
+            // A device has nothing to say on this path. What it sends anyway is dropped
+            // without a look at it.
             (Zustand::Offen, _) => vec![],
         }
     }
@@ -288,8 +271,7 @@ impl App {
         vec![Tat::Schliessen(grund)]
     }
 
-    /// Einen Horcher von der Liste nehmen. Auch aufzurufen, wenn die Leitung
-    /// von sich aus weg ist.
+    /// Take a listener off the list, also when the wire has gone by itself.
     pub fn horcher_austragen(&mut self, h: &mut Horcher) {
         if let Some(besitzer) = &h.besitzer {
             self.leave(besitzer, &h.id);

@@ -3,30 +3,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Scheibe 4: die Wege, und der Tunnel durch sie hindurch.
+//! The paths, and the tunnel through them.
 //!
-//! **Der ganze Dienst ist hier eine Funktion von einer Anfrage auf eine
-//! Antwort.** Kein Socket, keine Laufzeit, keine Uhr außer der, die der
-//! Sitzungsladen hält. Die Python-Fassung begründet dasselbe über ASGI: eine
-//! Anwendung, die ein aufrufbares Ding mit drei Argumenten ist, lässt sich
-//! ohne alles fahren. Hier ist es ein Methodenaufruf, und damit fällt auch
-//! die Attrappe weg, mit der Python eine innere Anfrage als ASGI-Umgebung
-//! nachbaut: eine Anfrage INNEN ist dieselbe `Anfrage` wie eine von außen,
-//! nur mit `innen: true`.
+//! **The whole service is a function here, from a request to an answer.** No
+//! socket, no runtime, and no clock but the ones handed in. A request from
+//! INSIDE a session is the same `Anfrage` as one from outside, only with
+//! `innen: true`.
 //!
-//! Zwei Dinge liegen mit Absicht NICHT hier, weil sie zum Transport gehören:
+//! Two things belong to the transport and are not here:
 //!
-//! - **Einen Körper von der Leitung lesen.** Ein Abbruch mitten im Körper und
-//!   ein Körper, der kürzer ist als angekündigt, sind dort zu erkennen, wo die
-//!   Bytes ankommen. Was hier ankommt, ist ein ganzer Körper. Die eine
-//!   Ausnahme ist die ANGEKÜNDIGTE Länge: steht `content-length` in den
-//!   Kopfzeilen und passt nicht, ist das auch hier noch zu sehen, und ein
-//!   Schrieb wird dafür abgewiesen.
-//! - **Die Ansage abschicken.** Eine angenommene Schreibung legt ihre Ansage
-//!   in die Antwort, und wer die Antwort wegträgt, trägt auch sie weg. Das ist
-//!   der Unterschied zur Python-Fassung, wo der Weg selbst sendet: dieselben
-//!   Empfänger, dieselbe Nachricht, aber die Entscheidung bleibt prüfbar,
-//!   ohne dass ein Socket existiert.
+//! - **Reading a body from the wire.** One that breaks off can only be told
+//!   where the bytes arrive. What gets here is a whole body. The one exception
+//!   is the ANNOUNCED length: when `content-length` is there and does not fit, a
+//!   write is refused for it here too.
+//! - **Sending an announcement.** An accepted write puts its announcement into
+//!   the answer, and whoever carries the answer away carries that away too.
 
 use std::collections::BTreeMap;
 
@@ -43,18 +34,15 @@ use crate::versuche::Entry;
 
 use serde_json::{json, Value};
 
-/// Schutz des Wirts, KEINE Decke für Daten: ein Körper darüber wird mit 413
-/// abgewiesen, bevor er ganz im Speicher liegt. Das Schrumpf-Tor schützt die
-/// Daten; das hier schützt die Maschine vor einem kaputten Träger. Mit Absicht
-/// großzügig, und je Aufstellung zu setzen.
+/// A guard for the host and NOT a cap on data: a body above it is refused with
+/// 413 before the whole of it is in memory.
 pub const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
-/// Ob die fünf älteren Wege AUSSERHALB einer Sitzung noch antworten. An in der
-/// Vorgabe, damit Geräte, die nur die einfachen Wege sprechen, weiter
-/// abgleichen, bis sie erneuert sind.
+/// Whether the five older paths still answer OUTSIDE a session. On by default,
+/// so devices that speak only those keep up until they are updated.
 pub const PLAIN_WAYS: &str = "MAER_SYNC_PLAIN_WAYS";
 
-/// Wie der Wirt seine Koerpergrenze nennt.
+/// How the operator sets the largest body.
 pub const GRENZE: &str = "MAER_SYNC_MAX_BODY_BYTES";
 
 /// The settings of the environment as the service reads them.
@@ -95,9 +83,8 @@ pub fn read_settings(plain: Option<&str>, limit: Option<&str>) -> Settings {
     Settings { plain_ways, max_body_bytes, unread }
 }
 
-/// Eine Anfrage, von außen oder von innen. `innen` ist die einzige Stelle, an
-/// der die beiden sich unterscheiden, und sie wird nie von der Leitung
-/// gelesen: sie wird gesetzt, wenn eine Sitzung sie entsiegelt hat.
+/// A request, from outside or from inside. `innen` is never read from the
+/// wire: it is set when a session has unsealed the request.
 #[derive(Debug, Clone, Default)]
 pub struct Anfrage {
     pub method: String,
@@ -107,13 +94,13 @@ pub struct Anfrage {
     pub body: Vec<u8>,
     pub innen: bool,
     pub client: Option<String>,
-    /// Der Name der Sitzung, aus der diese Anfrage entsiegelt wurde. Nur
-    /// fuer die Zugriffszeile; die Entscheidung liest ihn nicht.
+    /// The name of the session this request was unsealed from. Only for the line of
+    /// the log.
     pub sitzung: Option<String>,
-    /// Die Adresse, fuer die die Versuchsgrenze zaehlt. Aussen leer: dann
-    /// kommt sie aus der Gegenstelle und `X-Real-IP` (`versuche::adresse_aus`).
-    /// Innen traegt sie die Adresse des UMSCHLAGS, und nie eine Kopfzeile aus
-    /// dem versiegelten Rahmen: die schreibt der Rufer selbst.
+    /// The address the limit on attempts counts for. Empty for a request from
+    /// outside: then it comes from the peer and `X-Real-IP`
+    /// (`versuche::adresse_aus`). Inside it is the address of the ENVELOPE and never
+    /// a header of the sealed frame, which the caller writes.
     pub adresse: Option<String>,
 }
 
@@ -129,8 +116,8 @@ impl Anfrage {
     pub fn von_innen(mut self) -> Self { self.innen = true; self }
 }
 
-/// Was jemandem zu sagen ist, der zuhört. Die Antwort trägt sie; der Transport
-/// schickt sie ab.
+/// What there is to say to somebody who listens. The answer carries it, the
+/// transport sends it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ansage {
     pub owner: String,
@@ -154,7 +141,7 @@ impl Antwort {
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_str())
     }
-    /// Der Körper als JSON, oder nichts. Für Zeugen.
+    /// The body as JSON, or nothing.
     pub fn als_json(&self) -> Option<Value> { serde_json::from_slice(&self.body).ok() }
     pub fn grund(&self) -> Option<String> {
         self.als_json()?.get("reason")?.as_str().map(|s| s.to_string())
@@ -178,8 +165,7 @@ fn grund(status: u16, satz: &str) -> Antwort {
     als_json(status, json!({ "reason": satz }), vec![])
 }
 
-/// Eine Antwort ohne Koerper. Fuer die Faelle, in denen die Python-Fassung
-/// gar nicht antwortet und das Geraet die Antwort des SERVERS sieht.
+/// An answer without a body.
 fn leer(status: u16) -> Antwort {
     antwort(status, "application/json", Vec::new(), vec![])
 }
@@ -218,7 +204,7 @@ fn katalog_zeile(s: &crate::katalog::Stored, delta: bool, unlesbar: &mut Vec<Str
     z
 }
 
-/// The host is full for the moment. Nothing was decided about the request.
+/// The host is full for the moment. Nothing has been judged about the request.
 pub fn busy() -> Antwort {
     als_json(503, json!({ "reason": "this service is busy; ask again shortly" }),
              vec![("retry-after".into(), BUSY_SECONDS.to_string())])
@@ -277,7 +263,7 @@ struct Waiting {
     change: bool,
 }
 
-/// What a request may bring, decided before its body is read.
+/// What a request may bring, known before its body is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Allowance {
     pub limit: usize,
@@ -288,33 +274,28 @@ pub struct Allowance {
 
 pub struct App {
     pub store: Store,
-    /// Wie jeder eingetragene Horcher seine Ansage bekommen will. Getrennt von
-    /// `listeners`, weil dort die reine Buchfuehrung steht (wer hoert fuer
-    /// wen) und hier die Gestalt der Zustellung, die einen Sitzungsschluessel
-    /// braucht.
+    /// How every listener on the list wants its announcement. Apart from
+    /// `listeners`, which only knows who listens for whom.
     pub zustellarten: BTreeMap<String, crate::horcher::Listening>,
     /// How many listeners were opened so far; the next one is named by it.
     pub(crate) listeners_opened: u64,
-    /// Der statische private Schlüssel und sein Abdruck. BEIDES freiwillig:
-    /// eine Anwendung ohne Kennung ist ein echtes Ding (jeder Zeuge, der nur
-    /// Dokumente will, baut eine), und ein Dienst, der einen Handschlag ohne
-    /// Schlüssel beantwortete, antwortete als niemand.
+    /// The static private key and its fingerprint. An application without one
+    /// answers no handshake: it would answer as nobody.
     pub identity: Option<([u8; 32], String)>,
     pub sessions: SessionStore,
     pub listeners: Listeners,
     pub plain_ways: bool,
     pub max_body_bytes: usize,
-    /// Was seit dem letzten Abholen zu melden war. Der Transport leert sie
-    /// und schreibt sie; hier faellt nur die Entscheidung, dass es eine Zeile
-    /// wert ist.
+    /// What there is to write since the last time. The transport takes the lines
+    /// and writes them.
     pub protokoll: Vec<Zeile>,
-    /// Die Fehlversuche an den Anmeldewegen, je Konto und Adresse.
+    /// The failed attempts at the sign-in paths, by account and address.
     pub versuche: crate::versuche::Versuche,
-    /// Welchen Gegenstellen `X-Real-IP` geglaubt wird. Die Vorgabe ist die
-    /// Schleife; `main` setzt die Liste aus `MAER_SYNC_TRUSTED_PROXIES`.
+    /// Which peers are believed about `X-Real-IP`. The loopback by default; `main`
+    /// sets the list from `MAER_SYNC_TRUSTED_PROXIES`.
     pub vertraute_proxys: Vec<std::net::IpAddr>,
-    /// Die Uhr der Versuchsgrenze, als Sekunden. Von aussen, damit ein Zeuge
-    /// ein Fenster ablaufen lassen kann, ohne zu warten.
+    /// The clock of the limit on attempts, in seconds. Handed in, so a witness can
+    /// let a window run out without waiting.
     pub uhr: Box<dyn Fn() -> f64 + Send>,
     /// The path of the catalog file, if this service carries one.
     pub katalog: Option<String>,
@@ -336,16 +317,16 @@ impl App {
             protokoll: Vec::new(),
             versuche: crate::versuche::Versuche::neu(),
             vertraute_proxys: crate::versuche::vertraute_aus(None)
-                .expect("die Vorgabe ist lesbar"),
+                .expect("the default can be read"),
             uhr: Box::new(crate::clock::seconds),
             katalog: None,
         }
     }
 
-    /// Eine andere Uhr fuer die Versuchsgrenze. Fuer Zeugen.
+    /// Another clock for the limit on attempts. For witnesses.
     pub fn mit_uhr(mut self, uhr: Box<dyn Fn() -> f64 + Send>) -> Self { self.uhr = uhr; self }
 
-    /// Die Adresse, fuer die gezaehlt wird. Siehe `Anfrage::adresse`.
+    /// The address that counts. See `Anfrage::adresse`.
     fn adresse_von(&self, a: &Anfrage) -> String {
         a.adresse.clone().unwrap_or_else(|| crate::versuche::adresse_aus(
             a.client.as_deref(), a.headers.get("x-real-ip").map(|s| s.as_str()),
@@ -442,17 +423,13 @@ impl App {
 
     // ----------------------------------------------------------------- HTTP
 
-    /// Eine Anfrage, eine Antwort, und eine Zugriffszeile.
+    /// A request, an answer, and a line for the access.
     ///
-    /// **Die Zeile entsteht HIER und fuer jede Anfrage**, innen wie aussen,
-    /// mit dem Status, den die Entscheidung gegeben hat. Die eine Ausnahme ist
-    /// der Umschlag: eine versiegelte Anfrage tritt hier ZWEIMAL ein, einmal
-    /// als `POST /v1/session` von aussen und einmal entsiegelt von innen. Die
-    /// innere Zeile nennt den Weg, der zaehlt; die aeussere wuerde nur
-    /// `POST /v1/session 200` sagen, und genau das ist die Blindheit, an der
-    /// die Python-Fassung gemessen wurde (178-mal dieselbe Zeile, kein Weg
-    /// darin). Ein Umschlag, der SELBST scheitert (400, 410, 413), bekommt
-    /// seine Zeile, weil dann keine innere entsteht.
+    /// **Every request gets its line HERE**, inside and outside, with the status
+    /// that was given. The one exception is an envelope: a sealed request comes by
+    /// TWICE, as `POST /v1/session` from outside and unsealed from inside. The inner
+    /// line names the path that counts. An envelope that fails ITSELF gets a line,
+    /// because then there is no inner one.
     pub fn http(&mut self, a: &Anfrage) -> Antwort {
         let gab = self.entscheiden(a);
         self.note(a, &gab);
@@ -559,21 +536,18 @@ impl App {
         large(caller.is_ok_and(|c| c.authorized()))
     }
 
-    /// Die REIHENFOLGE der Tore hier ist die Entscheidung, nicht die einzelne
-    /// Zeile, und sie steht Fall für Fall in `vektoren/wege.json`.
+    /// The ORDER of the gates here is what matters, not any single line. It is
+    /// fixed case by case in `vektoren/wege.json`.
     fn entscheiden(&mut self, a: &Anfrage) -> Antwort {
-        // Die Gesundheit antwortet vor allem anderen, auch vor der Methode und
-        // auch bei geschlossenen Wegen. Sie sagt nichts über den Laden.
+        // Health answers before everything else, whatever the method and also when
+        // the plain ways are closed. It says nothing about the store.
         if a.path == "/v1/health" {
             return als_json(200, json!({ "ok": true }), vec![]);
         }
-        // RIEGEL (c) der Fassung 6: der alte Schluesselweg antwortet 404, fuer
-        // jede Methode und vor allem anderen. Eine App der Fassung 5 fragt ihn
-        // vor JEDER Anmeldung und jedem Sitzungsaufbau, und nur ein 404 haelt
-        // sie an, BEVOR sie ein Passwort schickt; eine 401 oder 426 an dieser
-        // Stelle wuerde sie weiterlaufen lassen. Der Weg steht deshalb im Code,
-        // obwohl er nicht mehr im Vertrag steht (Ausnahme mit Grund im
-        // Vertragszeugen).
+        // The old path of the key answers 404, whatever the method. An app of
+        // version 5 asks it before EVERY sign-in and every session, and only a 404
+        // stops it BEFORE it sends a password; after a 401 or a 426 it would go on. So
+        // the path stands here although the contract does not list it any more.
         if a.path == "/v1/key" {
             return grund(404, "no such path");
         }
@@ -595,9 +569,8 @@ impl App {
             if a.method != "POST" { return falsche_methode(&a.method); }
             return self.sitzung(a, true);
         }
-        // Die drei Anmeldewege sprechen NUR in einer Sitzung, was auch immer
-        // der Schalter der alten Wege sagt: sie tragen die einzigen Werte, die
-        // fuer einen Menschen stehen.
+        // The three sign-in paths speak ONLY inside a session, whatever the switch
+        // for the plain ways says: they carry the values that stand for a person.
         if matches!(a.path.as_str(), "/v1/token" | "/v1/salt" | "/v1/password") {
             if !a.innen {
                 return grund(426, "the sign-in paths speak only inside a session");
@@ -608,10 +581,9 @@ impl App {
                 _ => falsche_methode(&a.method),
             };
         }
-        // Das Tor steht VOR dem Zeichen: ohne die alten Wege ist auch eine
-        // Anfrage MIT gültigem Zeichen 426, und ein unbekannter Weg ebenso.
-        // Gesagt, nicht stumm abgewiesen: ein Gerät, das noch im Klaren
-        // spricht, muss erfahren, dass dieser Dienst nur innen zuhört.
+        // This gate stands BEFORE the token: with the plain ways closed a request
+        // WITH a good token is 426 too, and so is an unknown path. It is said, because
+        // a device that still speaks in the clear has to learn it.
         if !self.plain_ways && !a.innen {
             return grund(426, "this service speaks only inside a session");
         }
@@ -625,8 +597,8 @@ impl App {
                 "unauthorized from={} method={} path={}",
                 woher(a.client.as_deref()), field(&a.method), field(&a.path))));
             let mut kopf = vec![("www-authenticate".to_string(), "Bearer".to_string())];
-            // Ein ZURUECKGEZOGENES Zeichen sagt, warum: sonst fragt das Geraet
-            // nach dem Passwort, als waere nichts geschehen.
+            // A WITHDRAWN token says why: otherwise the device asks for the password as
+            // if nothing had happened.
             if let Some(g) = self.rueckzug_von(a.headers.get("authorization").map(|s| s.as_str())) {
                 kopf.push(("x-maer-refusal".into(), g));
             }
@@ -662,14 +634,12 @@ impl App {
         }
     }
 
-    /// Der ÖFFENTLICHE statische Schlüssel, damit ein Gerät ihn festhalten
-    /// kann. Kein Zeichen, und er könnte sinnvoll keines verlangen: das ist
-    /// das Erste, was ein Gerät holt.
+    /// The PUBLIC static key, so a device can pin it. It asks for no token: this
+    /// is the first thing a device fetches.
     ///
-    /// **Das ist der Kanal des ersten Vertrauens, und er sagt das.** Über eine
-    /// offene Leitung kann hier jeder in der Mitte seinen eigenen Schlüssel
-    /// ausgeben. Das Festhalten ist die Hälfte des Geräts, und es macht einen
-    /// späteren Tausch zu einem Ereignis.
+    /// **This is where the first trust comes from.** Over an open wire anybody in
+    /// between can hand out a key of their own here. Pinning it is up to the device,
+    /// and turns a later change into an event.
     fn schluessel(&self) -> Antwort {
         let Some((private, abdruck)) = &self.identity else {
             return grund(503, "this service has no static key");
@@ -680,15 +650,12 @@ impl App {
         }), vec![])
     }
 
-    // --------------------------------------------------------- Der Tunnel
+    // ------------------------------------------------------------- The tunnel
 
-    /// Ohne Sitzungskopfzeile: einen Handschlag beantworten und den Namen
-    /// zurückgeben. Mit einer: eine versiegelte Anfrage in dieser Sitzung
-    /// tragen.
+    /// Without the header of a session: answer a handshake and give back its name.
+    /// With it: carry a sealed request in that session.
     ///
-    /// Nichts hier ist JSON: das sind zwei Nachrichten fester Gestalt eines
-    /// Protokolls, und sie in ein Dokument zu wickeln lüde nur jemanden ein,
-    /// ein Feld hinzuzufügen.
+    /// Nothing here is JSON: these are two messages of a protocol with a fixed form.
     fn sitzung(&mut self, a: &Anfrage, hybrid: bool) -> Antwort {
         let Some((private, _)) = self.identity else {
             return grund(503, "this service has no static key");
@@ -708,8 +675,8 @@ impl App {
             self.sessions.open(&a.body, &private, b"")
         };
         match opened {
-            // Jede Art, kein Handschlag zu sein, ist EINE Antwort. Zu sagen,
-            // welche, verriete jemandem beim Abtasten, wie weit er kam.
+            // Every way to be no handshake is ONE answer. Saying which would tell
+            // somebody who probes how far they came.
             Err(_) => {
                 self.protokoll.push(Zeile::warnung(format!(
                     "handshake refused from={}", woher(a.client.as_deref()))));
@@ -720,17 +687,16 @@ impl App {
         }
     }
 
-    /// Eine Anfrage innerhalb einer Sitzung: öffnen, durch dieselben Türen
-    /// schicken wie jede Anfrage, die Antwort versiegeln.
+    /// A request inside a session: open it, send it through the same doors as
+    /// every other request, seal the answer.
     ///
-    /// **Innen ist die gewöhnliche Leitung.** Der Rahmen trägt Methode, Ziel,
-    /// Kopfzeilen und Körper, also reitet das Zeichen in `Authorization`
-    /// genau wie der Vertrag es sagt, nur kann niemand dazwischen es lesen.
+    /// The frame carries method, target, headers and body, so the token rides in
+    /// `Authorization` as the contract says, only that nobody in between can read
+    /// it.
     ///
-    /// Eine Sitzung, die zu Ende ist, ist 410 und nichts sonst. Eine
-    /// Nachricht, die nicht aufgeht, ist 400, und die Sitzung überlebt es:
-    /// der Zähler der Chiffre rückt nur bei Erfolg vor, also kostet Rauschen
-    /// unter einem gestohlenen Namen seinen Besitzer nichts.
+    /// A session that has ended is 410 and nothing else. A message that does not
+    /// open is 400, and the session survives it: the counter of the cipher moves on
+    /// only when one opens, so noise under a stolen name costs its owner nothing.
     fn versiegelt(&mut self, a: &Anfrage, name: &str) -> Antwort {
         let innen = match self.open_envelope(a, &a.body, name) {
             Ok(i) => i,
@@ -758,20 +724,16 @@ impl App {
         let Ok((method, pfad, frage, kopfzeilen)) = request_of(&kopf) else {
             return Err(grund(400, "this is not a request"));
         };
-        // Eine Sitzung schachtelt nicht, und der Schlüssel ist das, woraus sie
-        // gebaut wurde; nach beiden von innen zu fragen sagt nichts. Die
-        // Weigerung geht UNVERSIEGELT zurück, wie jede Weigerung der äußeren
-        // Schicht: sie ist keine Antwort auf die innere Anfrage.
+        // A session does not nest, and the key is what it was made with. The refusal
+        // goes back UNSEALED, like every refusal of the outer layer: it is no answer to
+        // the inner request.
         if pfad == "/v1/session" || pfad == "/v2/session" || pfad == "/v2/key" {
             return Err(grund(400, "this path is not answered inside a session"));
         }
 
-        // Die WAHRE Länge gewinnt gegen die angekündigte. Der Körper ist
-        // genau das, was aus dem Rahmen kam; eine Zahl im Rahmenkopf, die
-        // etwas anderes behauptet, ist veraltet oder gelogen, und in beiden
-        // Fällen ist sie nichts, woran eine Entscheidung hängen darf. Die
-        // angekündigte Länge hat ihren Sinn auf der LEITUNG, wo der Körper
-        // erst noch kommt; hier ist er schon da.
+        // The TRUE length wins over the announced one. The body is exactly what came
+        // out of the frame; a number in its head that says something else decides
+        // nothing.
         let mut innere_kopfzeilen = kopfzeilen;
         innere_kopfzeilen.insert("content-length".into(), koerper.len().to_string());
         Ok(Anfrage {
@@ -805,14 +767,14 @@ impl App {
             Err(SitzungsFehler::Chiffre(_)) => grund(400, "this is not a sealed message"),
             Ok(versiegelt) => {
                 let mut aus = als_bytes(200, versiegelt, vec![]);
-                // Die Ansage der inneren Schreibung reist mit nach draußen.
+                // The announcement of the inner write goes out with it.
                 aus.ansagen = gab.ansagen;
                 aus
             }
         }
     }
 
-    // ------------------------------------------------------- Die fünf Wege
+    // ------------------------------------------------------- The five paths
 
     /// `/v1/token`: a proof, or a password the service knows (only for an account
     /// that has not moved yet). `/v1/password`: change the password, and with it
@@ -908,8 +870,8 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
                 gab.proves = true;
                 gab
             }
-            // Das Passwort stimmt, aber der Betreiber hat es gesetzt. Kein
-            // Fehlversuch, und kein Zeichen.
+            // The password is right, but the operator set it. No failed attempt, and no
+            // token.
             Ok(Anmeldung::NurWechsel) => {
                 self.versuche.erfolg(&owner, &address);
                 self.protokoll.push(Zeile::hinweis(format!(
@@ -919,9 +881,8 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
             // The store did not answer: nothing was measured, so it is neither
             // a refusal nor an attempt.
             Err(e) => self.failed("finishing a sign-in", &e),
-            // Dieselbe Antwort für ein falsches Geheimnis und für ein Konto,
-            // das es nicht gibt. Alles andere macht daraus eine Liste, wer
-            // ein Konto hat.
+            // The same answer for a wrong secret and for an account that does not exist.
+            // Anything else would make it a list of who has an account.
             Ok(Anmeldung::Abgewiesen) => {
                 self.versuche.fehlschlag(&owner, &address, (self.uhr)());
                 let what = if change { "password change" } else { "sign-in" };
@@ -931,7 +892,7 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
         }
     }
 
-    /// `/v1/salt?owner=`: fuer jeden Namen dieselbe Gestalt.
+    /// `/v1/salt?owner=`: the same shape for every name.
     fn salz(&mut self, a: &Anfrage) -> Antwort {
         let owner = frage_lesen(&a.query).get("owner").cloned().unwrap_or_default();
         if owner.is_empty() {
@@ -956,7 +917,7 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
                  vec![("retry-after".into(), sekunden.to_string())])
     }
 
-    /// Warum das vorgelegte Zeichen zurueckgezogen ist, oder nichts.
+    /// Why the token that was presented was withdrawn, or nothing.
     fn rueckzug_von(&mut self, kopf: Option<&str>) -> Option<String> {
         let digest = crate::authorization::token_digest(crate::authorization::bearer(kopf)?);
         self.store.grund_des_rueckzugs(&digest).unwrap_or_else(|e| {
@@ -989,8 +950,8 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
     }
 
     fn legen(&mut self, a: &Anfrage, owner: &str, sorte: &str, bereich: &str) -> Antwort {
-        // Ein Format zu RATEN ließe jeden Klienten, der die Kopfzeile vergisst,
-        // Dokumente überschreiben, die eine neuere Fassung geschrieben hat.
+        // To GUESS a format would let every device that forgets the header replace
+        // documents a newer version has written.
         let Some(format) = a.headers.get("x-maer-format").and_then(|v| v.parse::<i64>().ok()).filter(|f| *f >= 1)
         else {
             return grund(400, "the write named no format");
@@ -1001,11 +962,9 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
                 woher(a.client.as_deref()), self.max_body_bytes)));
             return grund(413, "the document is larger than this host takes");
         }
-        // Die einzige Unvollständigkeit, die auch hier noch zu sehen ist: eine
-        // angekündigte Länge, die nicht stimmt. Nichts wird gespeichert, der
-        // gehaltene Stand bleibt ganz. Ein Schrieb, der abbricht, ist kein
-        // kleineres Dokument, er ist ein halbes, und ein halbes nimmt das
-        // Ganze jedem Leser weg.
+        // The one incompleteness that can still be seen here: an announced length
+        // that is not true. Nothing is stored: a write that breaks off is no smaller
+        // document but half of one.
         if let Some(angekuendigt) = a.headers.get("content-length").and_then(|v| v.parse::<usize>().ok()) {
             if angekuendigt != a.body.len() {
                 self.protokoll.push(Zeile::warnung(format!(
@@ -1014,9 +973,9 @@ announced={angekuendigt}", woher(a.client.as_deref()))));
                 return grund(400, "the write ended before the body did");
             }
         }
-        // Was der Dienst nicht lesen kann, ersetzt nie, was er hält. Ein
-        // LEERER Körper ist kein kaputtes Dokument: das ist der leere Stand,
-        // den der Laden mit seinem eigenen Satz beantwortet.
+        // What the service cannot read never replaces what it holds. An EMPTY body is
+        // no broken document: that is the empty state, and the store has a sentence of
+        // its own for it.
         if !a.body.is_empty() && serde_json::from_slice::<Value>(&a.body).is_err() {
             self.protokoll.push(Zeile::warnung(format!(
                 "unreadable write from={} owner={owner} kind={sorte} scope={bereich} bytes={}",
@@ -1050,11 +1009,8 @@ announced={angekuendigt}", woher(a.client.as_deref()))));
         let mut aus = als_json(200,
             json!({ "reason": urteil.reason, "version": etikett }),
             vec![("etag".into(), etikett.clone())]);
-        // GENAU EINE Ansage je angenommenem Schrieb, unabhängig davon, wie
-        // viele zuhören. Das Auffächern auf die Zuhörer ist Sache dessen, der
-        // sie wegträgt; hier steht die Entscheidung, und die ist eine. Sie
-        // steht auch dann da, wenn niemand zuhört: dann trägt der Transport
-        // sie an niemanden, und das ist kein anderer Fall.
+        // EXACTLY ONE announcement for every accepted write, however many listen.
+        // Whoever carries it away spreads it.
         aus.ansagen = vec![Ansage {
             owner: owner.to_string(),
             text: json!({ "kind": sorte, "scope": bereich, "version": etikett }).to_string(),
@@ -1063,19 +1019,17 @@ announced={angekuendigt}", woher(a.client.as_deref()))));
     }
 }
 
-/// Ein `POST /v1/session` MIT Sitzungskopf ist ein Umschlag: er traegt eine
-/// innere Anfrage, und die schreibt ihre eigene Zeile. Ohne den Kopf ist
-/// es der Handschlag selbst, und der ist ein Vorgang mit eigener Zeile.
+/// A `POST /v1/session` WITH the header of a session is an envelope: it
+/// carries an inner request, and that writes its own line. Without the header it
+/// is the handshake itself.
 fn ist_getragener_umschlag(a: &Anfrage) -> bool {
     !a.innen && (a.path == "/v1/session" || a.path == "/v2/session") && a.headers.contains_key("x-maer-session")
 }
 
-// ------------------------------------------- Das bisschen HTTP, das ein
-// Byte-Laden braucht
+// ------------------------------------------- The little HTTP this needs
 
-/// Die Frage als Abbildung, Werte entschlüsselt: ein Klient, der den
-/// Doppelpunkt in einer Gerätekennung kodiert, muss sein eigenes Dokument
-/// wiederfinden. Ein Paar ohne `=` fällt weg, wie in der Python-Fassung.
+/// The query as a map, its values decoded: a device that encodes the colon in
+/// its name has to find its own document again. A pair without `=` is left out.
 pub fn frage_lesen(roh: &[u8]) -> BTreeMap<String, String> {
     let text = String::from_utf8_lossy(roh);
     let mut aus = BTreeMap::new();
@@ -1087,7 +1041,7 @@ pub fn frage_lesen(roh: &[u8]) -> BTreeMap<String, String> {
     aus
 }
 
-/// `%XX` zurück in ein Byte. `+` bleibt `+`, wie bei Pythons `unquote`.
+/// `%XX` back into a byte. `+` stays `+`.
 fn prozent_lesen(s: &str) -> String {
     let b = s.as_bytes();
     let mut aus: Vec<u8> = Vec::with_capacity(b.len());
@@ -1108,9 +1062,8 @@ fn prozent_lesen(s: &str) -> String {
     String::from_utf8_lossy(&aus).into_owned()
 }
 
-/// base64 nach RFC 4648, mit Füllung. Zwanzig Zeilen statt einer Crate: das
-/// hier ist eine Tabelle und drei Verschiebungen, und die Abhängigkeit wäre
-/// mehr, als die Frage wert ist.
+/// base64 as RFC 4648 has it, with padding. A character outside the alphabet
+/// makes the whole input invalid.
 pub fn base64_lesen(text: &str) -> Option<Vec<u8>> {
     const TAFEL: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1119,9 +1072,7 @@ pub fn base64_lesen(text: &str) -> Option<Vec<u8>> {
     for c in text.trim().bytes() {
         if c == b'=' { break; }
         if c.is_ascii_whitespace() { continue; }
-        // Streng gelesen: ein Zeichen, das nicht in die Tafel gehoert, macht
-        // die ganze Eingabe ungueltig. Es zu ueberspringen hiesse, eine
-        // beschaedigte Datei als kuerzeren Schluessel zu lesen.
+        // Leaving it out would read a damaged file as a shorter key.
         let i = TAFEL.iter().position(|&t| t == c)?;
         puffer = (puffer << 6) | i as u32;
         wie_viel += 6;

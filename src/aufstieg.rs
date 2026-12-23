@@ -3,46 +3,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Aufstieg vom HTTP zur Leitung: `Sec-WebSocket-Accept`.
+//! The upgrade from HTTP to the socket: `Sec-WebSocket-Accept`.
 //!
-//! **Warum SHA-1 hier von Hand steht, und warum das in Ordnung ist.**
-//! Gemessen: `tokio-tungstenite` mit `default-features = false` bringt kein
-//! `handshake`-Modul mit, also auch kein `sha1` im Baum. Das Merkmal
-//! einzuschalten zöge neue Crates nach, und das wäre eine Aufnahme (Regel 4),
-//! kein Baumwachstum.
+//! **Why SHA-1 is written out here.** `tokio-tungstenite` without its default
+//! features has no `handshake` module and brings no `sha1`; the feature would
+//! bring more crates for forty lines.
 //!
-//! **Das hier ist keine Sicherheitsfunktion.** RFC 6455 Abschnitt 4.2.2
-//! schreibt vor, den Schlüssel des Rufers mit einem FESTEN, öffentlich
-//! bekannten GUID zu verketten und den Abdruck zurückzugeben. Jeder kann das
-//! nachrechnen, und genau das ist der Zweck: es beweist, dass die Gegenseite
-//! den Aufstieg verstanden hat und nicht ein Zwischenspeicher antwortet. Es
-//! beweist niemanden und schützt nichts. Für das, was wirklich schützt, steht
-//! Noise in `handshake.rs`, und dort ist nichts von Hand.
+//! **Nothing is protected by it.** RFC 6455, section 4.2.2, has the service
+//! append a fixed, public GUID to the key of the caller and give back the
+//! digest. Everybody can compute that, and that is the purpose: it shows that
+//! the other side understood the upgrade and that no cache answered. What does
+//! protect is Noise in `handshake.rs`, and nothing there is written by hand.
 //!
-//! **Und es ist stärker bezeugt als eine eigene Zahl:** die Vektoren unten
-//! sind VERÖFFENTLICHT (RFC 3174 für SHA-1, RFC 6455 für den Aufstieg), also
-//! sagt jemand Drittes, was richtig ist.
+//! The vectors in `tests/aufstieg.rs` are the published ones: RFC 3174 for
+//! SHA-1, RFC 6455 for the upgrade.
 
 use crate::wege::base64;
 
-/// Der feste GUID aus RFC 6455, Abschnitt 1.3. Er ist keine Zutat, die
-/// jemand wählt, sondern Teil des Protokolls.
+/// The fixed GUID of RFC 6455, section 1.3. Part of the protocol, not a choice.
 pub const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-/// Die Antwort auf `Sec-WebSocket-Key`.
+/// The answer to `Sec-WebSocket-Key`.
 pub fn accept_key(schluessel: &str) -> String {
     let mut roh = schluessel.trim().as_bytes().to_vec();
     roh.extend_from_slice(GUID.as_bytes());
     base64(&sha1(&roh))
 }
 
-/// SHA-1 nach RFC 3174. Vierzig Zeilen, und sie tun genau das, was die
-/// Veröffentlichung sagt.
+/// SHA-1 as RFC 3174 describes it.
 pub fn sha1(daten: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
 
-    // Füllung: ein gesetztes Bit, dann Nullen, dann die Länge in BITS als
-    // 64 Bit big endian.
+    // Padding: one set bit, zeros, then the length in BITS as 64 bit big endian.
     let mut nachricht = daten.to_vec();
     let bits = (daten.len() as u64) * 8;
     nachricht.push(0x80);

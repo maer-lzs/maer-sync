@@ -3,22 +3,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Der Speicher: dieselben Tabellen, dieselbe Datei.
+//! The store: one SQLite file.
 //!
-//! Invariante 4 des Auftrags verlangt, dass der Bestand ohne Verlust umzieht,
-//! und der billigste Weg dahin ist, ihn gar nicht umzuziehen: dieselbe
-//! SQLite-Datei, dieselben Tabellen, dieselben Spaltennamen. Deshalb steht
-//! hier die DDL der Python-Fassung woertlich, und deshalb ist `bundled`
-//! entschieden worden, also echtes SQLite als C und keine Nachbildung.
+//! The tables, their columns and the file are those of the first version of the
+//! service, so a store that is there goes on without being moved.
 //!
-//! Zwei Dinge sind keine Bequemlichkeit, sondern die Sache selbst:
-//!
-//! - **Die Fassungsnummer eines Dokuments IST sein Etikett.** Sie ist je
-//!   Dokument schon eindeutig und schon geordnet; einen Hash daneben zu
-//!   erfinden waere eine zweite Wahrheit, die man in Schritt halten muss.
-//! - **Lesen und Schreiben eines Schriebs sind EIN Schritt** (`BEGIN
-//!   IMMEDIATE`). Sonst ist das Vergleichen-und-Setzen eine Geschichte, die
-//!   wir erzaehlen, und zwei Geraete schreiben sich gegenseitig zu.
+//! - **The version number of a document IS its tag.** It is unique and in order
+//!   for each document already; a hash beside it would be a second truth to keep
+//!   in step.
+//! - **Reading and writing of one write are ONE step** (`BEGIN IMMEDIATE`).
+//!   Otherwise two devices could overwrite each other between the comparison and
+//!   the write.
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -28,32 +23,31 @@ use crate::signin::{Check, Checked, NewPassword, Offer, Row};
 use crate::versions::rotate;
 use crate::writes::{decide, Write, WriteDecision};
 
-/// Die Gestalt DIESER Tabellen. Wird erhoeht, wenn die Tabellen sich aendern,
-/// nie wenn sich das Format eines Dokuments aendert: zwei Nummern mit zwei
-/// Aufgaben.
+/// The form of THESE tables. It rises when the tables change, never when the
+/// format of a document does: two numbers with two purposes.
 pub const SCHEMA: i64 = 3;
 
-/// Unter welchem Namen das Geheimnis des Dienstes fuer das Schein-Salz steht.
+/// The name under which the secret behind the made-up salts stands.
 pub const SALZ_ROW: &str = "salt_secret";
 
-/// Der Grund, den ein zurueckgezogenes Zeichen traegt, woertlich wie im
-/// Vertrag (`X-Maer-Refusal`).
+/// The reason a withdrawn token carries, word for word as in the contract
+/// (`X-Maer-Refusal`).
 pub const GRUND_PASSWORT_GEWECHSELT: &str = "password-changed";
 
-/// Was eine Anmeldung ergibt.
+/// What a sign-in comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Anmeldung {
-    /// Ein frisches Zeichen fuer dieses Geraet.
+    /// A new token for this device.
     Zeichen(String),
-    /// Falsch, unbekannt, oder eine Form, die dieses Konto nicht mehr nimmt:
-    /// EINE Antwort fuer alles.
+    /// Wrong, unknown, or a form this account does not take any more: ONE answer
+    /// for all of them.
     Abgewiesen,
-    /// Das Passwort stimmt, aber der Betreiber hat es gesetzt: es taugt nur
-    /// zum Wechsel, und kein Zeichen entsteht daraus.
+    /// The password is right, but the operator set it: it is only good for a
+    /// change, and no token comes of it.
     NurWechsel,
 }
 
-/// Was `/v1/salt` fuer einen Namen sagt.
+/// What `/v1/salt` says about a name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Salz {
     pub salt: Vec<u8>,
@@ -61,7 +55,7 @@ pub struct Salz {
     pub form: &'static str,
 }
 
-/// Der Zustand eines Kontos, soweit Fassung 6 ihn braucht.
+/// What is known of an account besides its secret.
 #[derive(Debug, Clone)]
 pub struct Konto {
     pub form: String,
@@ -69,21 +63,20 @@ pub struct Konto {
     pub umgezogen: Option<f64>,
 }
 
-/// Unter welchem Namen der Abdruck des statischen Schluessels im Speicher steht.
+/// The name under which the fingerprint of the static key stands.
 pub const KEY_ROW: &str = "static_key";
 
-/// Wie viele Fassungen eines Dokuments ueberleben.
+/// How many versions of a document survive.
 pub const DEFAULT_KEEP: i64 = 10;
 
 #[derive(Debug)]
 pub enum StoreError {
-    /// Der Speicher wurde von einem neueren Dienst geschrieben. Ein
-    /// zurueckgerollter Dienst haelt hier an, statt rueckwaerts zu wandern.
+    /// The store was written by a newer service. One that was rolled back stops
+    /// here instead of migrating backwards.
     AheadOfService(String),
     Sql(rusqlite::Error),
     Gate(String),
-    /// Der Laden weigert sich, und sagt warum. Kein Fehler des Aufrufers im
-    /// Sinne eines Absturzes: eine Antwort.
+    /// The store refuses, and says why. An answer and no fault.
     Refused(String),
 }
 
@@ -105,9 +98,9 @@ pub struct Store {
     pub db: Connection,
     pub keep: i64,
     pub shrink_floor: Option<f64>,
-    /// Die Attrappe, einmal gemacht und behalten. Siehe `decoy`.
+    /// The decoy, made once and kept. See `decoy`.
     attrappe: Option<String>,
-    /// Das Geheimnis des Schein-Salzes, einmal gelesen und behalten.
+    /// The secret behind the made-up salts, read once and kept.
     salzgeheimnis: Option<Vec<u8>>,
 }
 
@@ -141,7 +134,7 @@ impl Drop for CopyBeside {
     }
 }
 
-/// Der neueste Stand eines Dokuments: Koerper, Format, Etikett.
+/// The newest state of a document.
 pub struct Held {
     pub body: Vec<u8>,
     pub format: i64,
@@ -198,8 +191,8 @@ impl Store {
             return Err(StoreError::AheadOfService(verdict.reason));
         }
 
-        // Woertlich die Tabellen der Python-Fassung. Wer hier eine Spalte
-        // anders nennt, macht aus derselben Datei zwei.
+        // These tables are never written differently, or the same file would be two.
+        // What came later is added by `ein_geheimnis_auslegen`.
         self.db.execute_batch(
             "CREATE TABLE IF NOT EXISTS documents (
                 owner      TEXT    NOT NULL,
@@ -231,10 +224,9 @@ impl Store {
                                 params![SCHEMA.to_string()])?;
             }
             Some(f) if f < SCHEMA => {
-                // Die Tabellen oben entstehen, wenn sie fehlen, also liegt ein
-                // aelterer Speicher hier schon in der neuen Gestalt. Es
-                // aufzuschreiben ist das, was den NAECHSTEN Rueckweg merken
-                // laesst.
+                // The tables above are made when they are missing, so an older store lies
+                // here in the new form already. Writing the number down is what lets a service
+                // that is rolled back notice it.
                 self.db.execute("UPDATE meta SET value=?1 WHERE key='schema'",
                                 params![SCHEMA.to_string()])?;
             }
@@ -243,25 +235,22 @@ impl Store {
         Ok(())
     }
 
-    /// Schema 3: was Fassung 6 zusaetzlich haelt.
+    /// Schema 3: what version 6 holds besides.
     ///
-    /// **Angefuegt, nicht neu angelegt.** Die Tabellen darueber stehen
-    /// woertlich wie in Fassung 5, und ein vorhandener Laden zieht um, indem
-    /// ihm Spalten wachsen: kein Kopieren, kein Umbenennen, nichts, was einen
-    /// Bestand in der Mitte anhalten koennte. Jede Spalte wird nur angefuegt,
-    /// wenn sie fehlt, also darf das hier bei jedem Oeffnen laufen.
+    /// **Added, not laid down anew.** A store that is there gains columns: nothing
+    /// is copied or renamed, so nothing can stop halfway. A column is only added
+    /// when it is missing, so this may run at every opening.
     ///
-    /// - `accounts.form`: `secret` (der Dienst kennt das Passwort: Fassung 5,
-    ///   oder vom Betreiber gesetzt) oder `proof` (umgezogen).
-    /// - `accounts.salt`, `accounts.rounds`: das Salz und die Runden, mit denen
-    ///   die Geraete dehnen. Nur fuer `proof`.
-    /// - `accounts.operator`: 1, wenn der Betreiber das Passwort gesetzt hat.
-    /// - `accounts.moved_at`: wann das Konto umgezogen ist.
-    /// - `tokens.withdrawn`: der Grund, aus dem ein Zeichen zurueckgezogen ist,
-    ///   oder leer. Ein zurueckgezogenes Zeichen bleibt stehen, damit die 401
-    ///   ihren Grund sagen kann.
-    /// - `sign_ins`: je Konto und Geraet die Form der letzten Anmeldung, die
-    ///   Messung fuer Bedingung (b).
+    /// - `accounts.form`: `secret` (the service knows the password: version 5, or
+    ///   set by the operator) or `proof` (moved).
+    /// - `accounts.salt`, `accounts.rounds`: what the devices stretch with. Only for
+    ///   `proof`.
+    /// - `accounts.operator`: 1 when the operator set the password.
+    /// - `accounts.moved_at`: when the account moved.
+    /// - `tokens.withdrawn`: the reason a token was withdrawn for, or empty. The row
+    ///   stays, so the 401 can say its reason.
+    /// - `sign_ins`: for every account and device the form of its last sign-in. See
+    ///   `befehl_devices`.
     fn ein_geheimnis_auslegen(&self) -> Result<(), StoreError> {
         let spalten = |tabelle: &str| -> Result<Vec<String>, StoreError> {
             let mut s = self.db.prepare(&format!("PRAGMA table_info({tabelle})"))?;
@@ -295,7 +284,7 @@ impl Store {
         Ok(())
     }
 
-    /// Der neueste Stand, oder nichts.
+    /// The newest state, or nothing.
     pub fn current(&self, owner: &str, kind: &str, scope: &str) -> Result<Option<Held>, StoreError> {
         let held = self.db.query_row(
             "SELECT body, format, version FROM documents \
@@ -306,7 +295,7 @@ impl Store {
         Ok(held)
     }
 
-    /// Jede gespeicherte Fassung, aeltestes zuerst: das Rueckweg-Material.
+    /// Every version that is kept, the oldest first.
     pub fn versions(&self, owner: &str, kind: &str, scope: &str) -> Result<Vec<i64>, StoreError> {
         let mut s = self.db.prepare(
             "SELECT version FROM documents WHERE owner=?1 AND kind=?2 AND scope=?3 \
@@ -315,8 +304,8 @@ impl Store {
         Ok(rows.collect::<Result<Vec<i64>, _>>()?)
     }
 
-    /// Jeder Bereich, der ein Dokument dieser Sorte haelt: Name, Etikett,
-    /// Format. Namen und Fassungen, nie Koerper.
+    /// Every scope that holds a document of this kind: name, tag, format. Never a
+    /// body.
     pub fn scopes(&self, owner: &str, kind: &str) -> Result<Vec<(String, String, i64)>, StoreError> {
         let mut s = self.db.prepare(
             "SELECT scope, version, format FROM documents AS d \
@@ -330,11 +319,11 @@ impl Store {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// Schreibt, wenn die Tore es zulassen. Gibt das Urteil und, wenn
-    /// geschrieben wurde, das neue Etikett.
+    /// Writes when the gates allow it. Gives the verdict and, when something was
+    /// written, the new tag.
     ///
-    /// Alles darin passiert unter `BEGIN IMMEDIATE`: das Lesen, gegen das
-    /// entschieden wird, und das Einfuegen danach sind EIN Schritt.
+    /// Everything happens under `BEGIN IMMEDIATE`: what the verdict is reached on
+    /// and the insert after it are ONE step.
     pub fn write(
         &mut self,
         owner: &str,
@@ -371,7 +360,7 @@ impl Store {
         };
         let decision = decide(&w).map_err(StoreError::Gate)?;
         if !decision.accepted() {
-            // Kein Schrieb, also auch keine Spur: die Abweisung rollt zurueck.
+            // No write, so no trace either.
             tx.rollback()?;
             return Ok((decision, None));
         }
@@ -406,13 +395,12 @@ impl Store {
         Ok((decision, Some(version.to_string())))
     }
 
-    // ------------------------------------------------ Fuer die Rueckkehr-Probe
+    // ------------------------------------------------ For the rehearsed return
 
-    /// Die Byte-Laenge jedes Dokuments, nach Kennung.
+    /// The length in bytes of every document, by name.
     ///
-    /// Groessen, nicht Koerper: die Probe vergleicht das, wofuer ein
-    /// Byte-Laden ehrlich buergen kann, und jeden Koerper dafuer im Speicher
-    /// zu halten waere die eine Verrichtung, die mit dem Bestand waechst.
+    /// Sizes and not bodies: holding every body in memory would grow with the
+    /// store, and a length is what a store of bytes can honestly vouch for.
     pub fn sizes(&self) -> Result<std::collections::BTreeMap<String, i64>, StoreError> {
         let mut s = self.db.prepare(
             "SELECT owner, kind, scope, version, length(body) FROM documents")?;
@@ -429,20 +417,12 @@ impl Store {
         Ok(aus)
     }
 
-    /// Eine in sich stimmige Kopie des ganzen Ladens nach `pfad`.
+    /// A copy of the whole store at `pfad` that is one moment in time.
     ///
-    /// **`VACUUM INTO` statt der Sicherungs-Schnittstelle**, und der
-    /// Unterschied ist benannt: die Python-Fassung nimmt `sqlite3.backup`,
-    /// diese hier nimmt `VACUUM INTO`. Beide geben einen Schnappschuss und
-    /// keine zerrissene Datei; die Kopie ist hier zusaetzlich verdichtet, also
-    /// sind die BYTES der Datei andere. Fuer die Probe ist das gleichgueltig,
-    /// weil sie Groessen JE DOKUMENT vergleicht und nicht die Datei. Die
-    /// Alternative waere das Merkmal `backup` von rusqlite, und das ist eine
-    /// Aufnahme.
-    ///
-    /// `VACUUM INTO` weigert sich, wenn die Zieldatei schon da ist. Das ist
-    /// die richtige Richtung: eine Sicherung, die eine aeltere ueberschreibt,
-    /// ist der Verlust, den sie verhindern soll.
+    /// With `VACUUM INTO`: the copy is also compacted, so the BYTES of the file
+    /// differ from those of the store. The rehearsal compares the size of every
+    /// DOCUMENT and not the file. The backup interface of SQLite would take another
+    /// feature of `rusqlite`.
     pub fn backup(&self, pfad: &str) -> Result<(), StoreError> {
         self.copy_beside(pfad)?.put_in_place()
     }
@@ -451,17 +431,10 @@ impl Store {
     /// touched until `put_in_place`, and a copy that is dropped without it is
     /// gone: whoever rehearses the copy decides in between.
     pub fn copy_beside(&self, pfad: &str) -> Result<CopyBeside, StoreError> {
-        // **Erst daneben schreiben, dann darueberlegen.** `VACUUM INTO`
-        // weigert sich, wenn das Ziel schon da ist, und das waere hier der
-        // falsche Schutz: ein Betreiber, der taeglich auf DENSELBEN Pfad
-        // sichert, bekaeme ab dem zweiten Tag einen Fehlschlag, waehrend die
-        // Python-Fassung ueberschreibt. Gemessen an `vektoren/befehle.json`.
-        //
-        // Das Umbenennen ist dabei strenger als Python: dort schreibt die
-        // Sicherungs-Schnittstelle in die Zieldatei selbst, ein Abbruch
-        // mitten darin laesst also eine halbe Sicherung zurueck, wo vorher
-        // eine ganze lag. Hier bleibt die alte unangetastet, bis die neue
-        // vollstaendig ist.
+        // `VACUUM INTO` refuses a target that is there. An operator who backs up to
+        // the SAME path every day needs the second day to work as well, so the copy is
+        // written beside it and renamed. The old backup stays whole until the new one
+        // is.
         let daneben = format!("{pfad}.im-entstehen-{}", std::process::id());
         let _ = std::fs::remove_file(&daneben);
         // The working file exists before anything is in it, and belongs to this
@@ -476,10 +449,8 @@ impl Store {
         self.db.execute("VACUUM INTO ?1", params![&daneben])
             .map_err(|e| {
                 let _ = std::fs::remove_file(&daneben);
-                // Der Betreiber hat nach dem ZIEL gefragt, nicht nach meinem
-                // Arbeitsnamen daneben. Der taucht sonst in der Meldung auf,
-                // samt Prozessnummer, und fuehrt ihn an eine Datei, die es
-                // gar nicht mehr gibt.
+                // The operator asked about the TARGET. The working name beside it would lead
+                // them to a file that is not there any more.
                 StoreError::Refused(e.to_string().replace(&daneben, pfad))
             })?;
         let copy = CopyBeside { beside: daneben, target: pfad.to_string(), placed: false };
@@ -491,20 +462,17 @@ impl Store {
         Ok(copy)
     }
 
-    // ------------------------------------------------ Der gemerkte Schluessel
+    // ------------------------------------------------ The remembered key
 
-    /// Der Abdruck, den dieser Speicher erwartet, oder nichts.
+    /// The fingerprint this store expects, or nothing.
     pub fn remembered_key(&self) -> Result<Option<String>, StoreError> {
         Ok(self.db
             .query_row("SELECT value FROM meta WHERE key=?1", params![KEY_ROW], |r| r.get(0))
             .optional()?)
     }
 
-    /// Festhalten, zu wem dieser Speicher gehoert.
-    ///
-    /// Mit Absicht stumpf: es ueberschreibt. Der Schutz vor dem versehentlichen
-    /// Ueberschreiben steht nicht hier, sondern in `identity::decide`, das rein
-    /// und pruefbar ist.
+    /// Record whom this store belongs to. It overwrites; that this does not happen
+    /// by accident is up to `identity::decide`.
     pub fn remember_key(&mut self, printed: &str) -> Result<(), StoreError> {
         self.db.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2) \
@@ -513,11 +481,10 @@ impl Store {
         Ok(())
     }
 
-    // ------------------------------------------------ Konten und Zeichen
+    // ------------------------------------------------ Accounts and tokens
 
-    /// Ein Konto anlegen. Ueberschreibt nie eines: ein Geheimnis zu aendern
-    /// ist ein eigener Akt mit eigener Sorgfalt, und ein versehentliches
-    /// Neuanlegen darf niemanden still von seinen Daten aussperren.
+    /// Lay down an account. It never overwrites one: that would silently lock
+    /// somebody out of their data.
     pub fn create_account(&mut self, owner: &str, secret: &str) -> Result<(), StoreError> {
         if owner.is_empty() {
             return Err(StoreError::Refused("an account has an owner".into()));
@@ -536,17 +503,15 @@ impl Store {
         Ok(())
     }
 
-    /// Ein Konto und alles darunter nehmen: erst die Dokumente, dann das Konto
-    /// selbst (die Zeichen fallen ueber den Fremdschluessel). Die Dokumente
-    /// gehen mit Absicht mit: wer kein Konto hat, kann kein Zeichen halten,
-    /// also waere das unerreichbarer Speicher, und ein spaeteres Konto
-    /// desselben Namens muss leer anfangen statt zu erben.
+    /// Take away an account and everything under it: the documents, then the
+    /// account itself (the tokens fall through the foreign key). Without an account
+    /// nobody could reach the documents, and a later account of the same name has to
+    /// begin empty.
     pub fn remove_account(&mut self, owner: &str) -> Result<(usize, usize), StoreError> {
         if owner.is_empty() {
             return Err(StoreError::Refused("an account has an owner".into()));
         }
-        // EIN Schritt: eine Unterbrechung dazwischen darf kein Konto ohne
-        // seine Dokumente hinterlassen.
+        // ONE step: an interruption must leave no account without its documents.
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let dokumente = tx.execute("DELETE FROM documents WHERE owner=?1", params![owner])?;
         let konten = tx.execute("DELETE FROM accounts WHERE owner=?1", params![owner])?;
@@ -659,14 +624,13 @@ impl Store {
         Ok(Anmeldung::Zeichen(zeichen))
     }
 
-    /// Ein Einmal-Passwort des Betreibers setzen, oder nichts, wenn es das
-    /// Konto nicht gibt.
+    /// Set a one-time password for the operator, or nothing when there is no such
+    /// account.
     ///
-    /// Das Konto faellt dabei in die Form `secret` zurueck, mit der Marke des
-    /// Betreibers, und JEDES seiner Zeichen wird zurueckgezogen: wer das
-    /// Passwort neu setzen muss, soll keine Geraete behalten, die noch mit dem
-    /// alten angemeldet sind. Aus dem Einmal-Passwort entsteht nie ein Zeichen
-    /// (428), nur ein Wechsel.
+    /// The account falls back to the form `secret`, marked as set by the operator,
+    /// and EVERY token of it is withdrawn: whoever has to set the password anew
+    /// shall keep no device that signed in with the old one. No token ever comes of
+    /// the one-time password (428), only a change.
     pub fn zuruecksetzen(&mut self, owner: &str) -> Result<Option<String>, StoreError> {
         if owner.is_empty() {
             return Err(StoreError::Refused("an account has an owner".into()));
@@ -690,12 +654,11 @@ impl Store {
         Ok(Some(einmal))
     }
 
-    /// Was `/v1/salt` fuer einen Namen sagt.
+    /// What `/v1/salt` says about a name.
     ///
-    /// Fuer ein umgezogenes Konto das echte Salz. Fuer jeden anderen Namen das
-    /// Schein-Salz, und die Form sagt `secret` nur, wenn es ein Konto gibt,
-    /// dessen Passwort der Dienst kennt: das ist die eine Unterscheidung, die
-    /// der Vertrag zulaesst, solange sie gilt.
+    /// For a moved account the real salt. For every other name the made-up one, and
+    /// the form is `secret` only when there is an account whose password the service
+    /// knows: the one difference the contract allows, for as long as it holds.
     pub fn salz_fuer(&mut self, owner: &str) -> Result<Salz, StoreError> {
         let zeile: Option<(String, Option<String>, Option<i64>)> = self.db
             .query_row("SELECT form, salt, rounds FROM accounts WHERE owner=?1",
@@ -724,7 +687,7 @@ impl Store {
         Ok(Salz { salt: schein, rounds: crate::authorization::MIN_ROUNDS, form })
     }
 
-    /// Der Zustand eines Kontos, oder nichts.
+    /// The state of an account, or nothing.
     pub fn konto(&self, owner: &str) -> Result<Option<Konto>, StoreError> {
         Ok(self.db
             .query_row("SELECT form, operator, moved_at FROM accounts WHERE owner=?1",
@@ -734,8 +697,8 @@ impl Store {
             .optional()?)
     }
 
-    /// Je Geraet die Form der letzten Anmeldung und ihre Zeit, aeltestes
-    /// zuerst. Die Messung fuer Bedingung (b).
+    /// For every device the form of its last sign-in and its time, the oldest
+    /// first.
     pub fn geraete(&self, owner: &str) -> Result<Vec<(String, String, f64)>, StoreError> {
         let mut s = self.db.prepare(
             "SELECT device, form, at FROM sign_ins WHERE owner=?1 ORDER BY at ASC")?;
@@ -743,11 +706,8 @@ impl Store {
         Ok(zeilen.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// Ein Zeichen ausgeben und die Form der Anmeldung festhalten.
-    /// Das Geheimnis des Schein-Salzes: einmal gezogen, im Laden gehalten,
-    /// damit es jeden Neustart ueberlebt. Der Sitzungsschluessel taugt dafuer
-    /// nicht, er lebt nur im Speicher; und der statische Schluessel hat eine
-    /// Aufgabe, die er nicht mit einer zweiten teilen soll.
+    /// The secret behind the made-up salts: drawn once and kept in the store, so
+    /// it survives every restart.
     fn salzgeheimnis(&mut self) -> Result<Vec<u8>, StoreError> {
         if let Some(g) = &self.salzgeheimnis { return Ok(g.clone()); }
         let da: Option<String> = self.db
@@ -757,8 +717,8 @@ impl Store {
             Some(r) if r.len() == 32 => r,
             _ => {
                 let neu = crate::authorization::zufall(32).map_err(StoreError::Refused)?;
-                // `INSERT OR IGNORE` und danach LESEN: zwei Prozesse, die
-                // gleichzeitig zum ersten Mal fragen, bekommen dasselbe.
+                // `INSERT OR IGNORE`, then READ: two processes that ask for the first time
+                // at once get the same.
                 self.db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES (?1, ?2)",
                                 params![SALZ_ROW, crate::authorization::hex(&neu)])?;
                 let gelesen: String = self.db.query_row(
@@ -783,8 +743,8 @@ impl Store {
         failed.into_inner().map_or(Ok(caller), Err)
     }
 
-    /// Wem ein Zeichen gehoert, solange es gilt. Ein zurueckgezogenes Zeichen
-    /// gehoert niemandem mehr.
+    /// Whom a token belongs to, for as long as it holds. A withdrawn one belongs to
+    /// nobody any more.
     pub fn owner_of_token(&self, digest: &str) -> Result<Option<String>, StoreError> {
         Ok(self.db
             .query_row("SELECT owner FROM tokens WHERE digest=?1 AND withdrawn IS NULL",
@@ -792,7 +752,7 @@ impl Store {
             .optional()?)
     }
 
-    /// Warum ein Zeichen zurueckgezogen ist, oder nichts (unbekannt oder gueltig).
+    /// Why a token was withdrawn, or nothing (unknown, or it still holds).
     pub fn grund_des_rueckzugs(&self, digest: &str) -> Result<Option<String>, StoreError> {
         Ok(self.db
             .query_row("SELECT withdrawn FROM tokens WHERE digest=?1", params![digest],
@@ -801,10 +761,9 @@ impl Store {
             .flatten())
     }
 
-    /// Eine gespeicherte Form, auf die nichts passt, einmal gemacht und
-    /// behalten, damit eine Anfrage nach einem unbekannten Konto dasselbe
-    /// kostet wie eine nach einem echten.
-    /// Making it is a derivation too, so the service asks for it before it serves.
+    /// A stored form nothing fits, made once and kept, so a sign-in with an unknown
+    /// name costs what every other one costs. Making it is a derivation too, so the
+    /// service asks for it before it serves.
     pub fn decoy(&mut self) -> Result<String, StoreError> {
         if self.attrappe.is_none() {
             let z = crate::authorization::new_token().map_err(StoreError::Refused)?;

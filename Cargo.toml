@@ -10,61 +10,43 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
 
-# Fassungen mit `=` gepinnt:
-# ein Wechsel ist ein Commit mit Grund, wie beim Abbild-Digest und beim Paket.
+# Every version is pinned with `=`: a change is a commit of its own.
 [dependencies]
 serde_json = "=1.0.157"
 sha2 = "=0.11.0"
-# `static_secrets` ist in 3.0.0 nicht in der Vorgabe, traegt aber die
-# Schnittstelle fuer einen EINGESPEISTEN Schluessel, und genau die braucht
-# der Handschlag: die veroeffentlichten Vektoren geben die fluechtigen
-# Schluessel vor. Ein Merkmal, kein neuer Crate (Baum unveraendert gemessen).
+# `static_secrets` lets a key be handed in: the published vectors of the
+# handshake name the ephemeral keys. A feature, no further crate.
 x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }
 chacha20poly1305 = "=0.11.0"
 hkdf = "=0.13.0"
-# Echtes SQLite als C, statisch gelinkt, damit
-# die vorhandene Datei dieselbe bleibt (Invariante 4).
+# SQLite itself, in C and linked in, so the file stays the same for every tool.
 # Without the defaults: they add a cache of prepared statements the service does
 # not use, and with it hashlink, hashbrown and foldhash.
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
-# Zeitkonstanter Vergleich. Gemessen: als DIREKTE Abhaengigkeit kostet er NULL
-# zusaetzliche Crates, er liegt ohnehin zweifach im Baum (ueber
-# curve25519-dalek). Von Hand vergleichen waere die Sorte Eigenbau, die an
-# genau dieser Stelle teuer wird: ein Vergleich, der beim ersten falschen Byte
-# zurueckkehrt, verraet das Geheimnis Byte fuer Byte.
+# Comparison in constant time: one that returns at the first wrong byte gives
+# the secret away byte by byte. No further crate, curve25519-dalek brings it.
 subtle = "=2.6.1"
 
-# Merkmale minimal und je mit ihrer Messung begruendet.
 
-# Die Ableitung des Kontogeheimnisses. Vorgabe-Merkmale: gemessen macht
-# `default-features = false` keinen Unterschied (beide plus drei), also bleibt
-# die einfachere Schreibweise.
+# The derivation of the account secret. Without its defaults it brings the same
+# crates.
 scrypt = "=0.12.0"
 
-# Der Socket. Ohne Vorgaben, weil die Vorgabe TLS mitzieht und der Verkehr
-# bereits versiegelt ist: gemessen null Crates der TLS-Familie im Baum.
+# The socket. Without the defaults, which bring a client and a handshake of
+# their own.
 tokio-tungstenite = { version = "=0.30.0", default-features = false }
 
-# Die Wege. Nur was der Dienst spricht: HTTP/1.1 als Server, nichts weiter.
+# The paths: HTTP/1.1 as a server and nothing else.
 hyper = { version = "=1.11.1", features = ["server", "http1"] }
 hyper-util = { version = "=0.1.20", features = ["tokio", "server"] }
 
-# Die Laufzeit. `rt-multi-thread` statt `rt`, weil es gemessen KEINEN Crate
-# mehr kostet und ein lauschender Socket sonst einen einzigen Faden belegt.
-# OHNE `macros`: das spart gemessen einen Crate (das Proc-Macro), und die
-# Laufzeit wird von Hand gebaut statt von einem Attribut.
+# The runtime. `rt-multi-thread` costs no crate more than `rt`, and a listening
+# socket would otherwise hold the only thread. Without `macros`, which would
+# bring one more crate for an attribute.
 tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "sync", "time"] }
 
-# Nur fuer `SinkExt` und `StreamExt` am Socket. Gemessen NULL zusaetzliche
-# Crates, weil sie ueber
-# `tokio-tungstenite` samt `futures-core`, `-sink`, `-task` und `-channel`
-# ohnehin im Baum haengt. `sink` ist das einzige Merkmal, das der Socket
-# braucht; ohne `default-features` bleiben die Makros und der
-# `async-await`-Apparat draussen.
-#
-# Nicht genommen: `tokio` mit `macros`. Es kostet **+1** (`tokio-macros`) und
-# spart genau `select!`; stattdessen laufen zwei Aufgaben ueber denselben
-# Kanal, eine schreibt und eine liest.
+# Only for `SinkExt` and `StreamExt` at the socket. No further crate, because
+# `tokio-tungstenite` brings it. Without its defaults the macros stay out.
 futures-util = { version = "=0.3.34", default-features = false, features = ["sink"] }
 
 # ML-KEM-768 (FIPS 203) for the hybrid handshake of /v2/session. RustCrypto,
