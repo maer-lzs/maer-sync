@@ -69,7 +69,9 @@ fehler=0
 while IFS= read -r zeile; do
   case "$zeile" in
     "meldung quelle="*)
-      if ! "$MELDER" "$STUFE" "$zeile"; then
+      # Its input is not the journal this loop reads from: a melder that
+      # reads it would take the lines that are still to come.
+      if ! "$MELDER" "$STUFE" "$zeile" < /dev/null; then
         echo "abruf-meldung: the melder refused: $zeile" >&2
         fehler=1
       fi ;;
