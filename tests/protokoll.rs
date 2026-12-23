@@ -258,6 +258,10 @@ fn the_fence_tears_at_a_value_and_lets_a_number_pass() {
         ("self.failed(&a.headers[0], &e)", Some("headers")), ("Zeile::warnung(text_of(&a.body))", Some("body")),
         (r#"Zeile::warnung(format!("x {:?}", given("proof")))"#, Some("proof")), ("Zeile::warnung(text_of(offer))", Some("offer")),
         ("Zeile::warnung(text_of(credential))", Some("credential")),
+        ("Zeile::warnung(text_of(header))", Some("header")), (r#"Zeile::warnung(format!("x {header:?}"))"#, Some("header")),
+        (r#"Zeile::warnung(format!("x {:?}", innere.get("authorization")))"#, Some("authorization")),
+        ("Zeile::warnung(bearer(h).into())", Some("bearer")),
+        (r#"Zeile::warnung("unauthorized socket".into())"#, None),
         ("Zeile::warnung(self.max_body_bytes)", None), (r#"Zeile::warnung(format!("{}", a.body.len()))"#, None),
     ] {
         assert_eq!(names_a_value(line), value, "{line}");
@@ -271,5 +275,6 @@ fn the_fence_tears_at_a_value_and_lets_a_number_pass() {
 fn names_a_value(statement: &str) -> Option<&'static str> {
     let text = statement.to_lowercase().replace("body.len()", "");
     let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
-    ["headers", "secret", "token", "geheimnis", "zeichen", "body", "koerper", "proof", "offer", "credential"].into_iter().find(|v| words.contains(v))
+    ["headers", "secret", "token", "geheimnis", "zeichen", "body", "koerper", "proof", "offer", "credential",
+     "header", "authorization", "bearer"].into_iter().find(|v| words.contains(v))
 }

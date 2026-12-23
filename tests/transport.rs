@@ -34,8 +34,11 @@ const PROXY: &str = "10.1.1.1:5000";
 
 /// The clock moves only when nothing works, so a busy host changes nothing and
 /// what never comes is red at once.
-fn block<F: std::future::Future>(f: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap()
+fn block<F: std::future::Future>(f: F) -> F::Output { block_with(512, f) }
+
+/// The same with so many threads for what is derived.
+fn block_with<F: std::future::Future>(threads: usize, f: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).max_blocking_threads(threads).build().unwrap()
         .block_on(async { tokio::time::timeout(FOREVER, f).await })
         .expect("the witness waits for something that does not come")
 }
@@ -305,6 +308,70 @@ fn sealed_attempts_through_a_proxy_count_for_the_address_it_names() {
     });
 }
 
+/// What stands for a device never stands in a line, on any way that asks for
+/// it, whether it is taken or not. The whole wire is asked, so the lines the
+/// transport writes itself count too.
+#[test]
+fn no_way_that_asks_for_a_token_leaves_what_was_shown_in_the_log() {
+    const SOCKET: &str = "upgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+    let mut h = Host::new();
+    let withdrawn = h.token();
+    let file = Files(h.path.with_extension("catalog"));
+    let catalog = file.0.to_str().unwrap().to_string();
+    Katalog::open(&catalog).unwrap().close_clean().unwrap();
+    let digest = maer_sync::authorization::token_digest(&withdrawn);
+    let unknown = maer_sync::authorization::new_token().unwrap();
+    block(async {
+        let s = Service::with(|app| {
+            app.katalog = Some(catalog.clone());
+            app.store.db.execute("INSERT INTO tokens (digest, owner, device, made_at, withdrawn) VALUES (?1, 'anna', 'old', 1.0, 'password-changed')",
+                                 [&digest]).unwrap();
+        });
+        for (what, value, header, holds) in [
+            ("unknown", &unknown, format!("Bearer {unknown}"), false),
+            ("withdrawn", &withdrawn, format!("Bearer {withdrawn}"), false),
+            ("without its word", &s.token, s.token.clone(), false),
+            ("under another word", &s.token, format!("Basic {}", s.token), false),
+            ("with something behind it", &s.token, format!("Bearer {} and more", s.token), false),
+            ("one that holds", &s.token, format!("Bearer {}", s.token), true),
+        ] {
+            let said = || std::mem::take(&mut *s.log.lock().unwrap());
+            let quiet = |at: &str, lines: &str| {
+                assert_eq!(lines.contains("WARNING maer.sync unauthorized "), !holds, "{what}, {at}: {lines}");
+                let hashed = maer_sync::authorization::token_digest(value);
+                for piece in [&value[..8], &value[value.len() - 8..], &hashed[..8]] {
+                    assert!(!lines.contains(piece), "{what}, {at}: {lines}");
+                }
+                assert!(!lines.contains("Bearer") && !lines.contains("Basic"), "{what}, {at}: {lines}");
+            };
+            for (way, mut w) in Way::both(&s).await {
+                for target in ["/v1/docs/stands", "/v1/katalog/librivox"] {
+                    said();
+                    let r = w.ask("GET", target, &[("authorization", &header)], b"").await;
+                    assert_eq!(r.status, if holds { 200 } else { 401 }, "{what}, {way}: {target}");
+                    quiet(&format!("{way}: {target}"), &said());
+                }
+            }
+
+            said();
+            let mut c = s.connect("198.51.100.1:1000");
+            let r = c.ask("GET", "/v1/changes", &format!("{SOCKET}authorization: {header}\r\n"), b"").await.unwrap();
+            assert_eq!(r.status, if holds { 101 } else { 403 }, "{what}");
+            quiet("a socket in the clear", &said());
+
+            let mut d = s.session("198.51.100.2:1").await;
+            let mut c = s.connect("198.51.100.1:1000");
+            assert_eq!(c.upgrade(&d.envelope()).await, Some(101));
+            let mut socket = c.socket().await;
+            said();
+            let first = d.seal_with("GET", "/v1/changes", json!({ "authorization": header }), b"");
+            socket.send(Message::Binary(first.into())).await.unwrap();
+            settle().await;
+            quiet("a sealed socket", &said());
+        }
+    });
+}
+
 // ------------------------------------------------ Sockets
 
 #[test]
@@ -526,7 +593,8 @@ fn each_path_refuses_a_body_with_its_limit_and_its_sentence() {
         for (method, path, extra, most, large, broken) in [
             ("POST", "/v1/session", String::new(), SMALL_BODY, "a handshake is not this large", "the handshake broke off mid request"),
             ("POST", "/v2/session", String::new(), SMALL_BODY, "a handshake is not this large", "the handshake broke off mid request"),
-            ("POST", "/v1/session", open, MOST, "a handshake is not this large", "the handshake broke off mid request"),
+            ("POST", "/v1/session", open.clone(), MOST, "a handshake is not this large", "the handshake broke off mid request"),
+            ("POST", "/v2/session", open, MOST, "a handshake is not this large", "the handshake broke off mid request"),
             ("POST", "/v1/token", String::new(), SMALL_BODY, "the request is larger than this host takes", "the request ended before it was whole"),
             ("POST", "/v1/password", String::new(), SMALL_BODY, "the request is larger than this host takes", "the request ended before it was whole"),
             ("PUT", "/v1/doc/stands", String::new(), MOST, "the document is larger than this host takes", "the write ended before the body did"),
@@ -601,6 +669,40 @@ fn a_sign_in_waits_for_its_turn_and_holds_up_nobody_else() {
         let r = d.wire.reply().await.unwrap();
         assert_eq!(d.open(&r).0, 200);
         assert_eq!(s.wire.derivations.available_permits(), DERIVATIONS, "the turn is given back");
+    });
+}
+
+/// How many are derived at once, counted and not timed. All derivations go to
+/// one thread, which is held, so what the service hands over stands in a line
+/// there; behind it stands the question how many the thread has made. When the
+/// thread goes on, whatever came in later stands behind the question.
+#[test]
+fn never_more_derive_at_once_than_there_are_turns() {
+    const SIGN_INS: usize = 3 * DERIVATIONS;
+    block_with(1, async {
+        let s = Service::new();
+        let before = tokio::task::spawn_blocking(derivations).await.unwrap();
+        let (go_on, held) = std::sync::mpsc::channel::<()>();
+        let holding = tokio::task::spawn_blocking(move || held.recv());
+        let mut devices = vec![];
+        for n in 0..SIGN_INS {
+            let mut d = s.session(&format!("198.51.100.{n}:1000")).await;
+            let sealed = d.seal("POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
+            let way = if n % 2 == 0 { "/v1/session" } else { "/v2/session" };
+            d.wire.begin("POST", way, &d.envelope(), sealed.len()).await;
+            d.wire.0.write_all(&sealed).await.unwrap();
+            devices.push(d);
+        }
+        settle().await;
+        let at_once = tokio::task::spawn_blocking(derivations);
+        go_on.send(()).unwrap();
+        holding.await.unwrap().unwrap();
+        assert_eq!(at_once.await.unwrap() - before, DERIVATIONS as u64);
+        for mut d in devices {
+            let r = d.wire.reply().await.unwrap();
+            assert_eq!(d.open(&r).0, 200, "the others have their turn after them");
+        }
+        assert_eq!(tokio::task::spawn_blocking(derivations).await.unwrap() - before, SIGN_INS as u64);
     });
 }
 

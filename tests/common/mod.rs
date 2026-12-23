@@ -59,6 +59,8 @@ pub struct Host {
     pub key: [u8; 32],
     pub path: std::path::PathBuf,
     pub files: Files,
+    /// The path a session begins on and is carried on.
+    pub way: &'static str,
 }
 
 /// The files of a store, which go away with this.
@@ -117,13 +119,17 @@ impl Host {
         let mut key = [0u8; 32];
         key.copy_from_slice(&zufall(32).unwrap());
         let print = fingerprint(&public_of(&key)).unwrap();
-        Host { app: App::neu(store).mit_kennung(key, &print), key, files: Files(path.clone()), path }
+        Host { app: App::neu(store).mit_kennung(key, &print), key, files: Files(path.clone()), path, way: "/v1/session" }
     }
 
     pub fn session(&mut self) -> Session {
-        let mut device = HandshakeState::new(true, b"", None, Some(public_of(&self.key)), None).unwrap();
+        let to = Some(public_of(&self.key));
+        let mut device = match self.way {
+            "/v2/session" => HandshakeState::new_hybrid(true, b"", None, to, None, None, None),
+            _ => HandshakeState::new(true, b"", None, to, None),
+        }.unwrap();
         let first = device.write_message(b"").unwrap();
-        let Step::Done(answer) = self.app.begin(outer(&first, None)) else { panic!("a handshake derives nothing") };
+        let Step::Done(answer) = self.app.begin(outer_on(self.way, &first, None)) else { panic!("a handshake derives nothing") };
         assert_eq!(answer.status, 200);
         device.read_message(&answer.body).unwrap();
         let (send, receive) = device.split();
@@ -137,7 +143,7 @@ impl Host {
         }
         let frame = pack(&json!({ "method": method, "target": target, "headers": headers }), body).unwrap();
         let sealed = s.send.encrypt_with_ad(b"", &frame).unwrap();
-        self.app.begin(outer(&sealed, Some(&s.name)))
+        self.app.begin(outer_on(self.way, &sealed, Some(&s.name)))
     }
 
     /// The same store as another process opens it: an operator command.
@@ -227,8 +233,10 @@ impl Drop for Files {
     }
 }
 
-pub fn outer(body: &[u8], session: Option<&str>) -> Anfrage {
-    let mut a = Anfrage::neu("POST", "/v1/session").mit_koerper(body);
+pub fn outer(body: &[u8], session: Option<&str>) -> Anfrage { outer_on("/v1/session", body, session) }
+
+pub fn outer_on(way: &str, body: &[u8], session: Option<&str>) -> Anfrage {
+    let mut a = Anfrage::neu("POST", way).mit_koerper(body);
     a.client = Some(HERE.into());
     match session { Some(n) => a.mit_kopf("x-maer-session", n), None => a }
 }

@@ -246,7 +246,11 @@ fn every_recorded_path_answers_the_same() {
 }
 
 #[test]
-fn the_tunnel_carries_the_same_answers() {
+fn the_tunnel_carries_the_same_answers_on_both_ways() {
+    for way in ["/v1/session", "/v2/session"] { tunnel_over(way); }
+}
+
+fn tunnel_over(way: &str) {
     let v = vektoren();
     let tunnel = v["tunnel"].as_array().expect("tunnel");
     assert!(tunnel.len() >= 11, "die Tunnelliste ist geschrumpft: {}", tunnel.len());
@@ -254,10 +258,11 @@ fn the_tunnel_carries_the_same_answers() {
     st.app.plain_ways = false;
 
     // A real handshake from the side of the client, as in the recording.
-    let mut rufer = HandshakeState::new(true, b"", None, Some(public_of(&st.privat)), None)
-        .expect("Rufer");
+    let to = Some(public_of(&st.privat));
+    let mut rufer = if way == "/v2/session" { HandshakeState::new_hybrid(true, b"", None, to, None, None, None) }
+                    else { HandshakeState::new(true, b"", None, to, None) }.expect("Rufer");
     let erst = rufer.write_message(b"").expect("erste Nachricht");
-    let auf = st.app.http(&Anfrage::neu("POST", "/v1/session").mit_koerper(&erst));
+    let auf = st.app.http(&Anfrage::neu("POST", way).mit_koerper(&erst));
     assert_eq!(auf.status, 200, "der Handschlag muss angenommen werden");
     let sname = auf.kopf("x-maer-session").expect("Sitzungsname").to_string();
     rufer.read_message(&auf.body).expect("Antwort");
@@ -265,7 +270,8 @@ fn the_tunnel_carries_the_same_answers() {
     let mut angewandt = 0;
 
     for fall in tunnel {
-        let name = fall["name"].as_str().unwrap();
+        let case = fall["name"].as_str().unwrap();
+        let name = &format!("{way}: {case}");
         let aussen = &fall["aussen"];
 
         // Four forms, and the file says which one, not the name of the case.
@@ -283,11 +289,11 @@ fn the_tunnel_carries_the_same_answers() {
         let an_wen = fall.get("fremder_name").and_then(|x| x.as_str())
             .map(|s| s.to_string()).unwrap_or_else(|| sname.clone());
 
-        let gab = st.app.http(&Anfrage::neu("POST", "/v1/session")
+        let gab = st.app.http(&Anfrage::neu("POST", way)
             .mit_kopf("x-maer-session", &an_wen)
             .mit_koerper(&gesendet));
 
-        if let Some(b) = bewegt(name) {
+        if let Some(b) = bewegt(case) {
             assert!(b.tunnel, "{name}: steht als Wegefall in der Liste");
             assert_eq!(gab.status, b.status, "{name}: Status aussen nach Fassung 6 ({})", b.grund);
             let klar = her.decrypt_with_ad(b"", &gab.body).expect("entsiegeln");
