@@ -126,23 +126,20 @@ if that is your proxy, name it in {}, or all devices behind it count as one addr
         }
     }
 
-    /// Eine Ansage an alle austeilen, die für ihren Besitzer zuhören.
+    /// Give announcements to everybody who listens for their owner.
     ///
-    /// Ein Draht, der weg ist, wird fallen gelassen statt wiederholt: eine
-    /// Ansage ist eine Beschleunigung und nie die einzige Wahrheit.
-    fn ansagen_austeilen(&self, ansagen: &[Ansage]) {
+    /// The caller holds the service, from the write to the last wire: sealing
+    /// counts the messages of a session, so they have to go out in the order
+    /// they were sealed in. Nothing here waits, the wires take any number.
+    ///
+    /// A wire that is gone is dropped and nothing is repeated: an announcement
+    /// makes things faster and is never the only truth.
+    fn ansagen_austeilen(&self, app: &mut App, ansagen: &[Ansage]) {
         for ansage in ansagen {
-            let zustellungen = {
-                let mut app = self.app.lock().unwrap();
-                app.zustellen(ansage)
-            };
+            let zustellungen = app.zustellen(ansage);
             let mut draehte = self.draehte.lock().unwrap();
             for (id, tat) in zustellungen {
-                let weg = match draehte.get(&id) {
-                    Some(w) => w,
-                    None => continue,
-                };
-                if weg.send(tat).is_err() {
+                if draehte.get(&id).is_some_and(|w| w.send(tat).is_err()) {
                     draehte.remove(&id);
                 }
             }
@@ -418,10 +415,14 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
 
     let step = {
         let mut app = dienst.app.lock().unwrap();
-        app.begin(Anfrage {
+        let step = app.begin(Anfrage {
             method, path: pfad, query: frage, headers: kopfzeilen,
             body: read.bytes, innen: false, client: Some(von), sitzung: None, adresse: None,
-        })
+        });
+        if let Step::Done(gab) = &step {
+            dienst.ansagen_austeilen(&mut app, &gab.ansagen);
+        }
+        step
     };
     drop(read.share);
     let gab = match step {
@@ -447,7 +448,6 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
         }
     };
     dienst.protokoll_austeilen(beginn);
-    dienst.ansagen_austeilen(&gab.ansagen);
     drop(held);
     Ok(hinaus(gab))
 }
@@ -530,8 +530,10 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         // Der Status ist die 403, die vor dem Aufstieg gilt; der Grund ist der
         // Schliesscode, den der Rufer NICHT sieht (gemessen: uvicorn
         // verschluckt ihn). Hier steht er, damit der Betreiber ihn hat.
-        zugriff_schreiben(&_von, "GET", &pfad, 403, &format!("{} code={code}", grund_fuer(*code)), beginn);
-        return abgewiesener_aufstieg();
+        let refused = abgewiesener_aufstieg(*code);
+        zugriff_schreiben(&_von, "GET", &pfad, refused.status().as_u16(),
+                          &format!("{} code={code}", grund_fuer(*code)), beginn);
+        return refused;
     }
     zugriff_schreiben(&_von, "GET", &pfad, 101, "", beginn);
 
@@ -565,7 +567,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         use futures_util::StreamExt;
         let (mut schreibt, mut liest) = leitung.split();
         let von_s = von_h.clone();
-        let schreiber = tokio::spawn(async move {
+        let mut schreiber = tokio::spawn(async move {
             use futures_util::SinkExt;
             while let Some(tat) = vom_dienst.recv().await {
                 let nachricht = match tat {
@@ -605,9 +607,18 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         // Inside a session the first line shows who listens. Until it is here,
         // the socket is a stranger's, and a stranger does not keep a place.
         let mut known = horcher.besitzer().is_some();
+        let mut written = false;
         loop {
-            let next = if known { liest.next().await } else {
-                tokio::time::timeout(load::FIRST_LINE_WAIT, liest.next()).await.unwrap_or(None)
+            let next = async {
+                if known { liest.next().await } else {
+                    tokio::time::timeout(load::FIRST_LINE_WAIT, liest.next()).await.unwrap_or(None)
+                }
+            };
+            // The writer ends when an announcement closed this socket. Then the
+            // connection ends too, whether or not the device answers the close.
+            let next = match futures_util::future::select(std::pin::pin!(next), &mut schreiber).await {
+                futures_util::future::Either::Left((next, _)) => next,
+                futures_util::future::Either::Right(_) => { written = true; break; }
             };
             let Some(herein) = next else { break };
             let wort = match herein {
@@ -638,7 +649,9 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         drop(an_den_draht);
         aufraeumen(&mitschrift, &mut horcher, &id);
         zeile_schreiben(&format!("{} INFO maer.sync socket closed from={von_h}", jetzt()));
-        let _ = schreiber.await;
+        if !written {
+            let _ = schreiber.await;
+        }
     });
 
     Response::builder()
@@ -683,13 +696,15 @@ fn aufraeumen(dienst: &Dienst, horcher: &mut maer_sync::horcher::Horcher, id: &s
 /// App den Status heute gar nicht. Die bessere Auskunft ist nicht verworfen,
 /// sondern an die richtige Stelle verschoben: sie gehoert in den VERTRAG,
 /// dann machen es beide Seiten.
-fn abgewiesener_aufstieg() -> Response<Voll> {
+fn abgewiesener_aufstieg(code: u16) -> Response<Voll> {
     // `content-length: 0` ist nicht Zierrat, sondern noetig: ohne sie waehlt
     // hyper `chunked` und schickt die Abschlussmarke, also fuenf Byte auf der
     // Leitung, wo uvicorn null schickt. Gemessen, nicht vermutet.
-    Response::builder()
-        .status(403)
-        .header("content-length", "0")
+    // A store that did not answer refused nobody, and 403 here means "not
+    // authorized".
+    let bau = if code == maer_sync::horcher::FAILED { Response::builder().status(500) }
+              else { Response::builder().status(403) };
+    bau.header("content-length", "0")
         .body(Voll(None))
         .expect("die Antwort ist wohlgeformt")
 }
@@ -700,6 +715,7 @@ fn grund_fuer(code: u16) -> &'static str {
         maer_sync::horcher::NICHT_BERECHTIGT => "not authorized",
         maer_sync::horcher::NUR_INNEN => "this service speaks only inside a session",
         maer_sync::horcher::SITZUNG_ZU_ENDE => "this session has ended",
+        maer_sync::horcher::FAILED => "the service could not answer",
         _ => "this is not a sealed request",
     }
 }

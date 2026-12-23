@@ -295,7 +295,9 @@ pub struct App {
     /// `listeners`, weil dort die reine Buchfuehrung steht (wer hoert fuer
     /// wen) und hier die Gestalt der Zustellung, die einen Sitzungsschluessel
     /// braucht.
-    pub zustellarten: BTreeMap<String, crate::horcher::Zustellart>,
+    pub zustellarten: BTreeMap<String, crate::horcher::Listening>,
+    /// How many listeners were opened so far; the next one is named by it.
+    pub(crate) listeners_opened: u64,
     /// Der statische private Schlüssel und sein Abdruck. BEIDES freiwillig:
     /// eine Anwendung ohne Kennung ist ein echtes Ding (jeder Zeuge, der nur
     /// Dokumente will, baut eine), und ein Dienst, der einen Handschlag ohne
@@ -334,6 +336,7 @@ impl App {
         Self {
             store,
             zustellarten: BTreeMap::new(),
+            listeners_opened: 0,
             identity: None,
             sessions: SessionStore::new(),
             listeners: Listeners::new(),

@@ -37,6 +37,14 @@ struct Zeile {
     made: f64,
     used: f64,
     proven: bool,
+    /// How many open sockets listen in it.
+    held: u32,
+}
+
+impl Zeile {
+    /// When it was last used. A socket that listens uses it all the time: the
+    /// device has nothing to say there, and its silence is no sign of leaving.
+    fn last_used(&self, now: f64) -> f64 { if self.held > 0 { now } else { self.used } }
 }
 
 pub struct SessionStore {
@@ -99,13 +107,13 @@ impl SessionStore {
         let (send, receive) = state.split();
 
         let now = (self.uhr)();
-        for name in room_for_one(&self.als_zeilen(), now, &self.limits) {
+        for name in room_for_one(&self.als_zeilen(now), now, &self.limits) {
             self.zeilen.remove(&name);
         }
 
         let name = hex(&zufall(NAME_BYTES).map_err(HandshakeError)?);
         self.zeilen.insert(name.clone(), Zeile {
-            send, receive, made: now, used: now, proven: false,
+            send, receive, made: now, used: now, proven: false, held: 0,
         });
         Ok((name, reply, payload))
     }
@@ -117,7 +125,7 @@ impl SessionStore {
         let limits = self.limits;
         let tot = match self.zeilen.get(name) {
             None => return Err(UnknownSession("no such session".into())),
-            Some(z) => standing(z.made, z.used, now, z.proven, &limits) != LIVE,
+            Some(z) => standing(z.made, z.last_used(now), now, z.proven, &limits) != LIVE,
         };
         if tot {
             // Auf der Stelle fallen gelassen statt dem nächsten Fegen
@@ -177,11 +185,26 @@ impl SessionStore {
         self.lebende(name).map(|z| z.proven).unwrap_or(false)
     }
 
+    /// A socket listens in this session from now on, so it does not end for
+    /// want of messages. It still ends with its age.
+    pub fn hold(&mut self, name: &str) {
+        if let Some(z) = self.zeilen.get_mut(name) { z.held += 1; }
+    }
+
+    /// The socket is gone; the time without a message begins now.
+    pub fn let_go(&mut self, name: &str) {
+        let now = (self.uhr)();
+        if let Some(z) = self.zeilen.get_mut(name) {
+            z.held = z.held.saturating_sub(1);
+            z.used = now;
+        }
+    }
+
     // ------------------------------------------------------- Hauswirtschaft
 
-    fn als_zeilen(&self) -> Vec<Sitzung> {
+    fn als_zeilen(&self, now: f64) -> Vec<Sitzung> {
         self.zeilen.iter().map(|(name, z)| Sitzung {
-            id: name.clone(), created_at: z.made, last_used_at: z.used, proven: z.proven,
+            id: name.clone(), created_at: z.made, last_used_at: z.last_used(now), proven: z.proven,
         }).collect()
     }
 
@@ -190,7 +213,7 @@ impl SessionStore {
     /// nie daran, weil jede Benutzung die Standhaftigkeit ohnehin prüft.
     pub fn sweep(&mut self) -> usize {
         let now = (self.uhr)();
-        let weg: Vec<String> = self.als_zeilen().into_iter()
+        let weg: Vec<String> = self.als_zeilen(now).into_iter()
             .filter(|s| standing(s.created_at, s.last_used_at, now, s.proven, &self.limits) != LIVE)
             .map(|s| s.id)
             .collect();
