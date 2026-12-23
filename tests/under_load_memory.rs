@@ -50,7 +50,7 @@ impl hyper::body::Body for Sends {
 /// One witness, so nothing else in this program allocates beside it.
 #[test]
 fn announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_itself() {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
     runtime.block_on(async {
         let pot = Pot::of(POT_BYTES);
         let before = HELD.load(Ordering::SeqCst);
@@ -62,6 +62,8 @@ fn announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_
         }).collect();
         for _ in 0..1000 { tokio::task::yield_now().await; }
         let held = HELD.load(Ordering::SeqCst) - before;
+        assert!(waiting.iter().all(|w| !w.is_finished()), "one of them ended, so this measured nothing");
+        assert!(held > 0);
         assert!(held < 8 * 1024 * 1024, "200 announcements hold {} MiB", held >> 20);
         for w in &waiting { w.abort(); }
         for w in waiting { let _ = w.await; }

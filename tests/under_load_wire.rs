@@ -13,7 +13,7 @@ use maer_sync::load::{DERIVATIONS, DERIVATION_BYTES, PER_ADDRESS, POT_BYTES, SMA
 use serde_json::json;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use wire::*;
 
 #[test]
@@ -78,7 +78,7 @@ fn the_fullest_host_stays_below_the_limit_of_its_container() {
     signed_in.ask("GET", "/v1/doc/claim", Some(&token), b"");
     let mut writes: Vec<(Device, Vec<u8>)> = [(signed_in, "g1"), (Device::new(r.at), "g2")].into_iter()
         .map(|(mut d, scope)| { let rest = d.begin_write(scope, &token, body.as_bytes()); (d, rest) }).collect();
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + PATIENCE;
     while memory(&r, "VmRSS:") < 2 * (POT_BYTES - 1024 * 1024) {
         assert!(Instant::now() < end, "the bodies did not arrive");
         std::thread::yield_now();
@@ -145,16 +145,11 @@ fn behind_a_trusted_proxy_the_limit_holds_per_caller() {
 
 #[test]
 fn an_unnamed_proxy_is_said_once_and_without_its_address() {
-    let r = start("127.0.0.1", "203.0.113.1");
+    let mut r = start("127.0.0.1", "203.0.113.1");
     for _ in 0..3 {
         ask(&mut connect(r.at), "GET", "/v1/health", "x-real-ip: 198.51.100.1\r\n", b"").unwrap();
     }
-    let end = Instant::now() + PATIENCE;
-    while r.said.lock().unwrap().matches("path=/v1/health").count() < 3 {
-        assert!(Instant::now() < end, "the access lines did not come");
-        std::thread::yield_now();
-    }
-    let said = r.said.lock().unwrap().clone();
+    let said = r.all_said();
     let lines: Vec<&str> = said.lines().filter(|l| l.contains("MAER_SYNC_TRUSTED_PROXIES")).collect();
     assert_eq!(lines.len(), 1, "{said}");
     assert!(!lines[0].contains("127.0.0.1") && !lines[0].contains("198.51.100.1"), "{}", lines[0]);
@@ -164,14 +159,9 @@ fn an_unnamed_proxy_is_said_once_and_without_its_address() {
 fn a_start_says_once_who_it_is_and_once_where_it_serves() {
     // Two loggers on one line are two lines for everyone who counts them. The
     // request makes sure the service is past its start before it is read.
-    let r = start("127.0.0.1", "127.0.0.1");
+    let mut r = start("127.0.0.1", "127.0.0.1");
     assert_eq!(ask(&mut connect(r.at), "GET", "/v1/health", "", b"").unwrap().status, 200);
-    let end = Instant::now() + PATIENCE;
-    while !r.said.lock().unwrap().contains("path=/v1/health") {
-        assert!(Instant::now() < end, "the access line did not come");
-        std::thread::yield_now();
-    }
-    let all = format!("{}{}", r.at_start.lock().unwrap(), r.said.lock().unwrap());
+    let all = r.all_said();
     for line in ["serving as ", "serving on "] {
         assert_eq!(all.matches(line).count(), 1, "{line}: {all}");
     }
@@ -189,9 +179,5 @@ fn an_ipv6_peer_is_written_with_its_brackets() {
     drop(probe);
     let r = start("::1", "127.0.0.1");
     ask(&mut connect(r.at), "GET", "/v1/health", "", b"").unwrap();
-    let end = Instant::now() + PATIENCE;
-    while !r.said.lock().unwrap().contains("from=[::1]:") {
-        assert!(Instant::now() < end, "{}", r.said.lock().unwrap());
-        std::thread::yield_now();
-    }
+    r.until_said("from=[::1]:");
 }

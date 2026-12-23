@@ -171,8 +171,8 @@ fn pruefe(name: &str, will: &Value, hat: Vec<(String, String)>) {
 /// What makes a line of the log, or hands it a part.
 const DOORS: [&str; 3] = ["Zeile::", "store_failed(", "self.failed("];
 
-/// Every call that makes a line of the log, up to the parenthesis that closes it. Ending at a fixed run of characters instead read on into
-/// the code behind it, and stopped a line that was clean.
+/// Every call that makes a line of the log, up to the parenthesis that closes
+/// it: at a fixed run of characters it would read on into the code behind it.
 fn statements(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for (start, _) in DOORS.iter().flat_map(|d| text.match_indices(d)) {

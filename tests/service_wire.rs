@@ -8,9 +8,9 @@
 
 mod wire;
 
-use serde_json::{json, Value};
+use serde_json::json;
 use std::io::{Read, Write};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio_tungstenite::tungstenite::protocol::{Message, Role, WebSocket};
 use wire::*;
 
@@ -22,26 +22,24 @@ fn sealed_listener(r: &Running, token: &str) -> (Socket, maer_sync::handshake::C
     let head = json!({ "method": "GET", "target": "/v1/changes", "headers": { "authorization": format!("Bearer {token}") } });
     let first = d.send.encrypt_with_ad(b"", &maer_sync::frames::pack(&head, b"").unwrap()).unwrap();
     socket.send(Message::Binary(first.into())).unwrap();
-    socket.get_ref().set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-    let end = Instant::now() + PATIENCE;
-    for n in 0.. {
-        assert!(Instant::now() < end, "the listener did not come on the list");
-        put(&mut connect(r.at), token, &format!("ready{n}"), None);
-        if let Ok(Message::Binary(b)) = socket.read() {
-            d.receive.decrypt_with_ad(b"", &b).expect("the first announcement opens");
-            break;
-        }
-    }
-    socket.get_ref().set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    on_the_list(&mut connect(r.at), token, "ready", || opened(&mut socket, &mut d.receive));
     (socket, d.receive)
 }
 
-fn put(s: &mut std::net::TcpStream, token: &str, scope: &str, etag: Option<&str>) -> String {
-    let mut extra = bearer(token);
-    if let Some(e) = etag { extra.push_str(&format!("if-match: {e}\r\n")); }
-    let a = ask(s, "PUT", &format!("/v1/doc/stands?scope={scope}"), &extra, b"{\"a\": 1}").expect("an answer");
-    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
-    serde_json::from_slice::<Value>(&a.body).unwrap()["version"].as_str().unwrap().to_string()
+/// The next announcement of a sealed socket. It has to open.
+fn opened(socket: &mut Socket, receive: &mut maer_sync::handshake::CipherState) -> String {
+    loop {
+        if let Message::Binary(b) = socket.read().expect("an announcement") {
+            return String::from_utf8(receive.decrypt_with_ad(b"", &b).expect("the announcement opens")).unwrap();
+        }
+    }
+}
+
+/// The next announcement of a socket in the clear.
+fn heard(socket: &mut Socket) -> String {
+    loop {
+        if let Message::Text(t) = socket.read().expect("an announcement") { return t.to_string(); }
+    }
 }
 
 #[test]
@@ -59,11 +57,9 @@ fn sealed_announcements_open_in_the_order_they_arrive() {
             for _ in 0..EACH { etag = Some(put(&mut s, &token, &format!("w{w}"), etag.as_deref())); }
         })
     }).collect();
-    let mut heard = 0;
-    while heard < WRITERS * EACH {
-        let Message::Binary(b) = socket.read().expect("an announcement") else { continue };
-        let text = receive.decrypt_with_ad(b"", &b).unwrap_or_else(|_| panic!("announcement {heard} does not open"));
-        if String::from_utf8(text).unwrap().contains("\"scope\":\"w") { heard += 1; }
+    for n in 0..WRITERS * EACH {
+        let text = opened(&mut socket, &mut receive);
+        assert!(text.contains("\"scope\":\"w"), "announcement {n}: {text}");
     }
     for w in writers { w.join().unwrap(); }
 }
@@ -80,25 +76,18 @@ fn a_host_without_a_file_left_keeps_the_listeners_of_two_owners_apart() {
         assert_eq!(ask(&mut s, "GET", "/v1/health", "", b"").expect("a place is left").status, 200);
         held.push(s);
     }
-    let mut a = listen(held.pop().unwrap(), &anna);
-    let mut b = listen(held.pop().unwrap(), &bodo);
     let mut s = held.pop().unwrap();
-    // Until both are on the list; the first thing each hears has to be its own.
-    r.until_said(" status=101 ");
-    let mut heard = |socket: &mut Socket, token: &str, scope: &str| {
-        socket.get_ref().set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-        let end = Instant::now() + PATIENCE;
-        for n in 0.. {
-            assert!(Instant::now() < end, "{scope}: nothing was announced");
-            put(&mut s, token, &format!("{scope}{n}"), None);
-            if let Ok(Message::Text(t)) = socket.read() { return t.to_string(); }
-        }
-        unreachable!()
-    };
-    let to_anna = heard(&mut a, &anna, "of-anna");
-    let to_bodo = heard(&mut b, &bodo, "of-bodo");
-    assert!(to_anna.contains("of-anna"), "{to_anna}");
-    assert!(to_bodo.contains("of-bodo"), "what one owner writes reached another: {to_bodo}");
+    let mut a = listen(held.pop().unwrap(), &anna);
+    on_the_list(&mut s, &anna, "of-anna", || heard(&mut a));
+    let mut b = listen(held.pop().unwrap(), &bodo);
+    on_the_list(&mut s, &bodo, "of-bodo", || heard(&mut b));
+    // Both are on the list and have heard all there was: the next thing each of
+    // them hears has to be its own.
+    put(&mut s, &anna, "next-of-anna", None);
+    put(&mut s, &bodo, "next-of-bodo", None);
+    let (to_anna, to_bodo) = (heard(&mut a), heard(&mut b));
+    assert!(to_anna.contains("next-of-anna"), "{to_anna}");
+    assert!(to_bodo.contains("next-of-bodo"), "what one owner writes reached another: {to_bodo}");
     assert_eq!(in_use(), FILES, "a file came free, so this measured nothing");
 }
 
@@ -109,17 +98,14 @@ fn a_withdrawn_listener_is_closed_and_gives_its_place_back_without_answering() {
     let mut s = connect(r.at);
     assert_eq!(upgrade(&mut s, &bearer(&token)).status, 101);
     let mut writer = connect(r.at);
-    // Until it is on the list. Each text frame is short: two bytes of head.
-    s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-    let mut two = [0u8; 2];
-    let end = Instant::now() + PATIENCE;
-    for n in 0.. {
-        assert!(Instant::now() < end, "the listener did not come on the list");
-        put(&mut writer, &token, &format!("s{n}"), None);
-        if s.read_exact(&mut two).is_ok() { break; }
-    }
-    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    s.read_exact(&mut vec![0; two[1] as usize]).unwrap();
+    on_the_list(&mut writer, &token, "s", || {
+        // Each text frame is short: two bytes of head.
+        let mut two = [0u8; 2];
+        s.read_exact(&mut two).expect("an announcement");
+        let mut text = vec![0; two[1] as usize];
+        s.read_exact(&mut text).unwrap();
+        String::from_utf8(text).unwrap()
+    });
 
     let mut d = Device::new(r.at);
     let new = json!({ "proof": maer_sync::wege::base64(&[1; 32]), "salt": maer_sync::wege::base64(&[2; 16]),
@@ -152,10 +138,10 @@ fn a_socket_nobody_could_judge_is_not_turned_away_as_unauthorized() {
 #[test]
 fn a_setting_nobody_can_read_is_said_at_the_start() {
     let plain = |r: &Running| ask(&mut connect(r.at), "GET", "/v1/doc/stands", "", b"").unwrap().status;
-    let r = start_with("127.0.0.1", "127.0.0.1",
+    let mut r = start_with("127.0.0.1", "127.0.0.1",
                        &[("MAER_SYNC_PLAIN_WAYS", "disabled"), ("MAER_SYNC_MAX_BODY_BYTES", "10MB")], None);
     assert_eq!(plain(&r), 401, "a word nobody can read closes nothing");
-    let said = r.at_start.lock().unwrap().clone();
+    let said = r.all_said();
     for (name, value) in [("MAER_SYNC_PLAIN_WAYS", "disabled"), ("MAER_SYNC_MAX_BODY_BYTES", "10MB")] {
         assert_eq!(said.lines().filter(|l| l.contains(name) && l.contains(value)).count(), 1, "{name}: {said}");
     }
@@ -163,15 +149,16 @@ fn a_setting_nobody_can_read_is_said_at_the_start() {
 
 #[test]
 fn a_setting_that_can_be_read_holds_and_is_not_talked_about() {
-    let r = start_with("127.0.0.1", "127.0.0.1",
+    let mut r = start_with("127.0.0.1", "127.0.0.1",
                        &[("MAER_SYNC_PLAIN_WAYS", " Off "), ("MAER_SYNC_MAX_BODY_BYTES", "100")], None);
     let mut s = connect(r.at);
     assert_eq!(ask(&mut s, "GET", "/v1/doc/stands", "", b"").unwrap().status, 426);
     assert_eq!(ask(&mut s, "PUT", "/v1/doc/stands", "", &[b' '; 101]).unwrap().status, 413);
-    let r2 = start_with("127.0.0.1", "127.0.0.1", &[("MAER_SYNC_PLAIN_WAYS", ""), ("MAER_SYNC_MAX_BODY_BYTES", "")], None);
-    for r in [&r, &r2] {
-        assert!(!r.at_start.lock().unwrap().contains("MAER_SYNC_PLAIN_WAYS"));
-        assert!(!r.at_start.lock().unwrap().contains("MAER_SYNC_MAX_BODY_BYTES"));
+    let mut r2 = start_with("127.0.0.1", "127.0.0.1", &[("MAER_SYNC_PLAIN_WAYS", ""), ("MAER_SYNC_MAX_BODY_BYTES", "")], None);
+    assert_eq!(ask(&mut connect(r2.at), "GET", "/v1/health", "", b"").unwrap().status, 200);
+    for r in [&mut r, &mut r2] {
+        let said = r.all_said();
+        assert!(!said.contains("MAER_SYNC_PLAIN_WAYS") && !said.contains("MAER_SYNC_MAX_BODY_BYTES"), "{said}");
     }
 }
 
@@ -204,43 +191,76 @@ fn an_access_line_has_one_form_whoever_writes_it() {
     }
 }
 
+/// A request whose body is still to come. `begun` is a moment at which the
+/// service had begun with it: it asked for the body.
+struct Slow { wire: std::net::TcpStream, asked: Instant, begun: Instant }
+
+impl Slow {
+    fn new(r: &Running) -> Self {
+        let mut wire = connect(r.at);
+        let asked = Instant::now();
+        wire.write_all(head("PUT", "/v1/doc/slow", 2, "expect: 100-continue\r\n").as_bytes()).unwrap();
+        let mut said = [0u8; 25];
+        wire.read_exact(&mut said).unwrap();
+        assert_eq!(&said, b"HTTP/1.1 100 Continue\r\n\r\n");
+        Slow { wire, asked, begun: Instant::now() }
+    }
+}
+
+/// The times of one connection, in the order of its requests.
+fn times(said: &str, of: std::net::SocketAddr) -> Vec<u128> {
+    said.lines().filter(|l| l.contains(&format!(" access from={of} ")))
+        .map(|l| l.rsplit_once(" ms=").unwrap().1.parse().unwrap()).collect()
+}
+
+/// Requests that take long because their body does, beside many that do not. No
+/// time is expected: what the caller has seen lies around the time of the line,
+/// on a busy host as on an idle one.
 #[test]
 fn an_access_line_carries_the_time_of_its_own_request() {
     const SLOW: usize = 30;
-    const TOOK: Duration = Duration::from_millis(2500);
+    const BEFORE: usize = 3000;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let r = start("127.0.0.1", "127.0.0.1");
-    // Requests that take long because their body does, and many that do not.
-    let mut slow: Vec<_> = (0..SLOW).map(|_| {
-        let mut s = connect(r.at);
-        s.write_all(head("PUT", "/v1/doc/slow", 2, "").as_bytes()).unwrap();
-        s
-    }).collect();
-    let begin = Instant::now();
-    let end = begin + TOOK + Duration::from_secs(1);
-    let fast: Vec<_> = (0..30).map(|_| {
-        let at = r.at;
-        std::thread::spawn(move || {
-            let mut s = connect(at);
-            let mut longest = Duration::ZERO;
-            while Instant::now() < end {
+    let slow: Vec<Slow> = (0..SLOW).map(|_| Slow::new(&r)).collect();
+    let (answered, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let mut seen_slow = vec![];
+    let mut seen_fast = vec![];
+    std::thread::scope(|t| {
+        let fast: Vec<_> = (0..30).map(|_| t.spawn(|| {
+            let mut s = connect(r.at);
+            let mut took = vec![];
+            while !stop.load(Ordering::SeqCst) {
                 let asked = Instant::now();
                 assert_eq!(ask(&mut s, "GET", "/v1/fast", "", b"").unwrap().status, 401);
-                longest = longest.max(asked.elapsed());
+                took.push(asked.elapsed().as_millis());
+                answered.fetch_add(1, Ordering::SeqCst);
             }
-            longest
-        })
-    }).collect();
-    std::thread::sleep(TOOK);
-    for s in &mut slow {
-        s.write_all(b"{}").unwrap();
-        reply(s).unwrap();
-    }
-    let longest = fast.into_iter().map(|t| t.join().unwrap()).max().unwrap();
+            (s.local_addr().unwrap(), took)
+        })).collect();
+        // So many that a slow one has waited far longer than a fast one takes.
+        while answered.load(Ordering::SeqCst) < BEFORE {
+            assert!(!fast.iter().any(|f| f.is_finished()), "a fast one failed");
+            std::thread::yield_now();
+        }
+        for mut s in slow {
+            let held = s.begun.elapsed().as_millis();
+            s.wire.write_all(b"{}").unwrap();
+            assert_eq!(reply(&mut s.wire).expect("an answer").status, 401);
+            seen_slow.push((s.wire.local_addr().unwrap(), held, s.asked.elapsed().as_millis()));
+        }
+        stop.store(true, Ordering::SeqCst);
+        seen_fast.extend(fast.into_iter().map(|f| f.join().unwrap()));
+    });
     assert_eq!(ask(&mut connect(r.at), "GET", "/v1/last", "", b"").unwrap().status, 401);
     let said = r.until_said(" path=/v1/last ");
-    let took = |l: &str| l.rsplit_once(" ms=").unwrap().1.parse::<u128>().unwrap();
-    assert_eq!(said.lines().filter(|l| l.contains(" path=/v1/doc/slow ")).filter(|l| took(l) + 500 >= TOOK.as_millis()).count(), SLOW);
-    for l in said.lines().filter(|l| l.contains(" path=/v1/fast ")) {
-        assert!(took(l) <= longest.as_millis(), "none was under way for longer than {longest:?}: {l}");
+    for (from, held, whole) in seen_slow {
+        let line = times(&said, from);
+        assert!(line.len() == 1 && held <= line[0] && line[0] <= whole, "{from}: {line:?} is not within {held} and {whole}");
+    }
+    for (from, took) in seen_fast {
+        let lines = times(&said, from);
+        assert_eq!(lines.len(), took.len(), "{from}");
+        for (line, seen) in lines.iter().zip(&took) { assert!(line <= seen, "{from}: {line} ms, and it took {seen}"); }
     }
 }

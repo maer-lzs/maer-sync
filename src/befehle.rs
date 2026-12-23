@@ -246,17 +246,17 @@ pub fn befehl_health() -> i32 {
         eprintln!("not healthy: MAER_SYNC_BIND is not an address: {bindung}");
         return 1;
     };
-    match gesundheit_fragen(ziel) {
+    match gesundheit_fragen(ziel, std::time::Duration::from_secs(3)) {
         Ok(satz) => { println!("{satz}"); 0 }
         Err(satz) => { eprintln!("{satz}"); 1 }
     }
 }
 
 /// The question to `ziel`, without the environment: `Ok` with the sentence for
-/// healthy, `Err` with the reason for everything else.
-pub fn gesundheit_fragen(ziel: std::net::SocketAddr) -> Result<String, String> {
+/// healthy, `Err` with the reason for everything else. No step of it waits
+/// longer than `frist`.
+pub fn gesundheit_fragen(ziel: std::net::SocketAddr, frist: std::time::Duration) -> Result<String, String> {
     use std::io::{Read as _, Write as _};
-    let frist = std::time::Duration::from_secs(3);
     let mut leitung = std::net::TcpStream::connect_timeout(&ziel, frist)
         .map_err(|e| format!("not healthy: nothing answers on {ziel}: {e}"))?;
     let _ = leitung.set_read_timeout(Some(frist));

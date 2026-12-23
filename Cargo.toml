@@ -59,6 +59,11 @@ futures-util = { version = "=0.3.34", default-features = false, features = ["sin
 # further crate, `zeroize` is in the tree already.
 ml-kem = { version = "=0.3.2", features = ["zeroize"] }
 
+# A clock the tests set, for what waits. A feature and no further crate; the
+# service that is delivered is built without it, `tests/dienst_baum.rs` asks.
+[dev-dependencies]
+tokio = { version = "=1.53.3", features = ["test-util"] }
+
 # The witnesses compute real key derivations and seal large documents. Without
 # optimisation that is most of the time of the suite, so the crates that do it are
 # optimised in the test build too. Nothing else changes: the service itself

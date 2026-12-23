@@ -20,21 +20,35 @@ const SERVICE_CRATES: usize = 78;
 const DROPPED: [&str; 4] = ["serde", "hashlink", "hashbrown", "foldhash"];
 const FETCH_CRATES: [&str; 6] = ["ureq", "roxmltree", "csv", "rustls", "ring", "webpki-roots"];
 
-#[test]
-fn the_service_names_no_fetch_crate() {
+/// What cargo says of every package of the service, for the target it is
+/// delivered for and without what only the tests ask for.
+fn tree(format: &str) -> BTreeSet<String> {
     let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut cmd = Command::new(cargo);
-    cmd.args(["tree", "-e", "normal", "--prefix", "none", "--format", "{p}", "--offline", "-p", "maer-sync", "--manifest-path", manifest]);
+    cmd.args(["tree", "-e", "normal", "--prefix", "none", "--format", format, "--offline", "-p", "maer-sync", "--manifest-path", manifest]);
     if let Ok(target) = std::env::var("CARGO_BUILD_TARGET") {
         cmd.args(["--target", &target]);
     }
     let out = cmd.output().expect("cargo tree runs");
     assert!(out.status.success(), "cargo tree failed: {}", String::from_utf8_lossy(&out.stderr));
-    let names: BTreeSet<String> = String::from_utf8_lossy(&out.stdout).lines()
-        .map(|l| l.split(" (").next().unwrap().trim_end_matches(" (*)").trim().to_string())
+    String::from_utf8_lossy(&out.stdout).lines()
+        .map(|l| l.split(" (").next().unwrap().trim().to_string())
         .filter(|l| !l.is_empty())
-        .collect();
+        .collect()
+}
+
+#[test]
+fn the_service_is_delivered_without_the_clock_of_the_tests() {
+    let tokio: Vec<String> = tree("{lib}:{f}").into_iter().filter(|l| l.starts_with("tokio:")).collect();
+    let [features] = tokio.as_slice() else { panic!("tokio once, found {tokio:?}") };
+    assert!(features.contains("time"), "the features are read: {features}");
+    assert!(!features.contains("test-util"), "{features}");
+}
+
+#[test]
+fn the_service_names_no_fetch_crate() {
+    let names = tree("{p}");
     for c in FETCH_CRATES {
         assert!(!names.iter().any(|n| n.split(' ').next() == Some(c)), "{c} is in the tree of the service");
     }

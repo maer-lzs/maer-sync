@@ -300,7 +300,8 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
                 return std::process::ExitCode::from(5);
             }
         };
-        eprintln!("serving on {adresse}");
+        // The address it got: with port 0 the host chooses one.
+        eprintln!("serving on {}", horcht.local_addr().map(|a| a.to_string()).unwrap_or(adresse));
         let connections = Places::of(load::CONNECTIONS, load::PER_ADDRESS);
         loop {
             let (strom, wer) = match horcht.accept().await {

@@ -10,7 +10,7 @@ mod common;
 
 use common::*;
 use maer_sync::authorization::derivations;
-use maer_sync::load::{read, NotRead, Pace, Places, Pot, PIECE, SIGN_IN_BODY, SMALL_BODY};
+use maer_sync::load::{read, NotRead, Pace, Places, Pot, PACE, PACE_UNPROVEN, PIECE, SIGN_IN_BODY, SMALL_BODY};
 use maer_sync::signin::Offer;
 use maer_sync::versuche::{adresse_aus, Entry, Versuche, GRENZE, PER_ADDRESS};
 use maer_sync::wege::{Anfrage, Step};
@@ -241,11 +241,12 @@ fn reading(limit: usize, announced: Option<usize>, pot: &Pot, pace: Pace) -> (Fe
     (tx, tokio::spawn(async move { read(Fed(rx), limit, announced, &pot, pace).await }))
 }
 
-/// Runs a witness. What waits for something that never comes ends red instead
-/// of holding up the suite.
+/// Runs a witness on a clock that stands still while anything works, and moves
+/// to the next end of a wait when nothing does. So a busy host changes nothing,
+/// and what waits for something that never comes ends red at once.
 fn block<F: std::future::Future>(f: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap()
-        .block_on(async { tokio::time::timeout(Duration::from_secs(30), f).await })
+    tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap()
+        .block_on(async { tokio::time::timeout(Duration::from_secs(3600), f).await })
         .expect("the witness waits for something that does not come")
 }
 
@@ -336,41 +337,48 @@ fn announcing_a_length_takes_nothing_from_the_pot() {
 fn a_body_that_stands_still_ends_and_a_slow_steady_one_gets_through() {
     block(async {
         let pot = Pot::of(64 * PIECE);
-        let pace = Pace { window: Duration::from_millis(200), least: 10, whole: None };
-        let (tx, still) = reading(1000, Some(1000), &pot, pace);
-        tx.send(vec![0; 9]).unwrap();
-        assert_eq!(still.await.unwrap().unwrap_err(), NotRead::Incomplete);
-
         let begin = tokio::time::Instant::now();
-        let (tx, steady) = reading(1000, Some(300), &pot, pace);
-        for _ in 0..30 {
-            tx.send(vec![0; 10]).unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
+        let (tx, still) = reading(1 << 20, Some(1 << 20), &pot, PACE);
+        tx.send(vec![0; PACE.least - 1]).unwrap();
+        assert_eq!(still.await.unwrap().unwrap_err(), NotRead::Incomplete);
+        assert_eq!(begin.elapsed().as_secs(), PACE.window.as_secs(), "at the end of its first window");
+
+        // The least that is asked for, once in each window, for many of them.
+        let begin = tokio::time::Instant::now();
+        let (tx, steady) = reading(1 << 20, Some(20 * PACE.least), &pot, PACE);
+        for _ in 0..20 {
+            tokio::time::sleep(PACE.window - Duration::from_secs(1)).await;
+            tx.send(vec![0; PACE.least]).unwrap();
         }
         drop(tx);
-        assert_eq!(steady.await.unwrap().unwrap().bytes.len(), 300);
-        assert!(begin.elapsed() > pace.window * 2, "it took longer than one window, or this measures nothing");
+        assert_eq!(steady.await.unwrap().unwrap().bytes.len(), 20 * PACE.least);
+        assert!(begin.elapsed() > PACE.window * 10, "it took many windows, or this measures nothing");
     });
 }
 
 #[test]
 fn a_steady_body_ends_where_the_whole_has_an_end_and_only_there() {
+    const EVERY: Duration = Duration::from_secs(10);
     block(async {
-        let pot = Pot::of(64 * PIECE);
-        let pace = |whole| Pace { window: Duration::from_millis(100), least: 1, whole };
+        let pot = Pot::of(256 * PIECE);
+        let whole = PACE_UNPROVEN.whole.expect("a stranger has an end");
+        let pieces = 2 * (whole.as_secs() / EVERY.as_secs()) as usize;
+        // Twice as long as a stranger may take, and never too slow.
         let send = |tx: Feeder| async move {
-            for _ in 0..40 {
+            for _ in 0..pieces {
                 if tx.send(vec![0; PIECE]).is_err() { return; }
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                tokio::time::sleep(EVERY).await;
             }
         };
-        let (tx, held) = reading(64 * PIECE, None, &pot, pace(Some(Duration::from_millis(150))));
+        let begin = tokio::time::Instant::now();
+        let (tx, stranger) = reading(256 * PIECE, None, &pot, PACE_UNPROVEN);
         send(tx).await;
-        assert_eq!(held.await.unwrap().unwrap_err(), NotRead::Incomplete);
-        assert_eq!(pot.free(), 64 * PIECE, "what it held is free again");
-        let (tx, signed_in) = reading(64 * PIECE, None, &pot, pace(None));
+        assert_eq!(stranger.await.unwrap().unwrap_err(), NotRead::Incomplete);
+        assert!(begin.elapsed() >= whole && begin.elapsed() <= whole + EVERY, "ended after {:?}", begin.elapsed());
+        assert_eq!(pot.free(), 256 * PIECE, "what it held is free again");
+        let (tx, signed_in) = reading(256 * PIECE, None, &pot, PACE);
         send(tx).await;
-        assert_eq!(signed_in.await.unwrap().unwrap().bytes.len(), 40 * PIECE);
+        assert_eq!(signed_in.await.unwrap().unwrap().bytes.len(), pieces * PIECE);
     });
 }
 

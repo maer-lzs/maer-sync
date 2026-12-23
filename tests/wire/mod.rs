@@ -10,16 +10,17 @@ use maer_sync::frames::{pack, unpack};
 use maer_sync::handshake::{CipherState, HandshakeState};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocket};
 
 pub const SECRET: &str = "a long enough secret";
-/// The end of waiting for something that has to happen; on a busy host it
-/// takes longer, and a witness that waits for it ends as soon as it is there.
-pub const PATIENCE: Duration = Duration::from_secs(30);
+/// The end of waiting for something that has to happen. Nothing is measured by
+/// it: a witness goes on as soon as the thing is there, and one that waits this
+/// long is red. So it is far longer than a busy host takes.
+pub const PATIENCE: Duration = Duration::from_secs(120);
 
 pub struct Running {
     pub child: Child,
@@ -28,6 +29,7 @@ pub struct Running {
     pub said: Arc<Mutex<String>>,
     /// What it writes to the other stream, where the lines of the start go.
     pub at_start: Arc<Mutex<String>>,
+    readers: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for Running {
@@ -47,10 +49,12 @@ pub fn start_with(host: &str, trusted: &str, settings: &[(&str, &str)], files: O
         N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let at = TcpListener::bind((host, 0)).unwrap().local_addr().unwrap();
+    // The service takes a free port itself: one that was looked for before
+    // could be gone by now.
+    let bind = std::net::SocketAddr::new(host.parse().unwrap(), 0).to_string();
     let command = |word: &str| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_maer-sync"));
-        c.arg(word).env("MAER_SYNC_DB", dir.join("s.sqlite")).env("MAER_SYNC_BIND", at.to_string())
+        c.arg(word).env("MAER_SYNC_DB", dir.join("s.sqlite")).env("MAER_SYNC_BIND", &bind)
             .env("MAER_SYNC_TRUSTED_PROXIES", trusted);
         c
     };
@@ -77,25 +81,26 @@ pub fn start_with(host: &str, trusted: &str, settings: &[(&str, &str)], files: O
         assert!(first.read_line(&mut line).unwrap() > 0, "the service did not come up");
         at_start.lock().unwrap().push_str(&line);
     }
+    let at = line.trim().rsplit_once(' ').unwrap().1.parse().expect(&line);
     let into = Arc::clone(&at_start);
-    std::thread::spawn(move || for l in first.lines().map_while(Result::ok) {
+    let start = std::thread::spawn(move || for l in first.lines().map_while(Result::ok) {
         let mut s = into.lock().unwrap();
         s.push_str(&l);
         s.push('\n');
     });
     let said = Arc::new(Mutex::new(String::new()));
     let (out, into) = (child.stdout.take().unwrap(), Arc::clone(&said));
-    std::thread::spawn(move || for l in BufReader::new(out).lines().map_while(Result::ok) {
+    let log = std::thread::spawn(move || for l in BufReader::new(out).lines().map_while(Result::ok) {
         let mut s = into.lock().unwrap();
         s.push_str(&l);
         s.push('\n');
     });
-    Running { child, at, dir, said, at_start }
+    Running { child, at, dir, said, at_start, readers: vec![start, log] }
 }
 
 pub fn connect(at: SocketAddr) -> TcpStream {
     let s = TcpStream::connect(at).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    s.set_read_timeout(Some(PATIENCE)).unwrap();
     s
 }
 
@@ -115,7 +120,10 @@ pub fn reply(s: &mut TcpStream) -> Option<Reply> {
             }
         }
         match s.read(&mut piece) {
-            Ok(0) | Err(_) => return None,
+            Ok(0) => return None,
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
+                panic!("neither an answer nor an end of the connection"),
+            Err(_) => return None,
             Ok(n) => all.extend_from_slice(&piece[..n]),
         }
     }
@@ -134,6 +142,14 @@ pub fn ask(s: &mut TcpStream, method: &str, path: &str, extra: &str, body: &[u8]
 pub struct Device { pub wire: TcpStream, pub name: String, pub send: CipherState, pub receive: CipherState }
 
 impl Running {
+    /// Ends the service and gives all it has written, the start first. Only
+    /// then can be told what it did not say.
+    pub fn all_said(&mut self) -> String {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        for r in self.readers.drain(..) { r.join().unwrap(); }
+        format!("{}{}", self.at_start.lock().unwrap(), self.said.lock().unwrap())
+    }
     /// Waits until a line of the log holds this, and gives the whole log.
     pub fn until_said(&self, what: &str) -> String {
         let end = Instant::now() + PATIENCE;
@@ -170,6 +186,42 @@ pub fn header(name: &str, value: &str) -> String { format!("{name}: {value}\r\n"
 /// What a signed-in device sends along in the clear.
 pub fn bearer(token: &str) -> String {
     header("authorization", &format!("Bearer {token}")) + &header("x-maer-format", "1")
+}
+
+pub fn put(s: &mut TcpStream, token: &str, scope: &str, etag: Option<&str>) -> String {
+    let mut extra = bearer(token);
+    if let Some(e) = etag { extra.push_str(&format!("if-match: {e}\r\n")); }
+    let a = ask(s, "PUT", &format!("/v1/doc/stands?scope={scope}"), &extra, b"{\"a\": 1}").expect("an answer");
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    serde_json::from_slice::<Value>(&a.body).unwrap()["version"].as_str().unwrap().to_string()
+}
+
+/// Until a listener is on the list. Its owner writes under `scope` until the
+/// listener hears of it, and it hears all of that to the end: the next thing it
+/// hears is new. Whatever it hears before has to be of this scope.
+pub fn on_the_list(writer: &mut TcpStream, token: &str, scope: &str, mut hear: impl FnMut() -> String) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Stops<'a>(&'a AtomicBool);
+    impl Drop for Stops<'_> { fn drop(&mut self) { self.0.store(true, Ordering::SeqCst); } }
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|t| {
+        let stops = Stops(&stop);
+        let writes = t.spawn(|| {
+            for n in 0u32.. {
+                put(writer, token, &format!("{scope}{n}"), None);
+                if stop.load(Ordering::SeqCst) { return n; }
+            }
+            unreachable!()
+        });
+        let mut heard = hear();
+        drop(stops);
+        let last = format!("\"scope\":\"{scope}{}\"", writes.join().unwrap());
+        loop {
+            assert!(heard.contains(&format!("\"scope\":\"{scope}")), "not of {scope}: {heard}");
+            if heard.contains(&last) { return; }
+            heard = hear();
+        }
+    });
 }
 
 impl Device {
