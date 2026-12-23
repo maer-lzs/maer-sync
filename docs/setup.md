@@ -275,7 +275,7 @@ that a unit written for the earlier Python build gets wrong. See
 
     fits: 1 documents, 7 bytes, came back unchanged
 
-It copies the live store through SQLite's backup API, opens the copy the way
+It writes a copy of the live store with SQLite (`VACUUM INTO`), opens it the way
 a restore would, compares every document by size, and exits 0 only when the
 copy came back fitting. Schedule it and alarm on the exit code: **a backup
 that was never opened is a file, not a backup.** The copy takes the name you
@@ -288,6 +288,11 @@ nothing is made there.
     not_measured: not measured, the backup held no documents
 
 and exits 1, because a rehearsal that compared nothing has proven nothing.
+
+**A backup carries the rights of the store.** A store with mode `600` gives
+backups with mode `600`, and they belong to the user who ran the command: a
+job of another user that fetches them can then no longer read them. Let it run
+as the service user, or give the store a group that may read.
 
 **It copies the store and NOT the service's key file**, on purpose: a
 private key inside a backup would let anybody holding an old copy answer as

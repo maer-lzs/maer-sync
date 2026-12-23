@@ -75,6 +75,29 @@ etwas verlässt, das nur der neuere Vertrag hat, kann der vorherige Build es nic
 und der Rückweg wird zur Einbahnstraße. Das ist kein Argument gegen die
 Reihenfolge der Auslieferung, es ist ihr Grund: erst der Dienst, dann die Clients.
 
+### Einmal nach dem Update: früher gelöschter Text
+
+Diese Version überschreibt, was sie löscht: eine weggefallene Version eines Dokuments ist
+nach dem nächsten Checkpoint aus den Dateien des Speichers verschwunden. Eine ältere
+Version gab den Platz nur frei, also kann Text, der vor dem Update gelöscht wurde, noch in
+der Datei stehen. Einmal neu geschrieben, ist der Speicher davon frei. Mach vorher eine
+Sicherung, stopp den Dienst und halt so viel Platz frei, wie der Speicher groß ist:
+
+    sudo systemctl stop maer-sync.service
+    sudo -u <serviceuser> sqlite3 /srv/maer-sync/data/sync.sqlite 'VACUUM;'
+    sudo systemctl start maer-sync.service
+
+Das braucht das Programm `sqlite3` auf dem Wirt. Das Abbild des Containers hat keines und
+braucht keines: dort leistet [eine Sicherung an der Stelle des
+Speichers](container.de.md#einmal-nach-dem-update-früher-gelöschter-text) dasselbe,
+weil eine Sicherung neu geschrieben wird und nur enthält, was noch gilt. Gemessen am
+23.12.2026 mit einem Speicher von `v0.4.1`, in dem zwei weggefallene Versionen standen: beide
+Wege ließen nichts von ihrem Text übrig (das `VACUUM` lief über das SQLite von Python).
+
+**Was anderswo liegt, bleibt dort:** in Sicherungen aus der Zeit, als der Text noch galt,
+in der Sicherung, die `account-remove` anlegt, und in einem Ordner, der für einen Rückweg
+beiseitegelegt wurde. Lösch sie von Hand, wenn du sie nicht mehr brauchst.
+
 ## Wissen, welcher Build läuft
 
 Die Binärdatei trägt ihre Version noch nicht: `Cargo.toml` sagt `0.0.0`, und der

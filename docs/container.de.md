@@ -204,6 +204,28 @@ auf seine Revision (`musl-dev=1.2.5-r11`), Alpine führt inzwischen nur noch
 beiden Dateien entscheiden* unten). Was vor einem Update zu proben ist, steht
 im Abschnitt zum Aktualisieren und zum Rückweg in [Einen laufenden Wirt betreiben](operation.de.md).
 
+### Einmal nach dem Update: früher gelöschter Text
+
+Ein Speicher von `v0.4.1` oder älter kann noch gelöschten Text enthalten (siehe
+[Einen laufenden Wirt betreiben](operation.de.md#einmal-nach-dem-update-früher-gelöschter-text)).
+Das Abbild hat kein `sqlite3`; eine Sicherung an der Stelle des Speichers
+räumt ihn weg. Gelaufen am 23.12.2026, nach dem Update:
+
+    docker compose stop maer-sync
+    docker compose run --rm maer-sync backup /var/lib/maer-sync/compact.sqlite
+
+    fits: 10 documents, 470 bytes, came back unchanged
+
+    mkdir -p -m 700 ~/maer-sync-backup
+    docker compose cp maer-sync:/var/lib/maer-sync/compact.sqlite ~/maer-sync-backup/compact.sqlite
+    : > ~/maer-sync-backup/empty
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+    docker compose cp -a ~/maer-sync-backup/compact.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+    docker compose up -d --no-build maer-sync
+
+Mach nach der zweiten Zeile nur weiter, wenn da `fits` steht.
+
 ### Der Katalog-Index im Container
 
 Gelaufen in der Probe am 28.11.2026 bei `v0.4.0`; der Bau des

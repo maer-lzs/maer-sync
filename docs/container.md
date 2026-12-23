@@ -198,6 +198,28 @@ with `breaks: world[musl-dev=1.2.5-r11]`. From `v0.4.0` on the pin holds the
 version and not the revision (see *What the two files decide* below). What to
 rehearse before an update stands in [Updating a running host](operation.md#updating-a-running-host-and-the-way-back).
 
+### Once, after the update: text deleted earlier
+
+A store from `v0.4.1` or older may still hold text that was deleted (see
+[Operating a running host](operation.md#once-after-the-update-text-deleted-earlier)).
+The image has no `sqlite3`; a backup put in the place of the store clears it.
+Run on 23.12.2026, after the update:
+
+    docker compose stop maer-sync
+    docker compose run --rm maer-sync backup /var/lib/maer-sync/compact.sqlite
+
+    fits: 10 documents, 470 bytes, came back unchanged
+
+    mkdir -p -m 700 ~/maer-sync-backup
+    docker compose cp maer-sync:/var/lib/maer-sync/compact.sqlite ~/maer-sync-backup/compact.sqlite
+    : > ~/maer-sync-backup/empty
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+    docker compose cp -a ~/maer-sync-backup/compact.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+    docker compose up -d --no-build maer-sync
+
+Go on after the second line only when it says `fits`.
+
 ### The catalog index in the container
 
 Run in the probe on 28.11.2026 at `v0.4.0`; it took 72 seconds to build

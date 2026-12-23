@@ -77,6 +77,29 @@ something only the newer contract has, the previous build cannot answer it,
 and the way back becomes one directional. That is not an argument against the
 order of deployment, it is the reason for it: service first, clients second.
 
+### Once, after the update: text deleted earlier
+
+This version overwrites what it deletes: a dropped version of a document is
+gone from the files of the store after the next checkpoint. An older version
+only marked the space as free, so text deleted before the update may still
+stand in the file. One rewrite of the store clears it. Make a backup first,
+stop the service, and have as much free space as the store is large:
+
+    sudo systemctl stop maer-sync.service
+    sudo -u <serviceuser> sqlite3 /srv/maer-sync/data/sync.sqlite 'VACUUM;'
+    sudo systemctl start maer-sync.service
+
+This needs the `sqlite3` program on the host. The image of the container has
+none and needs none: there [a backup put in the place of the
+store](container.md#once-after-the-update-text-deleted-earlier) does the same,
+because a backup is written anew and holds only what still counts. Measured on
+23.12.2026 with a store of `v0.4.1` that held two dropped versions: both ways
+left none of their text (the `VACUUM` was run through the SQLite of Python).
+
+**What lies elsewhere stays there:** in backups made while the text still
+counted, in the backup `account-remove` makes, and in a folder put aside for a
+way back. Delete those by hand when you no longer need them.
+
 ## Knowing which build is running
 
 The binary does not yet carry its version: `Cargo.toml` says `0.0.0`, and the

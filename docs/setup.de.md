@@ -291,8 +291,8 @@ Siehe [Umgebung](#umgebung) unten.
 
     fits: 1 documents, 7 bytes, came back unchanged
 
-Es kopiert den laufenden Speicher über die Backup-API von SQLite, öffnet die
-Kopie so, wie es eine Wiederherstellung täte, vergleicht jedes Dokument nach
+Es schreibt mit SQLite (`VACUUM INTO`) eine Kopie des laufenden Speichers, öffnet
+sie so, wie es eine Wiederherstellung täte, vergleicht jedes Dokument nach
 Größe und endet nur dann mit 0, wenn die Kopie passend zurückkam. Plan es ein
 und alarmier auf den Exit-Code: **eine Sicherung, die nie geöffnet wurde, ist
 eine Datei, keine Sicherung.** Die Kopie bekommt den angegebenen Namen erst,
@@ -306,6 +306,12 @@ entsteht nichts.
 
 und endet mit 1, weil eine Probe, die nichts verglichen hat, nichts bewiesen
 hat.
+
+**Eine Sicherung trägt die Rechte des Speichers.** Ein Speicher mit `600` ergibt
+Sicherungen mit `600`, und sie gehören dem Benutzer, der den Befehl ausgeführt
+hat: ein Auftrag eines anderen Benutzers, der sie abholt, kann sie dann nicht
+mehr lesen. Lass ihn als Dienst-Benutzer laufen, oder gib dem Speicher eine
+Gruppe, die lesen darf.
 
 **Es kopiert den Speicher und NICHT die Schlüsseldatei des Dienstes**, mit
 Absicht: ein privater Schlüssel in einer Sicherung ließe jeden, der eine alte
