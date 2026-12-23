@@ -12,6 +12,7 @@ The table has to tear on every such file, or a part of a pattern could go
 without a word. A sign a bracket keeps out is not among them: without it the
 pattern refuses more, never less.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -187,7 +188,7 @@ class Table(unittest.TestCase):
                 patterns.flush()
                 for grep in greps:
                     done = subprocess.run([*grep, "-niE", "-f", patterns.name], input="".join(line + "\n" for _, line in cases),
-                                          capture_output=True, text=True, env={"LC_ALL": "C", "PATH": "/usr/local/bin:/usr/bin:/bin"})
+                                          capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
                     hit = {int(line.split(":", 1)[0]) for line in done.stdout.splitlines()}
                     with self.subTest(grep=grep, kind=kind):
                         self.assertEqual([line for n, (refused, line) in enumerate(cases, 1) if (n in hit) != refused], [], done.stderr)
