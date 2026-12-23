@@ -26,8 +26,9 @@ ROLE_UPPER="$(echo "$ROLE" | tr '[:lower:]' '[:upper:]')"
 # A value built at run time, so this file carries none of the forms it tests.
 L_TOKEN="$(printf 'api_key = "%s"' "$(printf 'q%.0s' $(seq 20))")"
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/haken-zeugen.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+TOP="$(mktemp -d "${TMPDIR:-/tmp}/haken-zeugen.XXXXXX")" && [ -d "$TOP" ] || { echo "not measured: no temporary directory"; exit 2; }
+trap 'rm -rf "$TOP"' EXIT
+WORK="$TOP/base"; mkdir "$WORK"
 ORIGIN="$WORK/origin.git"
 REPO="$WORK/repo"
 "$GIT" init -q --bare "$ORIGIN"
@@ -89,6 +90,24 @@ expect() {
     "$GIT" reset -q --hard origin/dev
 }
 
+green='echo "cases in all: 5"'
+plain_push() {
+    if "$GIT" push -q "$@" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+}
+# run_push <run> [branch]: push.sh gives one reason and stops there.
+run_push() {
+    if RUN="$1" "$PUSH" "${2:-dev}" >/dev/null 2>"$WORK/err"; then echo pass
+    elif grep -v '^push.sh: the full log' "$WORK/err" | awk 'said && /^(push.sh|pre-push|error|hint|To|remote): ?/ { on = 1 } /^push.sh: / { said = 1 } END { exit !on }'
+    then echo "went on after a refusal"
+    else echo refuse; fi
+}
+# What git hands the push hook, by hand.
+handed() {
+    if printf '%s %s %s %s\n' "$1" "$("$GIT" rev-parse HEAD)" "$2" "$("$GIT" rev-parse origin/dev)" \
+        | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+}
+
+part_messages() {
 # --- The commit message
 expect "refuse:names a role" "M1 message names a role"            docs/a.md "one" "The $ROLE session adds a line"
 expect "refuse:names a role" "M2 message names a role in capitals" docs/a.md "two" "The $ROLE_UPPER review adds a line"
@@ -200,7 +219,9 @@ if APPEND="$L_TOKEN" GIT_EDITOR="$WORK/editor" "$GIT" commit -q -v >/dev/null 2>
 verdict pass "$got" "M10b a value only below the scissors line of commit -v"
 verdict 0 "$("$GIT" cat-file commit HEAD | grep -c 'api_key')" "M10b the lever: git did not store it"
 "$GIT" reset -q --hard origin/dev
+}
 
+part_index() {
 # --- The index
 "$GIT" config user.email someone@example.com
 expect "refuse:the author is not" "I1 another author"                   docs/d.md "one" "A line by someone else"
@@ -249,7 +270,9 @@ expect pass   "I9 licence header of a new file"     src/j.rs "$(head -4 "$SOURCE
 expect "refuse:a dash in a new markdown line" "I10 new markdown line with a dash"  docs/f.md "The store – one file" "A line in the docs"
 expect pass   "I10 new markdown line without a dash" docs/f.md "The store, one file" "A line in the docs"
 expect pass   "I11 German text in a string literal" src/k.rs 'const REPLY: &str = "Die Sitzung ist abgelaufen";' "A test vector in the source"
+}
 
+part_renames() {
 # I18: paths with a space or an umlaut are read like any other path.
 expect "refuse:not English" "I18 German comment in a path with a space"  "src/a b.rs" "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
 expect "refuse:not English" "I18 German comment in a path with an umlaut" "src/märchen.rs" "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
@@ -313,7 +336,9 @@ verdict pass "$got" "I21 type change to a plain link"
 expect "refuse:never committed" "I22 the key file of the service"     identity.key "one" "Add a file"
 expect "refuse:never committed" "I22 a store in a folder"             data/maer-sync.sqlite "one" "Add a file"
 expect pass   "I22 a source file named after a key" src/key.rs "fn a() {}" "Add a file"
+}
 
+part_comments() {
 # I23: a comment is read wherever its kind of file can carry one.
 GERMAN="Die Sitzung wird nicht mehr gehalten"
 expect "refuse:not English" "I23 comment behind code"          src/n.rs "let a = 1; // $GERMAN" "Add a line"
@@ -370,7 +395,9 @@ verdict "refuse:an access value" "$got" "I24 a value in a file whose name reads 
 if grep -qF "$(printf 'q%.0s' $(seq 20))" "$WORK/err"; then got=shown; else got=hidden; fi
 verdict hidden "$got" "I24 the refusal names the place and never the value"
 "$GIT" reset -q --hard origin/dev
+}
 
+part_crates() {
 # I12: a tree in a temporary path without the mark is refused.
 "$GIT" rm -q .wegwerf && "$GIT" commit -q -m "Drop the mark" --no-verify
 expect "refuse:temporary path" "I12 tree in a temporary path without the mark" docs/g.md "one" "A line in a temporary tree"
@@ -424,7 +451,9 @@ crate pass "a package that names itself in its lock file" tools/probe/Cargo.toml
 crate pass "listed crates in every table" Cargo.toml "[package]\nname = \"maer-sync\"\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n[target.'cfg(unix)'.dependencies]\nserde = \"1\"\n[features]\nmore = []\n[profile.release]\nlto = true\n"
 crate "refuse:cannot be read as TOML: Cargo.toml" "a table nobody can read" Cargo.toml '[dependencies\n'
 crate "refuse:cannot be read as TOML: Cargo.toml" "a table given as a word" Cargo.toml 'dependencies = "serde"\n'
+}
 
+part_settings() {
 # I26: the lines a refusal names and the lines it reads do not depend on the
 # settings of whoever commits.
 seq 30 > docs/numbers.txt; "$GIT" add -A; "$GIT" commit -q -m "Add the numbers" --no-verify
@@ -486,13 +515,11 @@ sed 's/fn a() {}/fn a() -> u8 { 1 }/' src/m.rs > src/m.rs.new && mv src/m.rs.new
 if "$GIT" commit -q -m "Returns one" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
 verdict pass "$got" "I17 an unchanged older comment does not refuse"
 "$GIT" reset -q --hard origin/dev
-
-# --- The push
-green='echo "cases in all: 5"'
-"$GIT" commit -q --allow-empty -m "A commit to push"
-plain_push() {
-    if "$GIT" push -q "$@" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
 }
+
+part_push() {
+# --- The push
+"$GIT" commit -q --allow-empty -m "A commit to push"
 verdict "refuse:push only through" "$(plain_push origin dev)" "P1 bare push without the script"
 verdict "refuse:only to origin" "$(LAUF_PUSH=1 plain_push elsewhere dev)" "P2 push to another remote"
 verdict "refuse:main moves only" "$(LAUF_PUSH=1 plain_push origin HEAD:refs/heads/main)" "P3 push to main"
@@ -507,13 +534,6 @@ verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin HEAD:r
 "$GIT" reset -q --hard origin/dev
 "$GIT" commit -q --allow-empty -m "A commit to push"
 
-# run_push <run> [branch]: push.sh gives one reason and stops there.
-run_push() {
-    if RUN="$1" "$PUSH" "${2:-dev}" >/dev/null 2>"$WORK/err"; then echo pass
-    elif grep -v '^push.sh: the full log' "$WORK/err" | awk 'said && /^(push.sh|pre-push|error|hint|To|remote): ?/ { on = 1 } /^push.sh: / { said = 1 } END { exit !on }'
-    then echo "went on after a refusal"
-    else echo refuse; fi
-}
 verdict pass   "$(run_push "$green")" "P7 push of dev after a green run"
 "$GIT" fetch -q origin
 [ "$("$GIT" rev-parse origin/dev 2>/dev/null)" = "$("$GIT" rev-parse dev)" ] && got=pass || got=refuse
@@ -551,7 +571,9 @@ verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin 
 printf 'one\n' > docs/i.md && "$GIT" add docs/i.md && "$GIT" commit -q -m "Die Zeile wird nicht mehr gezeigt" --no-verify
 verdict "refuse:the message is not English" "$(run_push "$green")" "P9 a commit in the range breaks the rules of the message"
 "$GIT" reset -q --hard origin/dev
+}
 
+part_headers() {
 # P23, P24: push.sh reads the stored object, so a value in a header of its
 # own, or in a comment line a commit past the hooks stored, is held back.
 stamp="$(date +%s) +0000"
@@ -610,7 +632,9 @@ verdict numbered "$got" "P29 the refusal gives that header by its number, not it
 cp "$WORK/muster.saved" werkzeug/haken/muster.txt
 [ -z "$("$GIT" status --porcelain)" ] || { echo "not measured: the patterns were not put back"; exit 2; }
 "$GIT" reset -q --hard origin/dev
+}
 
+part_meanwhile() {
 # P10: the branch moves while the hook runs; the hook compares at the end.
 "$GIT" commit -q --allow-empty -m "The measured commit"
 old="$("$GIT" rev-parse HEAD)"
@@ -655,7 +679,9 @@ during() {
 during "a file that changed during the run" 'echo later >> docs/base.md'
 during "a file that came during the run" 'echo later > docs/later.md'
 during "a branch that moved during the run" 'git commit -q --allow-empty --no-verify -m "A commit during the run"'
+}
 
+part_notes() {
 # P31: the notes of the runs are one history for every clone. A clone that
 # holds none of them, one that is behind and one that measured the same commit
 # itself all push, and no note of another clone is lost.
@@ -680,8 +706,22 @@ verdict pass "$(clone_push "$SECOND" "kind=final result=green cases=9 tree=other
 verdict "$((before + 3))" "$(notes_there)" "P31 origin holds the note of every push"
 "$GIT" fetch -q origin; "$GIT" reset -q --hard origin/dev
 
+# P12: the notes only move forward. Without notes on the remote there is
+# nothing to move, and the case counts as not measured.
+if "$GIT" ls-remote --exit-code origin refs/notes/lauf >/dev/null 2>&1; then :; else
+    verdict measured not-measured "P12 precondition: notes on the remote"
+fi
+verdict "refuse:no deletion" "$(LAUF_PUSH=1 plain_push origin :refs/notes/lauf)" "P12 deletion of the notes"
+verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin refs/notes/lauf~1:refs/notes/lauf)" "P12 notes moved back"
+}
+
+part_answers() {
 # P32: a question git does not answer is no clean answer. The git here fails
-# for the command BREAK names, from the moment the file DUMB is there.
+# for the command BREAK names, from the moment the file DUMB is there. One push
+# goes first, so origin holds notes.
+"$GIT" commit -q --allow-empty -m "A commit with a note"
+verdict pass "$(run_push "$green")" "P32 the lever: a push before git falls silent"
+"$GIT" fetch -q origin
 mkdir "$WORK/dumb"; DUMB="$WORK/dumb/on"
 printf '#!/bin/bash\n[ -e "$DUMB" ] && case "$*" in $BREAK) exit 128 ;; esac; [ -e "$DUMB" ] && case "SILENT$*" in $BREAK) exit 0 ;; esac\nexec %s "$@"\n' "$GIT" > "$WORK/dumb/git"
 chmod 755 "$WORK/dumb/git"
@@ -707,12 +747,6 @@ if printf 'refs/heads/dev %s refs/heads/dev %s\n' "$("$GIT" rev-parse HEAD)" "$(
     | PATH="$WORK/dumb:$PATH" BREAK='rev-list*' LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
 rm -f "$DUMB"
 verdict "refuse:cannot be listed" "$got" "P32 the push hook cannot list the commits"
-# What git hands the push hook, by hand: a ref that is gone by then, and a ref
-# that is neither a branch nor the notes.
-handed() {
-    if printf '%s %s %s %s\n' "$1" "$("$GIT" rev-parse HEAD)" "$2" "$("$GIT" rev-parse origin/dev)" \
-        | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
-}
 verdict pass "$(handed refs/heads/dev refs/heads/dev)" "P32 the lever: what git hands over passes"
 verdict "refuse:cannot be read" "$(handed refs/heads/ghost refs/heads/dev)" "P32 a local ref that is gone when the hook looks again"
 verdict "refuse:only branches" "$(handed refs/heads/dev refs/other/dev)" "P32 a ref that is neither a branch nor the notes"
@@ -748,7 +782,9 @@ for list in tests/role-names.txt tests/role-names-allowed.txt; do
     mv "$WORK/list" "$list"
 done
 "$GIT" reset -q --hard origin/dev
+}
 
+part_stored() {
 # P34: what the hooks read is what a push sends, whatever else this clone
 # holds that would show git something different in its place.
 clean="$("$GIT" rev-parse HEAD)"
@@ -779,7 +815,9 @@ verdict "refuse:the history of this clone is cut short" "$(handed refs/heads/dev
 rm -f "$("$GIT" rev-parse --git-path shallow)"
 "$GIT" reset -q --hard origin/dev
 verdict "refuse:only branches" "$(handed refs/heads/dev "refs/replace/$P34")" "P34 a replacement is not pushed"
+}
 
+part_checkout() {
 # P35: the checkout is compared with the commit byte for byte, so nothing that
 # git was told not to look at was measured in place of the commit.
 beside() {
@@ -805,10 +843,15 @@ beside "a link in the place of a file" true
 mkdir -p ziel; echo one > ziel/output
 verdict pass "$(run_push "$green")" "P35 build output the repository leaves out is no difference"
 "$GIT" fetch -q origin; "$GIT" reset -q --hard origin/dev
+}
 
+part_origin() {
 # P36: origin gets a time to answer in. The case stops long before the git
 # here does.
-printf '#!/bin/bash\ncase "$*" in $SLOW) exec sleep 60 ;; esac\nexec %s "$@"\n' "$GIT" > "$WORK/dumb/git"
+"$GIT" commit -q --allow-empty -m "A commit with a note"
+verdict pass "$(run_push "$green")" "P36 the lever: a push to an origin that answers"
+"$GIT" fetch -q origin; mkdir "$WORK/dumb"
+printf '#!/bin/bash\ncase "$*" in $SLOW) exec sleep 60 ;; esac\nexec %s "$@"\n' "$GIT" > "$WORK/dumb/git"; chmod 755 "$WORK/dumb/git"
 for SLOW in 'ls-remote*heads*' 'ls-remote*notes*' 'fetch*' 'push*'; do
     "$GIT" commit -q --allow-empty -m "A commit nobody takes"
     begin=$SECONDS; seconds=1; [ "$SLOW" = 'push*' ] && seconds=5
@@ -819,7 +862,9 @@ for SLOW in 'ls-remote*heads*' 'ls-remote*notes*' 'fetch*' 'push*'; do
 done
 unset SLOW
 "$GIT" fetch -q origin "+refs/notes/lauf:refs/notes/lauf"
+}
 
+part_contract() {
 # P37: a push whose contract has another digest than the dev it began at says
 # in one line that every copy takes over the same bytes. It holds nothing back.
 "$GIT" reset -q --hard origin/dev
@@ -839,15 +884,9 @@ contract_line "$TWO" dev "a digest that changed"
 "$GIT" fetch -q origin; "$GIT" checkout -q -b behind HEAD~3; "$GIT" commit -q --allow-empty -m "Begin at an older dev"
 contract_line "" behind "a branch behind a dev whose digest changed"
 "$GIT" checkout -q dev; "$GIT" branch -q -D behind; "$GIT" push -q --no-verify origin :behind; "$GIT" fetch -q origin
+}
 
-# P12: the notes only move forward. Without notes on the remote there is
-# nothing to move, and the case counts as not measured.
-if "$GIT" ls-remote --exit-code origin refs/notes/lauf >/dev/null 2>&1; then :; else
-    verdict measured not-measured "P12 precondition: notes on the remote"
-fi
-verdict "refuse:no deletion" "$(LAUF_PUSH=1 plain_push origin :refs/notes/lauf)" "P12 deletion of the notes"
-verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin refs/notes/lauf~1:refs/notes/lauf)" "P12 notes moved back"
-
+part_clones() {
 # P14 to P16: a commit made in a clone without the hooks. The hooks are a
 # setting of the clone and do not travel with it; push.sh is the gate.
 "$GIT" config --unset core.hooksPath
@@ -896,7 +935,9 @@ verdict "refuse:temporary path" "$(cat "$WORK/p18")" "P18 a commit in a throwawa
     if "$GIT" commit -q -m "A line in a throwaway clone" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
 ) > "$WORK/p19"
 verdict pass "$(cat "$WORK/p19")" "P19 a commit in a throwaway clone with .wegwerf"
+}
 
+part_layers() {
 # P20 to P22: each of the two layers on its own. push.sh calls git push and
 # with it the push hook, so a witness through push.sh alone stays green while
 # either layer holds. Each witness here switches the other layer off.
@@ -940,6 +981,31 @@ verdict "refuse:python3" "$got" "N2 no python3 for the hooks"
 "$GIT" commit -q --allow-empty -m "A commit with a broken build"
 verdict "refuse:the run is not green" "$(run_push 'echo build failed; exit 101')" "N3 the run did not build"
 "$GIT" reset -q --hard origin/dev
+}
 
+# Each part has a copy of the base of its own, so the parts run side by side
+# and none depends on another. PARTS names the ones to run; a part that leaves
+# no count was not measured.
+run_part() {
+    WORK="$TOP/$1"
+    cp -a "$TOP/base" "$WORK" && cd "$WORK/repo" || exit 2
+    ORIGIN="$WORK/origin.git"; REPO="$WORK/repo"
+    for remote in $("$GIT" remote); do "$GIT" remote set-url "$remote" "$ORIGIN"; done
+    "part_$1"
+    echo "$cases $failures" > "$TOP/$1.count"
+}
+run_parts() {
+    local part c f
+    for part in "$@"; do ( run_part "$part" ) > "$TOP/$part.out" 2>&1 & done
+    wait
+    for part in "$@"; do
+        cat "$TOP/$part.out"
+        read -r c f < "$TOP/$part.count" || { echo "FAIL the part $part was not measured to its end"; c=0; f=1; }
+        cases=$((cases + c)); failures=$((failures + f))
+    done
+}
+
+read -r -a parts <<< "${PARTS:-messages index renames comments crates settings push headers meanwhile notes answers stored checkout origin contract clones layers}"
+run_parts "${parts[@]}"
 echo "cases: $cases, failures: $failures"
 [ "$cases" -gt 0 ] && [ "$failures" -eq 0 ]
