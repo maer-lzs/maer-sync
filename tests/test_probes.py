@@ -73,24 +73,29 @@ class Answers(socketserver.BaseRequestHandler):
         service = self.server
         allowed = target == "/v1/changes" and headers.get("authorization") == f"Bearer {TOKEN}"
         service.upgrades += allowed
-        if not allowed or (service.fault == "refuses the second" and service.upgrades == 2):
+        if not allowed or service.fault == {1: "refuses the first", 2: "refuses the second"}.get(service.upgrades):
             if service.fault == "body in a later piece":
                 self.request.sendall(b"HTTP/1.1 403 X\r\nTransfer-Encoding: chunked\r\n\r\n")
                 service.pause.wait(0.1)
                 self.request.sendall(b"0\r\n\r\n")
             else:
-                self.request.sendall(b"HTTP/1.1 403 X\r\nContent-Length: 0\r\n\r\n")
+                status = 400 if service.fault == "refuses otherwise" else 403
+                self.request.sendall(b"HTTP/1.1 %d X\r\nContent-Length: 0\r\n\r\n" % status)
             return
+        if service.fault == "proves another key":
+            headers["sec-websocket-key"] = "another"
         proof = base64.b64encode(hashlib.sha1((headers["sec-websocket-key"] + GUID).encode()).digest()).decode()
         self.request.sendall(f"HTTP/1.1 101 X\r\nSec-WebSocket-Accept: {proof}\r\n\r\n".encode())
         if service.fault == "closes the second" and service.upgrades == 2:
             return
         if service.fault == "hands on what was before" and service.said:
             self.request.sendall(service.said[-1])
-        service.listeners.append(self.request)
+        if service.fault != "forgets the second" or service.upgrades != 2:
+            service.listeners.append(self.request)
         while self.request.recv(65536):
             pass
-        service.listeners.remove(self.request)
+        if self.request in service.listeners:
+            service.listeners.remove(self.request)
 
 
 class Service(socketserver.ThreadingTCPServer):
@@ -99,6 +104,7 @@ class Service(socketserver.ThreadingTCPServer):
     def __init__(self, fault="", cases=()):
         super().__init__(("127.0.0.1", 0), Answers)
         self.fault, self.cases = fault, cases
+        self.writes = 0
         self.raw, self.upgrades, self.listeners, self.said, self.written = b"", 0, [], [], set()
         self.pause = threading.Event()
         self.base = "http://127.0.0.1:%d" % self.server_address[1]
@@ -126,11 +132,13 @@ class Service(socketserver.ThreadingTCPServer):
                                               **({"reason": want["grund"]} if "grund" in want else {})})
                 return status, json.dumps(fields).encode(), want.get("kopfzeilen") or {}
         if method == "PUT" and headers.get("authorization") == f"Bearer {TOKEN}":
-            if target in self.written:
+            self.writes += 1
+            if target in self.written or self.fault == f"takes no write {self.writes}":
                 return 412, b"{}"
             self.written.add(target)
-            word = json.dumps({"kind": "playback", "scope": target.split("scope=")[1], "version": "1"}).encode()
-            self.said.append(b"\x81" + bytes([len(word)]) + word)
+            scope = "another" if self.fault == "names another scope" else target.split("scope=")[1]
+            word = json.dumps({"kind": "playback", "scope": scope, "version": "1"}).encode()
+            self.said.append((b"\x82" if self.fault == "tells in bytes" else b"\x81") + bytes([len(word)]) + word)
             for listener in [] if self.fault == "tells nobody" else list(self.listeners):
                 listener.sendall(self.said[-1])
             return 200, b"{}"
@@ -155,6 +163,15 @@ class TheSocketProbe(unittest.TestCase):
                             ("closes the second", "nothing is handed on later"),
                             ("hands on what was before", "nothing is handed on later"),
                             ("tells nobody", "the announcement comes as text"),
+                            ("forgets the second", "the same line hears it"),
+                            ("proves another key", "it proves the key of this upgrade"),
+                            ("names another scope", "it names kind, scope and version"),
+                            ("tells in bytes", "the announcement comes as text"),
+                            ("takes no write 1", "the write is taken"),
+                            ("takes no write 2", "the write without a listener is taken"),
+                            ("takes no write 3", "the next write is taken"),
+                            ("refuses the first", "the upgrade is accepted"),
+                            ("refuses otherwise", "status"),
                             ("body in a later piece", "bytes of the body")):
             with self.subTest(fault=fault), Service(fault) as service:
                 code, out = probe("horchprobe", service, "--frist", "0.5")
@@ -258,6 +275,18 @@ http.server.HTTPServer((host, int(port)), Small).serve_forever()
                                   capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         self.assertIn("/v2/key answers 404", done.stdout)
+
+    def test_a_credential_in_the_log_is_a_deviation(self):
+        module, found = load("geheimnisprobe"), {}
+        module.ways = lambda base, service, command, check: service.wait() or {"the-hidden-one"}
+        for says, count in (("the-hidden-one", 1), ("nothing", 0)):
+            with self.subTest(says=says), tempfile.TemporaryDirectory() as work:
+                build = pathlib.Path(work) / "build"
+                build.write_text(f'#!/bin/sh\n[ "$1" = serve ] || exit 0\nfor i in 1 2 3 4 5 6 7 8 9 10 11; do echo maer.sync; done\n'
+                                 f'echo {says}\n', encoding="utf-8")
+                build.chmod(0o755)
+                module.run(str(build), work, lambda what, got, want: found.update({what: (got, want)}))
+                self.assertEqual(found, {"the log has lines": (True, True), "the log holds no credential": (count, 0)})
 
     def test_every_credential_that_travels_is_looked_for_in_the_log(self):
         class Session:

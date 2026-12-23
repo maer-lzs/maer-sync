@@ -103,6 +103,8 @@ class BuildRunsAsCaller(unittest.TestCase):
                 done = self.build(**more)
                 self.assertEqual(done.returncode, 1)
                 self.assertIn(says, done.stderr)
+                # Without an answer from docker nothing is known about an image.
+                self.assertEqual("DOWN" in more, "docker pull" not in done.stderr, done.stderr)
                 self.assertFalse((self.work / "run").exists())
 
 
