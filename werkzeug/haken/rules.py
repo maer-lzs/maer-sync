@@ -13,20 +13,32 @@ refuses with its reason: an unchecked commit is not a clean one.
 
 English is an approximation: umlauts and a list of German function words,
 two hits make a German line.
+
+A refusal names the place, a path and a line number, and never repeats the
+line: it may hold the value it is refused for.
 """
+import io
 import os
 import re
 import subprocess
 import sys
+import tokenize
 import tomllib
 
 AUTHORS = {"lzs <352619651+maer-lzs@users.noreply.github.com>"}
 TEMP_ROOTS = ("/private/tmp/", "/tmp/", "/private/var/folders/", "/var/folders/", "/var/tmp/")
 
 
-def git(*args):
-    out = subprocess.run(["git", *args], capture_output=True, text=True)
+def git_bytes(*args):
+    """The answer as git gives it. Paths are read as they are written, never
+    as patterns."""
+    out = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True)
     return out.returncode, out.stdout
+
+
+def git(*args):
+    rc, out = git_bytes(*args)
+    return rc, out.decode("utf-8", "surrogateescape")
 
 
 def top():
@@ -99,7 +111,11 @@ class NameFinder:
 
 ROLES = NameFinder(NAMES)
 TRAILER = re.compile(r"^(co-authored-by|generated with|signed-off-by: claude)", re.I | re.M)
-CHANNEL_CODE = re.compile(r"(^|[^A-Za-z])[A-Z]{1,4}[0-9]{0,3}-[A-Za-z0-9]{1,6}(-[A-Za-z0-9]{1,6})*([^A-Za-z0-9]|$)")
+# A channel code: one to four capitals, a dash and short parts, with a digit
+# somewhere in it; or a single capital with parts all in capitals. The name of
+# a header and a compound of an acronym have neither.
+CHANNEL_CODE = re.compile(r"(^|[^A-Za-z])((?=[A-Za-z0-9-]*[0-9])[A-Z]{1,4}[0-9]{0,3}(-[A-Za-z0-9]{1,6})+"
+                          r"|[A-Z](-[A-Z]{2,6})+)([^A-Za-z0-9]|$)")
 HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
 # A work-order code: a capital K, digits, an optional small letter and an
 # optional dash with digits; a lone D with digits names a past choice; any
@@ -107,9 +123,9 @@ HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
 # algorithm or a codec (TECHNICAL). The cases stand in test-haken.sh, not
 # here.
 ORDER_CODE = re.compile(r"\b[KD][0-9]+[a-z]?(-[0-9]+)?\b|\(\s*[A-Z]{1,3}[0-9]+[a-z]?\s*\)")
-# Names of encodings, algorithms and codecs carry digits but are no code,
-# with a dash or without one.
-TECHNICAL = re.compile(r"\b(UTF|UCS|ISO|SHA|AES|ECMA|RFC)-[0-9]+\b"
+# Names of encodings, algorithms, codecs, licences and advisories carry digits
+# but are no code, with a dash or without one.
+TECHNICAL = re.compile(r"\b(UTF|UCS|ISO|SHA|AES|ECMA|RFC|HTTP|TLS|A?GPL|ML-KEM|CVE-[0-9]{4})-[0-9]+(\.[0-9]+)*\b"
                        r"|\b(X25519|X448|Ed25519|SHA(1|224|256|384|512)|UTF(8|16|32)|MP[34]|H26[45]|P(256|384|521)|ID3)\b")
 DECISION = re.compile(r"\bentscheid|\bdecided\b|\bdecisions?\b", re.I)
 DASH = re.compile(r"[—–]")
@@ -130,6 +146,13 @@ HEADER = [
 ]
 
 
+def pattern_of(text, path, flags=0):
+    try:
+        return re.compile(text, flags)
+    except re.error as error:
+        raise SystemExit(f"rules.py: a pattern in {path} cannot be read: {error}")
+
+
 def read_patterns(path):
     """The patterns of access values, the lines that are none, and the files
     whose added lines are not read, from the one file the gate on the server
@@ -145,10 +168,10 @@ def read_patterns(path):
             continue
         kind, _, rest = line.partition(" ")
         if kind == "access":
-            access.append(re.compile(rest, re.I))
+            access.append(pattern_of(rest, path, re.I | re.A))
         elif kind == "except":
             paths, _, pattern = rest.partition(" ")
-            exceptions.append((set(paths.split(",")), re.compile(pattern)))
+            exceptions.append((set(paths.split(",")), pattern_of(pattern, path)))
         elif kind == "exempt":
             name, _, reason = rest.partition(" ")
             exempt[name] = reason
@@ -253,6 +276,8 @@ def check_headers(rev):
     rc, raw = git("cat-file", "commit", rev)
     if rc != 0:
         return [f"the headers of {rev} cannot be read"]
+    if "\0" in raw:
+        return ["the commit cannot be read as text: git shows its message only up to a NUL byte"]
     return [f"a header carries an access value: header {header_label(name, number)}"
             for number, (name, text) in enumerate(headers_of(raw), 1)
             if any(pattern.search(text) for pattern in ACCESS)]
@@ -312,36 +337,143 @@ def staged_paths(rev=None):
     return paths
 
 
-def added_lines(rev=None):
-    """The added lines of the index, per path. The path comes from the list
-    of staged paths, not from the header of the diff, which git quotes or
-    pads for unusual names."""
-    for path, source in staged_paths(rev):
-        both = [source, path] if source else [path]
-        rc, diff = git("diff", *diff_args(rev), "-M", "-U0", "--no-color", "--no-ext-diff", "--", *both)
-        if rc != 0:
-            raise SystemExit(f"rules.py: the staged change of {path} cannot be read")
-        in_hunk = False
-        for line in diff.split("\n"):
-            if line.startswith("@@"):
-                in_hunk = True
-            elif in_hunk and line.startswith("+"):
-                yield path, line[1:]
-
-
-def comment_of(path, line):
-    stripped = line.strip()
-    if path.endswith(".rs") and stripped.startswith(("//", "/*", "*")):
-        return stripped
-    if (path.endswith((".py", ".sh", ".toml")) or os.path.basename(path) in ("Dockerfile",)) \
-            and stripped.startswith("#") and not stripped.startswith("#!"):
-        return stripped
-    return None
-
-
-def staged_file(path, rev=None):
-    rc, out = git("show", f":{path}" if rev is None else f"{rev}:{path}")
+def staged_bytes(path, rev=None):
+    rc, out = git_bytes("cat-file", "blob", f":{path}" if rev is None else f"{rev}:{path}")
     return out if rc == 0 else None
+
+
+def text_of(path, rev=None):
+    """The staged file as text, or None when it is none: a NUL byte, another
+    encoding, or no file at all, such as the commit of another repository."""
+    data = staged_bytes(path, rev)
+    if data is None or b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+HUNK = re.compile(r"@@ -\S+ \+(\d+)")
+
+
+def added_lines(path, source, rev=None):
+    """The added lines of a path, each with its number in the new file. Only
+    a line feed ends a line, and no attribute of a file hides its difference."""
+    both = [source, path] if source else [path]
+    rc, diff = git_bytes("diff", *diff_args(rev), "-M", "-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv",
+                         "--", *both)
+    if rc != 0:
+        raise SystemExit(f"rules.py: the staged change of {path} cannot be read")
+    number, lines = 0, []
+    for line in diff.decode("utf-8", "replace").split("\n"):
+        hunk = HUNK.match(line)
+        if hunk:
+            number = int(hunk.group(1))
+        elif number and line.startswith("+"):
+            lines.append((number, line[1:]))
+            number += 1
+    return lines
+
+
+# Files whose comments start with a hash: those that may carry one behind a
+# value, and those where it stands on a line of its own.
+HASH_BEHIND = {".sh", ".toml", ".yml", ".yaml", "Dockerfile", "pre-commit", "commit-msg", "pre-push"}
+HASH_ALONE = {".service", ".timer", ".gitignore"}
+
+
+def hash_comment(line, behind):
+    stripped = line.strip()
+    if stripped.startswith("#"):
+        return None if stripped.startswith("#!") else stripped
+    if not behind:
+        return None
+    # Outside quotes first; when a quote stays open on this line it was an
+    # apostrophe, and any hash behind white space counts.
+    quote, i = "", 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and quote != "'":
+            i += 1
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "\"'":
+            quote = c
+        elif c == "#" and line[i - 1:i].isspace():
+            return line[i:].strip()
+        i += 1
+    found = re.search(r"\s(#.*)", line) if quote else None
+    return found.group(1).strip() if found else None
+
+
+RUST = re.compile(r"""//[^\n]*|/\*|\*/|b?r(#*)"|b?"|b?'(?:\\.[^'\n]*|[^'\\\n])'""")
+
+
+def rust_comments(text):
+    """Line number to comment, over strings, raw strings, characters and
+    nested block comments."""
+    found, pos, depth, start = {}, 0, 0, 0
+    def keep(begin, end):
+        first = text.count("\n", 0, begin) + 1
+        for number, line in enumerate(text[begin:end].split("\n"), first):
+            found[number] = (found.get(number, "") + " " + line.strip()).strip()
+    while match := RUST.search(text, pos):
+        token, pos = match.group(0), match.end()
+        if token == "/*":
+            start = start if depth else match.start()
+            depth += 1
+        elif token == "*/":
+            depth = max(depth - 1, 0)
+            if depth == 0:
+                keep(start, pos)
+        elif depth:
+            pos = match.start() + (2 if token.startswith("//") and text[match.start() + 1:match.start() + 3] != "/*" else 1)
+        elif token.startswith("//"):
+            keep(match.start(), pos)
+        elif token.endswith('"') and "r" in token:
+            end = text.find('"' + match.group(1), pos)
+            pos = len(text) if end < 0 else end + 1 + len(match.group(1))
+        elif token.endswith('"'):
+            end = re.compile(r'(?:[^"\\]|\\.)*"', re.S).match(text, pos)
+            pos = end.end() if end else len(text)
+    if depth:
+        keep(start, len(text))
+    return found
+
+
+def python_comments(path, text):
+    """Line number to comment or line of a docstring: a string that stands
+    where a statement begins."""
+    found, before = {}, None
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(text, newline="\n").readline):
+            if token.type == tokenize.COMMENT:
+                if not token.string.startswith("#!"):
+                    found[token.start[0]] = token.string
+                continue
+            if token.type == tokenize.STRING and before in (None, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT):
+                for number, line in enumerate(token.string.split("\n"), token.start[0]):
+                    found[number] = line.strip()
+            if token.type not in (tokenize.NL, tokenize.ENCODING):
+                before = token.type
+    except (tokenize.TokenError, SyntaxError):
+        raise ValueError(f"cannot be read as Python: {path}") from None
+    return found
+
+
+def comments_of(path, text):
+    """Every comment of a file, line number to text, read from the whole file:
+    what a line is can depend on the lines above it."""
+    name, kind = os.path.basename(path), kind_of(path)
+    if kind == ".rs":
+        return rust_comments(text)
+    if kind == ".py":
+        return python_comments(path, text)
+    if not {name, kind} & (HASH_BEHIND | HASH_ALONE):
+        return {}
+    behind = bool({name, kind} & HASH_BEHIND)
+    return {number: comment for number, line in enumerate(text.split("\n"), 1)
+            if (comment := hash_comment(line, behind)) is not None}
 
 
 def crate_names(lock_text, toml_text):
@@ -355,6 +487,37 @@ def crate_names(lock_text, toml_text):
         own = data.get("package", {}).get("name")
         names.discard(own)
     return names
+
+
+def check_file(path, source, rev=None):
+    """What the added lines of one file break. A file that cannot be read is
+    not clean."""
+    text = text_of(path, rev)
+    if text is None:
+        return [f"cannot be read as text: {path}"]
+    lines = added_lines(path, source, rev)
+    try:
+        comments = comments_of(path, text) if lines else {}
+    except ValueError as error:
+        return [str(error)]
+    found = []
+    for number, line in lines:
+        where = f"{path}:{number}"
+        excepted = any(path in paths and pattern.fullmatch(line) for paths, pattern in EXCEPTIONS)
+        if not excepted and any(pattern.search(line) for pattern in ACCESS):
+            found.append(f"an access value: {where}")
+        if path.endswith(".md") and DASH.search(line):
+            found.append(f"a dash in a new markdown line: {where}")
+        comment = comments.get(number)
+        if comment is None or any(h.match(comment) for h in HEADER):
+            continue
+        if ROLES.search(without_allowed(comment)):
+            found.append(f"a comment names a role or a person: {where}")
+        if DASH.search(comment):
+            found.append(f"a comment carries a dash: {where}")
+        if is_german(comment):
+            found.append(f"a comment is not English: {where}")
+    return found
 
 
 def check_staged(rev=None):
@@ -374,34 +537,18 @@ def check_staged(rev=None):
     if rev is None and (real.startswith(TEMP_ROOTS) or "/scratchpad/" in real):
         if git("cat-file", "-e", ":.wegwerf")[0] != 0:
             found.append(f"the working tree lies in a temporary path without .wegwerf: {ROOT}")
-    for path in never_committed(path for path, _ in staged_paths(rev)):
-        found.append(f"a file that is never committed: {path}")
-    files = set()
-    for path, line in added_lines(rev):
-        files.add(path)
-        if path in CONTENT_EXEMPT:
-            continue
-        where = f"{path}: {line.strip()[:80]}"
-        whole = line.rstrip("\r\n")
-        excepted = any(path in paths and pattern.fullmatch(whole) for paths, pattern in EXCEPTIONS)
-        if not excepted and any(pattern.search(line) for pattern in ACCESS):
-            found.append(f"an access value: {where}")
-        if path.endswith(".md") and DASH.search(line):
-            found.append(f"a dash in a new markdown line: {where}")
-        comment = comment_of(path, line)
-        if comment is not None and not any(h.match(comment) for h in HEADER):
-            if ROLES.search(without_allowed(comment)):
-                found.append(f"a comment names a role or a person: {where}")
-            if DASH.search(comment):
-                found.append(f"a comment carries a dash: {where}")
-            if is_german(comment):
-                found.append(f"a comment is not English: {where}")
+    changed = staged_paths(rev)
+    files = {path for path, _ in changed}
+    found += [f"a file that is never committed: {path}" for path in never_committed(sorted(files))]
+    for path, source in changed:
+        if path not in CONTENT_EXEMPT:
+            found += check_file(path, source, rev)
     # Each package with its own lock file: the service at the root, the
     # fetch program under abruf/.
     for base in ("", "abruf/"):
         if files & {f"{base}Cargo.lock", f"{base}Cargo.toml"}:
             approved = set(read_list(os.path.join(ROOT, "werkzeug", "haken", "crates.txt"), "list of crates"))
-            unknown = crate_names(staged_file(f"{base}Cargo.lock", rev), staged_file(f"{base}Cargo.toml", rev)) - approved
+            unknown = crate_names(text_of(f"{base}Cargo.lock", rev), text_of(f"{base}Cargo.toml", rev)) - approved
             unknown -= {"maer-sync", "maer-sync-abruf"}
             for name in sorted(unknown):
                 found.append(f"a crate without approval in {base or 'the root '}: {name}")

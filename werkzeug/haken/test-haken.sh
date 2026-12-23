@@ -321,7 +321,7 @@ verdict "refuse:c.py:4" "$got" "I23 a German line inside an older docstring, nam
 # I24: every byte of an added line is read, or the file is refused.
 bytes() {
     local want="$1" name="$2" file="$3" got
-    printf "$4" > "$file"; "$GIT" add -A
+    mkdir -p "$(dirname "$file")"; printf "$4" > "$file"; "$GIT" add -A
     if "$GIT" commit -q -m "Add a file" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
     verdict "$want" "$got" "$name"
     "$GIT" reset -q --hard origin/dev

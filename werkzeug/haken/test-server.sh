@@ -540,7 +540,8 @@ bytes "refused:not readable" refused "a page with a NUL byte" "a\\0b\n$L_TOKEN\n
 bytes "refused:not readable" refused "a NUL byte far behind the start" "$(printf 'x%.0s' $(seq 9000))\n\\0$L_TOKEN\n"
 bytes "refused:an access value" refused "an attribute that hides the difference" "$L_TOKEN\n" "docs/bytes.txt -diff"
 bytes "refused:an access value" refused "a value behind bytes that are no UTF-8" "\\374 $L_TOKEN\n"
-fresh; printf 'a\\0b\n' > docs/gone.txt; "$GIT" add -A; "$GIT" commit -q -m "Add a page"
+fresh; printf 'a\0b\n' > docs/gone.txt; "$GIT" add -A; "$GIT" commit -q -m "Add a page"
+verdict refused "$(rules_verdict)" "S43 the lever: the page about to go holds a NUL byte"
 "$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" HEAD:refs/heads/with-nul
 "$GIT" rm -q docs/gone.txt; "$GIT" commit -q -m "Drop the page"; note green
 verdict accepted "$(push_result origin HEAD:refs/heads/with-nul refs/notes/lauf)" "S43 the commit that drops such a page"
@@ -625,6 +626,31 @@ verdict refused "$(rules_verdict)" "S44 rules.py: a commit with a NUL byte in it
 got="$(GIT_DIR="$ORIGIN" "$ORIGIN/hooks/pre-receive" 2>&1 < /dev/null)" && got="accepted: $got"
 case "$got" in "tor: refused: not measurable"*) got="refused:not measurable" ;; esac
 verdict "refused:not measurable" "$got" "S48 a call without any ref"
+
+# S49: the server has the tools of BusyBox, whose grep differs from the one a
+# clone has. The rules hold with them too.
+if command -v busybox > /dev/null; then
+    for tool in grep awk sed tr wc cat mv rm mktemp; do
+        printf '#!/bin/sh\nexec busybox %s "$@"\n' "$tool" > "$WORK/broken/$tool"; chmod 755 "$WORK/broken/$tool"
+    done
+    fresh; old="$("$GIT" rev-parse origin/dev)"
+    add_line src/contract.rs "$L_DIGEST" "Hold the contract to its digest"; note green
+    verdict accepted "$(gate_alone)" "S49 with BusyBox a clean commit"
+    { cat "$WORK/muster.whole"; echo "access (token"; } > "$ORIGIN/hooks/pre-receive.muster"
+    got="$(gate_alone)"; grep -q "tor: refused: no patterns" "$WORK/out" && got="$got:no patterns"
+    verdict "refused:no patterns" "$got" "S49 with BusyBox a pattern nobody can read"
+    cp "$WORK/muster.whole" "$ORIGIN/hooks/pre-receive.muster"
+    for line in "$L_TOKEN" "$L_AUTH" "$L_DIGEST_UPPER"; do
+        fresh; add_line src/contract.rs "$line"; note green
+        got="$(gate_alone)"; grep -q "tor: refused: an access value" "$WORK/out" && got="$got:an access value"
+        verdict "refused:an access value" "$got" "S49 with BusyBox a line that holds a value (${#line} characters)"
+    done
+    fresh; printf 'a\0b\n' > docs/s49.txt; "$GIT" add -A; "$GIT" commit -q -m "Add a page"; note green
+    got="$(gate_alone)"; grep -q "tor: refused: not readable" "$WORK/out" && got="$got:not readable"
+    verdict "refused:not readable" "$got" "S49 with BusyBox a page with a NUL byte"
+else
+    echo "skip S49: no busybox here, so the tools of the server were not measured"
+fi
 
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]

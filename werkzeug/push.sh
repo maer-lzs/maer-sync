@@ -35,7 +35,8 @@ hooks="$(git config --get core.hooksPath)"
 case "$hooks" in /*) ;; *) hooks="$root/$hooks";; esac
 [ -x "$hooks/pre-commit" ] && [ -x "$hooks/pre-push" ] && [ -f "$hooks/rules.py" ] \
     || { echo "push.sh: the hooks at $hooks are not whole" >&2; exit 1; }
-at="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
+at="$(git ls-remote origin "refs/heads/$branch")" || { echo "push.sh: origin does not answer" >&2; exit 1; }
+at="${at%%[!0-9a-f]*}"
 if [ -n "$at" ] && git cat-file -e "$at^{commit}" 2>/dev/null; then range=("$at..$sha"); else range=("$sha" --not --remotes=origin); fi
 for commit in $(git rev-list "${range[@]}"); do
     why="$(python3 -I "$hooks/rules.py" commit "$commit" 2>&1)" \
@@ -55,6 +56,21 @@ if [ "$rc" -ne 0 ] || [ -z "${cases:-}" ] || [ "$cases" -eq 0 ]; then
     echo "push.sh: the full log of the run is in ziel/push-last-run.log" >&2
     echo "push.sh: the run is not green at $(git rev-parse --short "$sha") (rc $rc, cases ${cases:-none}); nothing is pushed" >&2
     exit 1
+fi
+# The run measured what lay in this checkout while it ran. The note is for the
+# commit, so both still have to be the same.
+if [ "$(git rev-parse HEAD)" != "$sha" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+    echo "push.sh: the checkout changed during the run, so something else was measured; nothing is noted or pushed" >&2
+    exit 1
+fi
+# The notes of the runs are one history for every clone: what origin holds
+# comes in first, and a note this clone made for a commit another one noted
+# too gives way. Without that the push of the notes is no fast forward.
+there="$(git ls-remote origin refs/notes/lauf)" || { echo "push.sh: origin does not answer" >&2; exit 1; }
+if [ -n "$there" ]; then
+    git fetch -q origin "+refs/notes/lauf:refs/notes/lauf-origin" \
+        && git notes --ref=lauf merge -q -s theirs refs/notes/lauf-origin \
+        || { echo "push.sh: the notes of origin cannot be taken in" >&2; exit 1; }
 fi
 git notes --ref=lauf add -f -m "kind=final result=green cases=$cases tree=$tree" "$sha" || exit 1
 [ -n "${PUSH_AFTER_RUN:-}" ] && bash -c "$PUSH_AFTER_RUN"
