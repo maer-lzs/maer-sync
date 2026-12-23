@@ -622,6 +622,11 @@ verdict "refused:no note of a green run" "$(push_result origin dev refs/notes/la
 note green; "$GIT" notes --ref=lauf append -m "kind=final result=red cases=3 tree=other" HEAD
 verdict accepted "$(push_result origin dev refs/notes/lauf)" "S45 a green line for this tree beside a red one for another"
 
+# A note the server already holds counts for a branch that comes after it.
+fresh; add_line docs/s45.md "a line whose note went ahead"; note green
+"$GIT" push -q --no-verify origin refs/notes/lauf 2>/dev/null
+verdict accepted "$(push_result origin dev)" "S45 a branch whose note the server already holds"
+
 # S46: a pattern the tools cannot read finds nothing, so no push goes through.
 fresh; add_line docs/s46.md "a clean line"; note green
 cp "$ORIGIN/hooks/pre-receive.muster" "$WORK/muster.whole"
