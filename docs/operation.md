@@ -247,13 +247,16 @@ retry, and nobody sees a sentence.
 
 **A socket that may not open is refused before the upgrade, with a `403` and
 an empty body**, whatever the reason: a wrong path, no token, an unknown
-token, or a plain socket while the plain ways are off. The reason is not lost:
-the log line names it, with the close code it stands for (for example 4401
-for a missing token, 4426 for a plain socket).
-A client reads the `403` as "not authorized" the same as a REST 401, never as
-"unreachable"; its REST calls carry the same token and answer first, so the
-authorization state is driven there and the socket is only a silently
-reopened accelerator.
+token, a session that has ended, or a plain socket while the plain ways are
+off. The reason is not lost: the log line names it, with the close code it
+stands for (for example 4401 for a missing token, 4410 for a session that has
+ended, 4426 for a plain socket).
+A client that asked with a token reads the `403` as "not authorized" the same
+as a REST 401, never as "unreachable"; its REST calls carry the same token and
+answer first, so the authorization state is driven there and the socket is only
+a silently reopened accelerator. A client that asked with a session reads it as
+the end of that session: it makes one new handshake and tries once more, and
+its token is not in doubt.
 
 **Every refusal leaves a line** in the log (`maer.sync`): the source address,
 the owner, the document, the status and the gate's sentence; a failed sign-in

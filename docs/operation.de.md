@@ -244,13 +244,17 @@ neuen Versuch, und niemand sieht einen Satz.
 
 **Ein Socket, der nicht öffnen darf, wird vor dem Upgrade abgewiesen, mit einem `403` und
 einem leeren Body**, was auch immer der Grund ist: ein falscher Pfad, kein Token, ein unbekanntes
-Token oder ein unverschlüsselter Socket, während die unverschlüsselten Wege aus sind. Der Grund geht nicht verloren:
+Token, eine Sitzung, die zu Ende ist, oder ein unverschlüsselter Socket, während die
+unverschlüsselten Wege aus sind. Der Grund geht nicht verloren:
 die Log-Zeile nennt ihn, mit dem Close-Code, für den er steht (zum Beispiel 4401
-für ein fehlendes Token, 4426 für einen unverschlüsselten Socket).
-Ein Client liest das `403` als „nicht berechtigt“, genauso wie ein REST-401, nie als
+für ein fehlendes Token, 4410 für eine Sitzung, die zu Ende ist, 4426 für einen
+unverschlüsselten Socket).
+Ein Client, der mit einem Token gefragt hat, liest das `403` als „nicht berechtigt“, genauso wie ein REST-401, nie als
 „nicht erreichbar“; seine REST-Aufrufe tragen dasselbe Token und antworten zuerst, also wird
 der Stand der Berechtigung dort geführt, und der Socket ist nur ein still
-wieder geöffneter Beschleuniger.
+wieder geöffneter Beschleuniger. Ein Client, der mit einer Sitzung gefragt hat, liest es als
+das Ende dieser Sitzung: Er macht einen neuen Handshake und versucht es noch einmal, und sein
+Token steht nicht in Frage.
 
 **Jede Abweisung hinterlässt eine Zeile** im Log (`maer.sync`): die Quelladresse,
 den Besitzer, das Dokument, den Status und den Satz des Tors; eine fehlgeschlagene Anmeldung
