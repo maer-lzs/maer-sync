@@ -19,7 +19,6 @@ branch="${1:-}"
 root="$(git rev-parse --show-toplevel)" || exit 2
 cd "$root" || exit 2
 sha="$(git rev-parse --verify -q "refs/heads/$branch^{commit}")" || { echo "push.sh: no branch $branch" >&2; exit 1; }
-[ "${#sha}" -eq 40 ] || { echo "push.sh: no full hash for $branch" >&2; exit 1; }
 tree="$(git rev-parse "$sha^{tree}")"
 # The run measures this checkout, so it has to be exactly the commit: HEAD
 # at the branch, nothing changed, nothing untracked. Ignored build output

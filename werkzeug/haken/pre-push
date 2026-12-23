@@ -16,7 +16,6 @@ HOOKS="$(cd "$(dirname "$0")" && pwd)"
 remote_name="$1"
 zero=0000000000000000000000000000000000000000
 refuse() { echo "pre-push: $*" >&2; exit 1; }
-command -v python3 >/dev/null || refuse "no python3 to check the messages"
 
 [ "${LAUF_PUSH:-}" = 1 ] || refuse "push only through werkzeug/push.sh <branch>"
 [ "$remote_name" = origin ] || refuse "only to origin, not to $remote_name"

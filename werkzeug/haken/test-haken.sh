@@ -293,6 +293,7 @@ expect "refuse:not English" "I23 comment behind a string with slashes" src/n.rs 
 expect "refuse:not English" "I23 comment behind a quote character" src/n.rs "let a = '\"'; // $GERMAN" "Add a line"
 expect "refuse:not English" "I23 inner line of a block comment" src/n.rs "$(printf '/* The session\n%s\n*/' "$GERMAN")" "Add a line"
 expect pass   "I23 German behind slashes in a string"           src/n.rs "let a = \"https://$GERMAN\";" "Add a line"
+expect pass   "I23 German behind slashes in a raw string without a quote" src/n.rs "$(printf 'let a = r#"one two\n// %s"#;' "$GERMAN")" "Add a line"
 expect pass   "I23 German behind slashes in a raw string"       src/n.rs "$(printf 'let a = r#"one " two\n// %s"#;' "$GERMAN")" "Add a line"
 expect "refuse:a comment carries a dash" "I23 dash in a comment behind code" src/n.rs "let a = 1; // one – two" "Add a line"
 expect "refuse:names a role" "I23 role in a comment behind code" src/n.rs "let a = 1; // $ROLE_CAPITAL asked" "Add a line"
@@ -418,14 +419,29 @@ verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin HEAD:r
 "$GIT" reset -q --hard origin/dev
 "$GIT" commit -q --allow-empty -m "A commit to push"
 
+# run_push <run> [branch]: push.sh gives one reason and stops there.
 run_push() {
-    if RUN="$1" "$PUSH" dev >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+    if RUN="$1" "$PUSH" "${2:-dev}" >/dev/null 2>"$WORK/err"; then echo pass
+    elif [ "$(grep '^push.sh: ' "$WORK/err" | grep -vc 'the full log')" -gt 1 ]; then echo "went on after a refusal"
+    else echo refuse; fi
 }
 verdict pass   "$(run_push "$green")" "P7 push of dev after a green run"
 "$GIT" fetch -q origin
 [ "$("$GIT" rev-parse origin/dev 2>/dev/null)" = "$("$GIT" rev-parse dev)" ] && got=pass || got=refuse
 verdict pass "$got" "P7 the remote holds the measured commit"
+verdict "refuse:main moves only through a release" "$(run_push "$green" main)" "P7 push.sh does not push main"
+verdict "refuse:no branch nowhere" "$(run_push "$green" nowhere)" "P7 push.sh for a branch that is not here"
+"$GIT" branch -q beside
+verdict pass "$(run_push "$green" beside)" "P7 push.sh for another branch at the same commit"
+"$GIT" checkout -q --detach && "$GIT" branch -q -f beside HEAD~
+verdict "refuse:HEAD is not beside" "$(run_push "$green" beside)" "P7 push.sh for a branch the checkout does not hold"
+"$GIT" checkout -q dev && "$GIT" branch -q -D beside && "$GIT" push -q --no-verify origin :beside
 "$GIT" commit -q --allow-empty -m "Another commit to push"
+printf '#!/bin/bash\ngit update-ref refs/heads/dev %s\n' "$("$GIT" rev-parse origin/dev)" > "$ORIGIN/hooks/post-receive"
+chmod 755 "$ORIGIN/hooks/post-receive"
+verdict "refuse:push.sh: origin holds" "$(run_push "$green")" "P7 origin does not hold the pushed commit afterwards"
+rm -f "$ORIGIN/hooks/post-receive"; "$GIT" fetch -q origin "+refs/heads/dev:refs/remotes/origin/dev"
+"$GIT" commit -q --allow-empty -m "A further commit to push"
 verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 push without the note of a run"
 verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 5"; exit 1')" "P8 push after a red run"
 verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 0"')" "P8 push after a run with no cases"
@@ -591,7 +607,42 @@ if printf 'refs/heads/dev %s refs/heads/dev %s\n' "$("$GIT" rev-parse HEAD)" "$(
     | PATH="$WORK/dumb:$PATH" BREAK='rev-list*' LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
 rm -f "$DUMB"
 verdict "refuse:cannot be listed" "$got" "P32 the push hook cannot list the commits"
+# What git hands the push hook, by hand: a ref that is gone by then, and a ref
+# that is neither a branch nor the notes.
+handed() {
+    if printf '%s %s %s %s\n' "$1" "$("$GIT" rev-parse HEAD)" "$2" "$("$GIT" rev-parse origin/dev)" \
+        | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+}
+verdict pass "$(handed refs/heads/dev refs/heads/dev)" "P32 the lever: what git hands over passes"
+verdict "refuse:cannot be read" "$(handed refs/heads/ghost refs/heads/dev)" "P32 a local ref that is gone when the hook looks again"
+verdict "refuse:only branches" "$(handed refs/heads/dev refs/other/dev)" "P32 a ref that is neither a branch nor the notes"
+mkdir "$WORK/no-python"
+for tool in bash dirname git grep head sed; do ln -s "$(command -v "$tool")" "$WORK/no-python/$tool"; done
+if printf 'refs/heads/dev %s refs/heads/dev %s\n' "$("$GIT" rev-parse HEAD)" "$("$GIT" rev-parse origin/dev)" \
+    | PATH="$WORK/no-python" LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict "refuse:breaks the rules" "$got" "P32 the push hook on a host without python3"
 "$GIT" reset -q --hard origin/dev
+
+# P33: the same for what rules.py asks about a commit. The commit is clean, so
+# every refusal below comes from the answer that is missing.
+echo "a clean line" >> docs/a.md; "$GIT" add docs/a.md; "$GIT" commit -q -m "Add a clean line"
+rules_ask() {
+    if PATH="$WORK/dumb:$PATH" BREAK="$1" python3 -I "$HAKEN/rules.py" "${@:2}" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+}
+touch "$DUMB"
+verdict pass "$(rules_ask none commit HEAD)" "P33 the lever: with whole answers the commit is clean"
+while IFS='|' read -r broken reason; do
+    verdict "refuse:$reason" "$(rules_ask "$broken" commit HEAD)" "P33 rules.py without an answer: $broken"
+done <<'QUESTIONS'
+*rev-parse --show-toplevel*|not inside a repository
+*log*%B*|no commit HEAD
+*log*%an*|the author is not the agreed one
+*--name-status*|the staged paths cannot be read
+*cat-file blob*|cannot be read as text
+*--text*|the staged change of docs/a.md cannot be read
+*cat-file commit*|the headers of HEAD cannot be read
+QUESTIONS
+rm -f "$DUMB"; "$GIT" reset -q --hard origin/dev
 
 # P12: the notes only move forward. Without notes on the remote there is
 # nothing to move, and the case counts as not measured.
@@ -606,6 +657,9 @@ verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin refs/n
 "$GIT" config --unset core.hooksPath
 printf 'one\n' > docs/m.md && "$GIT" add docs/m.md && "$GIT" commit -q -m "A line from a clone without hooks"
 verdict "refuse:has no hooks" "$(run_push "$green")" "P14 push from a clone without the hooks"
+mkdir "$WORK/half"; cp "$HAKEN/pre-commit" "$HAKEN/pre-push" "$WORK/half/"
+"$GIT" config core.hooksPath "$WORK/half"
+verdict "refuse:are not whole" "$(run_push "$green")" "P14 push from a clone whose hooks lack the rules"
 "$GIT" config core.hooksPath "$HAKEN"
 verdict pass "$(run_push "$green")" "P16 a clean commit made without the hooks passes once they are set"
 "$GIT" fetch -q origin

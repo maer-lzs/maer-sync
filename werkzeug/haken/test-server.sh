@@ -43,8 +43,9 @@ mkdir -p tests werkzeug/haken src docs
 cp "$SOURCE/tests/role-names.txt" "$SOURCE/tests/role-names-allowed.txt" tests/
 cp "$HAKEN/crates.txt" "$HAKEN/muster.txt" werkzeug/haken/
 echo "base" > docs/base.md
-# A page that carried a value before there was a gate; a case moves it.
+# Pages that carried a value before there was a gate; a case moves them.
 { printf 'api_key = "%s"\n' "$(printf 'q%.0s' $(seq 20))"; seq 20; } > docs/older.txt
+cp docs/older.txt docs/older
 "$GIT" add -A && "$GIT" commit -q -m "Base of the witness repository"
 # The base goes up before the gate is in place, and so does a branch that a
 # case deletes later.
@@ -231,6 +232,9 @@ verdict "refused:no note of a green run" "$(push_result origin dev refs/notes/la
 fresh; add_line docs/s8.md "a line whose green note counts no cases"
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=0 tree=$("$GIT" rev-parse HEAD^{tree})" HEAD
 verdict "refused:no note of a green run" "$(push_result origin dev refs/notes/lauf)" "S8 a head whose green note counts no cases"
+fresh; add_line docs/s8.md "a line whose green note is of another kind"
+"$GIT" notes --ref=lauf add -f -m "kind=trial result=green cases=1 tree=$("$GIT" rev-parse HEAD^{tree})" HEAD
+verdict "refused:no note of a green run" "$(push_result origin dev refs/notes/lauf)" "S8 a head whose green note is not of the final run"
 fresh; add_line docs/s8.md "a line whose green note names no count"
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green tree=$("$GIT" rev-parse HEAD^{tree})" HEAD
 verdict "refused:no note of a green run" "$(push_result origin dev refs/notes/lauf)" "S8 a head whose green note names no count"
@@ -508,9 +512,9 @@ verdict accepted "$(push_result origin dev refs/notes/lauf)" "S41 the lever: wit
 # S42: a renamed file is read against its source, and as a new file when its
 # kind changes. The page carried a value before the gate was there.
 moved() {
-    local want="$1" to="$2" line="$3" name="$4" branch="moved-$cases"
+    local want="$1" to="$2" line="$3" name="$4" from="${5:-docs/older.txt}" branch="moved-$cases"
     fresh; "$GIT" checkout -q -b "$branch"
-    "$GIT" mv docs/older.txt "$to"
+    "$GIT" mv "$from" "$to"
     [ -z "$line" ] || printf '%s\n' "$line" >> "$to"
     "$GIT" add -A && "$GIT" commit -q -m "Move a page"; note green
     verdict R "$("$GIT" diff --name-status -M HEAD~ HEAD | cut -c1)" "S42 the lever: git sees $name as a rename"
@@ -522,6 +526,7 @@ moved accepted docs/moved.txt "" "a page that only moved"
 moved accepted docs/moved.txt "a clean line" "a page that moved and gained a clean line"
 moved "refused:an access value" docs/moved.txt "$L_AUTH" "a page that moved and gained a value"
 moved "refused:an access value" docs/moved.cfg "" "a page that moved to another kind"
+moved "refused:an access value" docs/Dockerfile "" "a page without an ending that became a Dockerfile" docs/older
 
 # S43: what cannot be read is not clean. A NUL byte hides what stands behind
 # it from the tools here, and an attribute of the same push could ask git to
