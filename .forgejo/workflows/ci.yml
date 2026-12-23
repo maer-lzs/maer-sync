@@ -35,4 +35,4 @@ jobs:
       # exec, since a process above that still held it could be read from below.
       # tests/test_workflow_access.py holds every workflow to this form.
       - name: werkzeug/ci.sh
-        run: bash werkzeug/ci.sh
+        run: exec env -u FORGEJO_TOKEN -u GITHUB_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN bash werkzeug/ci.sh
