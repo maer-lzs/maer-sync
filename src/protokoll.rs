@@ -101,7 +101,10 @@ fn visible(text: &str, word: bool) -> String {
     for c in text.chars() {
         match c {
             ' ' if !word => out.push(c),
-            '"' | '\'' | '\\' => out.push(c),
+            '"' | '\'' => out.push(c),
+            // A value doubles it, so one that spells out such a number is told
+            // apart from what the number stands for.
+            '\\' if !word => out.push(c),
             c if c.is_whitespace() => out.extend(c.escape_unicode()),
             // Leaves what can be seen and writes the rest as a number.
             c => out.extend(c.escape_debug()),
