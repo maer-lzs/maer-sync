@@ -102,6 +102,15 @@ pub enum StoreError {
     Refused(String),
 }
 
+impl StoreError {
+    /// Somebody else held the store for longer than this step waits. Nothing was
+    /// changed, and the same step may go through a moment later.
+    pub fn is_busy(&self) -> bool {
+        use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+        matches!(self, StoreError::Sql(e) if matches!(e.sqlite_error_code(), Some(DatabaseBusy | DatabaseLocked)))
+    }
+}
+
 /// The sentence SQLite itself writes, without Rust's names for its types.
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -193,11 +202,13 @@ impl CopyBeside {
     fn put<T>(&self, step: impl FnOnce(&Self) -> std::io::Result<T>) -> std::io::Result<T> {
         let folder = std::path::Path::new(&self.target).parent()
             .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        std::fs::File::open(&self.beside)?.sync_all()?;
+        self.to_the_disk()?;
         let got = step(self)?;
         std::fs::File::open(folder)?.sync_all()?;
         Ok(got)
     }
+
+    fn to_the_disk(&self) -> std::io::Result<()> { std::fs::File::open(&self.beside)?.sync_all() }
 
     /// A second name for the same file, then the first one goes. A rename would
     /// replace what lies there, and looking before it would only make that rare.
@@ -256,10 +267,16 @@ pub struct Removed {
 /// version of every document to the last byte, the tokens with the reasons they
 /// were withdrawn for, and the sign-ins. One row at a time, so a large account
 /// does not stand in memory.
-fn same_under(live: &Connection, copy: &Connection, owner: &str) -> Result<bool, StoreError> {
-    for table in ["accounts", "documents", "tokens", "sign_ins"] {
+///
+/// Without the `bodies` it is quick, however large the account: of a document it
+/// takes the name, the version and the length, which SQLite tells without
+/// reading the body. A version is laid down once and never written over, so
+/// after a comparison of everything this finds what was written since.
+fn same_under(live: &Connection, copy: &Connection, owner: &str, bodies: bool) -> Result<bool, StoreError> {
+    let documents = if bodies { "*" } else { "owner, kind, scope, version, length(body)" };
+    for (table, columns) in [("accounts", "*"), ("documents", documents), ("tokens", "*"), ("sign_ins", "*")] {
         // The first columns are the ones that tell the rows apart.
-        let all = format!("SELECT * FROM {table} WHERE owner=?1 ORDER BY 1, 2, 3, 4");
+        let all = format!("SELECT {columns} FROM {table} WHERE owner=?1 ORDER BY 1, 2, 3, 4");
         let (mut live, mut copy) = (live.prepare(&all)?, copy.prepare(&all)?);
         let columns = live.column_count();
         if copy.column_count() != columns { return Ok(false); }
@@ -830,27 +847,37 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
         Ok((konten, dokumente))
     }
 
-    /// The same, but only what this copy holds goes: under the lock no other
-    /// writer gets past, everything under the name is compared with the copy, and
-    /// only then the copy gets its place and the account goes. Nothing when the
-    /// two differ; then nothing was removed, and the copy is gone.
+    /// The same, but only what this copy holds goes: everything under the name is
+    /// compared with the copy, and only then the copy gets its place and the
+    /// account goes. Nothing when the two differ; then nothing was removed, and the
+    /// copy is gone.
+    ///
+    /// The long part happens before the lock, so nobody waits for it: the bodies
+    /// are compared, and the copy goes to the disk. Under the lock, where no other
+    /// writer gets past, what was written since is looked for.
     pub fn remove_account_held_in(&mut self, owner: &str, copy: CopyBeside) -> Result<Option<Removed>, StoreError> {
         self.remove_account_held_in_with(owner, copy, &mut || ())
     }
 
-    /// The same, with something that happens once everything is compared. For
+    /// The same, with something that happens before the lock is taken. For
     /// witnesses: that is where a device writes.
     pub fn remove_account_held_in_with(&mut self, owner: &str, copy: CopyBeside, compared: &mut dyn FnMut())
         -> Result<Option<Removed>, StoreError>
     {
         use rusqlite::OpenFlags;
         let held = Connection::open_with_flags(copy.path(), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        copy.to_the_disk().map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))?;
+        // One moment of the store for all four tables.
+        let tx = self.db.transaction()?;
+        let same = same_under(&tx, &held, owner, true)?;
+        tx.rollback()?;
+        if !same { return Ok(None); }
+        compared();
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if !same_under(&tx, &held, owner)? {
+        if !same_under(&tx, &held, owner, false)? {
             tx.rollback()?;
             return Ok(None);
         }
-        compared();
         drop(held);
         let backup = copy.put_at_a_new_name()?;
         let (accounts, documents) = Self::drop_all_under(&tx, owner)?;

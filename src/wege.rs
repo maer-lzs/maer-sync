@@ -507,9 +507,12 @@ impl App {
 
     /// The answer to a request the store could not serve: no body, and the cause
     /// in the log. It says nothing about the caller and nothing about the data.
+    ///
+    /// A store somebody else holds for a moment, an operator command for example,
+    /// is no failure of this kind: nothing was decided, and the device comes back.
     fn failed(&mut self, doing: &str, e: &StoreError) -> Antwort {
         self.protokoll.push(store_failed(doing, e));
-        leer(500)
+        if e.is_busy() { busy() } else { leer(500) }
     }
 
     /// How large a body may be and which pot it comes out of, from what stands
