@@ -163,6 +163,16 @@ fn an_empty_secret_is_none() {
 }
 
 #[test]
+fn hex_that_is_cut_off_or_foreign_is_no_bytes_at_all() {
+    assert_eq!(az::hex_lesen(&az::hex(&[0, 1, 171, 255])), Some(vec![0, 1, 171, 255]));
+    for bad in ["abc", "0", "0g", "+1", "\u{e4}"] {
+        assert_eq!(az::hex_lesen(bad), None, "{bad:?}");
+    }
+    // An empty key would equal an empty derivation.
+    assert!(!az::secret_matches("scrypt$32768$8$1$00$", "anything"));
+}
+
+#[test]
 fn a_fresh_token_is_long_enough_and_never_the_same_twice() {
     let a = az::new_token().expect("Zufallsquelle");
     let b = az::new_token().expect("Zufallsquelle");

@@ -135,6 +135,9 @@ fn a_key_that_cannot_be_written_leaves_the_old_one_where_it_is() {
     assert!(make_new(&mut laden, &long).is_err());
     assert_eq!(std::fs::read(&long).unwrap(), before);
     assert_eq!(laden.remembered_key().unwrap(), remembered);
+    let left: Vec<_> = std::fs::read_dir(&w.ordner).unwrap().map(|e| e.unwrap().file_name())
+        .filter(|n| n.to_string_lossy().starts_with("identity.key")).collect();
+    assert!(left.is_empty(), "the key that was not taken still lies there: {left:?}");
 }
 
 // ------------------------------------------------- what is not right on the disk
