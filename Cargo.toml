@@ -14,7 +14,6 @@ publish = false
 # ein Wechsel ist ein Commit mit Grund, wie beim Abbild-Digest und beim Paket.
 [dependencies]
 serde_json = "=1.0.157"
-serde = "=1.0.229"
 sha2 = "=0.11.0"
 # `static_secrets` ist in 3.0.0 nicht in der Vorgabe, traegt aber die
 # Schnittstelle fuer einen EINGESPEISTEN Schluessel, und genau die braucht
@@ -24,10 +23,10 @@ x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }
 chacha20poly1305 = "=0.11.0"
 hkdf = "=0.13.0"
 # Echtes SQLite als C, statisch gelinkt, damit
-# die vorhandene Datei dieselbe bleibt (Invariante 4). Gemessen fuer das
-# Lieferstueck: neun Crates bauen fuer musl, die wasm-Anteile der Serie
-# fallen dort weg. Neueste stabile Serie.
-rusqlite = { version = "=0.41.1", features = ["bundled"] }
+# die vorhandene Datei dieselbe bleibt (Invariante 4).
+# Without the defaults: they add a cache of prepared statements the service does
+# not use, and with it hashlink, hashbrown and foldhash.
+rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
 # Zeitkonstanter Vergleich. Gemessen: als DIREKTE Abhaengigkeit kostet er NULL
 # zusaetzliche Crates, er liegt ohnehin zweifach im Baum (ueber
 # curve25519-dalek). Von Hand vergleichen waere die Sorte Eigenbau, die an

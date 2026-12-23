@@ -15,8 +15,12 @@ use std::process::Command;
 /// The crates of the service before the fetch program existed (measured
 /// 25.11.2026 on `dev` b5825a2: `cargo tree -e normal`, musl target: 76),
 /// plus the six of ML-KEM for /v2/session (ml-kem, kem, module-lattice, sha3,
-/// keccak, num-traits; measured 2026-12-08 the same way: 82).
-const SERVICE_CRATES: usize = 82;
+/// keccak, num-traits; measured 2026-12-08 the same way: 82), less the four in
+/// `DROPPED` (measured 2026-12-23: 78).
+const SERVICE_CRATES: usize = 78;
+/// Left out on purpose: `serde` was never called directly, and the other three
+/// come only with the defaults of rusqlite.
+const DROPPED: [&str; 4] = ["serde", "hashlink", "hashbrown", "foldhash"];
 const FETCH_CRATES: [&str; 6] = ["ureq", "roxmltree", "csv", "rustls", "ring", "webpki-roots"];
 
 #[test]
@@ -36,6 +40,9 @@ fn the_service_names_no_fetch_crate() {
         .collect();
     for c in FETCH_CRATES {
         assert!(!names.iter().any(|n| n.split(' ').next() == Some(c)), "{c} is in the tree of the service");
+    }
+    for c in DROPPED {
+        assert!(!names.iter().any(|n| n.split(' ').next() == Some(c)), "{c} is back in the tree of the service");
     }
     assert_eq!(names.len(), SERVICE_CRATES, "the tree of the service changed: {names:?}");
 }

@@ -32,4 +32,4 @@ roxmltree = "=0.21.2"
 
 [dev-dependencies]
 # The witnesses read the catalog file directly; the same pin as the service.
-rusqlite = { version = "=0.41.1", features = ["bundled"] }
+rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }

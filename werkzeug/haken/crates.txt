@@ -11,7 +11,6 @@ aead # in Cargo.lock on 2026-11-16
 atomic-waker # in Cargo.lock on 2026-11-16
 bitflags # in Cargo.lock on 2026-11-16
 block-buffer # in Cargo.lock on 2026-11-16
-bumpalo # in Cargo.lock on 2026-11-16
 bytes # in Cargo.lock on 2026-11-16
 cc # in Cargo.lock on 2026-11-16
 cfg-if # in Cargo.lock on 2026-11-16
@@ -30,15 +29,12 @@ fallible-iterator # in Cargo.lock on 2026-11-16
 fallible-streaming-iterator # in Cargo.lock on 2026-11-16
 fiat-crypto # in Cargo.lock on 2026-11-16
 find-msvc-tools # in Cargo.lock on 2026-11-16
-foldhash # in Cargo.lock on 2026-11-16
 futures-channel # in Cargo.lock on 2026-11-16
 futures-core # in Cargo.lock on 2026-11-16
 futures-sink # in Cargo.lock on 2026-11-16
 futures-task # in Cargo.lock on 2026-11-16
 futures-util # in Cargo.lock on 2026-11-16
 getrandom # in Cargo.lock on 2026-11-16
-hashbrown # in Cargo.lock on 2026-11-16
-hashlink # in Cargo.lock on 2026-11-16
 hkdf # in Cargo.lock on 2026-11-16
 hmac # in Cargo.lock on 2026-11-16
 http # in Cargo.lock on 2026-11-16
@@ -50,7 +46,6 @@ hyper # in Cargo.lock on 2026-11-16
 hyper-util # in Cargo.lock on 2026-11-16
 inout # in Cargo.lock on 2026-11-16
 itoa # in Cargo.lock on 2026-11-16
-js-sys # in Cargo.lock on 2026-11-16
 libc # in Cargo.lock on 2026-11-16
 libsqlite3-sys # in Cargo.lock on 2026-11-16
 log # in Cargo.lock on 2026-11-16
@@ -67,10 +62,8 @@ quote # in Cargo.lock on 2026-11-16
 r-efi # in Cargo.lock on 2026-11-16
 rand # in Cargo.lock on 2026-11-16
 rand_core # in Cargo.lock on 2026-11-16
-rsqlite-vfs # in Cargo.lock on 2026-11-16
 rusqlite # in Cargo.lock on 2026-11-16
 rustc_version # in Cargo.lock on 2026-11-16
-rustversion # in Cargo.lock on 2026-11-16
 salsa20 # in Cargo.lock on 2026-11-16
 scrypt # in Cargo.lock on 2026-11-16
 semver # in Cargo.lock on 2026-11-16
@@ -83,7 +76,6 @@ shlex # in Cargo.lock on 2026-11-16
 slab # in Cargo.lock on 2026-11-16
 smallvec # in Cargo.lock on 2026-11-16
 socket2 # in Cargo.lock on 2026-11-16
-sqlite-wasm-rs # in Cargo.lock on 2026-11-16
 subtle # in Cargo.lock on 2026-11-16
 syn # in Cargo.lock on 2026-11-16
 thiserror # in Cargo.lock on 2026-11-16
@@ -96,10 +88,6 @@ unicode-ident # in Cargo.lock on 2026-11-16
 universal-hash # in Cargo.lock on 2026-11-16
 vcpkg # in Cargo.lock on 2026-11-16
 wasi # in Cargo.lock on 2026-11-16
-wasm-bindgen # in Cargo.lock on 2026-11-16
-wasm-bindgen-macro # in Cargo.lock on 2026-11-16
-wasm-bindgen-macro-support # in Cargo.lock on 2026-11-16
-wasm-bindgen-shared # in Cargo.lock on 2026-11-16
 windows-link # in Cargo.lock on 2026-11-16
 windows-sys # in Cargo.lock on 2026-11-16
 x25519-dalek # in Cargo.lock on 2026-11-16

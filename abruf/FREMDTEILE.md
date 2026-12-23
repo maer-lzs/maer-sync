@@ -12,6 +12,7 @@ The crates the fetch program (`abruf/`) adds to those of the service, each with 
 | `flate2 1.1.11` | MIT OR Apache-2.0 | yes | https://github.com/rust-lang/flate2-rs |
 | `getrandom 0.2.17` | MIT OR Apache-2.0 | yes | https://github.com/rust-random/getrandom |
 | `miniz_oxide 0.9.1` | MIT OR Zlib OR Apache-2.0 | yes | https://github.com/Frommi/miniz_oxide |
+| `once_cell 1.21.4` | MIT OR Apache-2.0 | yes | https://github.com/matklad/once_cell |
 | `percent-encoding 2.3.2` | MIT OR Apache-2.0 | yes | https://github.com/servo/rust-url |
 | `ring 0.17.14` | Apache-2.0 AND ISC | yes | https://github.com/briansmith/ring |
 | `roxmltree 0.21.2` | MIT OR Apache-2.0 | yes | https://github.com/RazrFalcon/roxmltree |
