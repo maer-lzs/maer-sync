@@ -15,7 +15,7 @@ use std::path::Path;
 
 use crate::clock;
 use crate::kennung::{adopt, key_path, make_new, read_key};
-use crate::identity::{decide, fingerprint, public_of};
+use crate::identity::{ADOPT, decide, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::store::Store;
 
@@ -339,6 +339,15 @@ pub fn befehl_devices(owner: Option<&str>) -> i32 {
     }
 }
 
+/// What a changed key costs. An app may take the service with the new key for
+/// another one and start over, and then what only the device held is gone.
+fn cost_of_another_key(before: &str) -> String {
+    format!("it answered as {before} before. EVERY device that pinned that one \
+will refuse this service until somebody accepts the new key, and an app may then start over \
+and lose what only that device held, its listening history for example. If you still have the \
+old key file, put it back instead and run `{ADOPT}`.")
+}
+
 /// `key`, `key --adopt`, `key --new`: who this service is. Showing it is the
 /// ordinary case and changes nothing, so it is the form without a switch.
 pub fn befehl_key(uebernehmen: bool, neu: bool) -> i32 {
@@ -362,8 +371,7 @@ pub fn befehl_key(uebernehmen: bool, neu: bool) -> i32 {
             Ok((gefunden, war)) => {
                 println!("this service now answers as {gefunden}");
                 if let Some(w) = war.filter(|w| *w != gefunden) {
-                    println!("it answered as {w} before; every device that pinned that one \
-will ask about the change");
+                    println!("{}", cost_of_another_key(&w));
                 }
                 0
             }
@@ -374,8 +382,7 @@ will ask about the change");
         Ok((gefunden, war, behalten)) => {
             println!("a new identity was made: {gefunden}");
             if let Some(w) = war {
-                println!("it answered as {w} before. EVERY device that pinned that one \
-will refuse this service until somebody accepts the new key.");
+                println!("{}", cost_of_another_key(&w));
             }
             if let Some(b) = behalten {
                 println!("the previous key file was kept at {b}, not overwritten");
