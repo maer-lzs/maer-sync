@@ -43,6 +43,8 @@ nicht einmal anlaeuft.
 **Ein Tor für alle.** `tor.sh` misst einen Stand: die Rust-Zeugen des Dienstes
 und des Abrufprogramms, die Zäune des Repos, die Zeugen der Haken und die des
 Tors am Server. Jeder Schritt zählt seine Fälle, und einer ohne Fall ist rot.
+Bei den Rust-Zeugen muss die Zahl zu dem passen, was jede Testdatei ankündigt,
+damit kein Ergebnis unbemerkt aus dem Protokoll fällt.
 `vor-dem-commit.sh`, `push.sh` und der CI-Lauf (`ci.sh`) fahren alle dieses eine
 Tor. `vor-dem-commit.sh` nimmt vorher alles in den Index auf, denn ein Zaun
 fragt git, was verfolgt ist, und sähe eine nur angelegte Datei nicht.
