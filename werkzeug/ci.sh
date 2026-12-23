@@ -11,6 +11,8 @@
 # every step was measured.
 set -u
 cd "$(dirname "$0")/.." || exit 2
+# The folder this stands in is copied whole, so it has to be the repository.
+[ -e .git ] && [ -f werkzeug/tor.sh ] || { echo "ci.sh: $PWD is not the top of the repository; nothing is copied" >&2; exit 2; }
 copy="${CI_SHARED:-/arbeit}/lauf-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 trap 'rm -rf "$copy"' EXIT
 rm -rf "$copy" && cp -a . "$copy" || { echo "ci.sh: the commit cannot be copied to $copy" >&2; exit 2; }
