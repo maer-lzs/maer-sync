@@ -18,6 +18,7 @@
 # The private key of the service lies beside its store or where the setup
 # guide copies it, and an environment file may hold a value nobody else reads.
 *.key
+identity.key*
 *.pem
 .env
 

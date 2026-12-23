@@ -20,6 +20,11 @@ log=ziel/gate-last-run.log
 if ! werkzeug/tor.sh "$log"; then
     tail -n 25 "$log"
     grep '^FAIL' "$log.gate" || true
+    if grep -qE 'failed to download|download of .* failed|failed to query|failed to get' "$log"; then
+        echo "The crates are missing. Get them with:" >&2
+        echo "  werkzeug/bau.sh fetch --locked" >&2
+        echo "  werkzeug/bau.sh fetch --locked --manifest-path abruf/Cargo.toml" >&2
+    fi
     echo "HOLD: the gate is red; the whole run is in $log and $log.gate" >&2
     exit 1
 fi

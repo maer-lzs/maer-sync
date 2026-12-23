@@ -284,8 +284,8 @@ def check_headers(rev):
 
 
 # What a run of the service or of its tools leaves in a clone: a store and its
-# side files, a private key, an environment file, compiled bytecode.
-NEVER = re.compile(r"(^|/)([^/]*\.(sqlite(-[a-z]+)?|key|pem|pyc)|\.env|__pycache__/.*)$")
+# side files, a private key and its copies, an environment file, compiled bytecode.
+NEVER = re.compile(r"(^|/)([^/]*\.(sqlite(-[a-z]+)?|key|pem|pyc)|identity\.key[^/]*|\.env|__pycache__/.*)$")
 
 
 def never_committed(paths):
