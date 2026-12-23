@@ -71,7 +71,7 @@ fn die_gespeicherte_form_wird_zerlegt_wie_sie_geschrieben_wurde() {
 
 /// A derivation that always gives this key: what is refused all the same is
 /// refused before the comparison.
-fn always(key: Vec<u8>) -> impl Fn(&str, &[u8], u64, u32, u32, usize) -> Option<Vec<u8>> {
+fn always(key: Vec<u8>) -> impl Fn(&[u8], &[u8], u64, u32, u32, usize) -> Option<Vec<u8>> {
     move |_, _, _, _, _, _| Some(key.clone())
 }
 
@@ -86,9 +86,9 @@ fn an_unreadable_form_is_refused_whatever_the_derivation_says() {
         let stored = f["stored"].as_str().unwrap();
         for key in stored.split('$').filter_map(az::hex_lesen) {
             offered += usize::from(!key.is_empty());
-            assert!(!az::secret_matches_with(stored, "anything", always(key)), "let through: {stored:?}");
+            assert!(!az::matches_with(stored, b"anything", always(key)), "let through: {stored:?}");
         }
-        assert!(!az::secret_matches_with(stored, "anything", always(vec![])), "let through: {stored:?}");
+        assert!(!az::matches_with(stored, b"anything", always(vec![])), "let through: {stored:?}");
         assert!(!f["matches"].as_bool().unwrap());
     }
     assert!(offered >= forms.len(), "only {offered} keys were read out of the forms");
@@ -99,9 +99,9 @@ fn an_empty_offer_is_refused_even_when_the_key_would_fit() {
     let v = lese();
     let stored = v["gespeicherte_formen"][0]["stored"].as_str().unwrap();
     let key = az::parse_stored(stored).unwrap().key;
-    assert!(az::secret_matches_with(stored, "something", always(key.clone())), "the lever holds: this key fits");
-    assert!(!az::secret_matches_with(stored, "", always(key.clone())));
-    assert!(!az::secret_matches_with("", "something", always(vec![])));
+    assert!(az::matches_with(stored, b"something", always(key.clone())), "the lever holds: this key fits");
+    assert!(!az::matches_with(stored, b"", always(key.clone())));
+    assert!(!az::matches_with("", b"something", always(vec![])));
 }
 
 #[test]
@@ -109,19 +109,19 @@ fn der_vergleich_sagt_ja_nur_beim_richtigen_schluessel() {
     let v = lese();
     let stored = v["gespeicherte_formen"][0]["stored"].as_str().unwrap();
     let echt = az::parse_stored(stored).unwrap().key;
-    let richtig = |_: &str, _: &[u8], _: u64, _: u32, _: u32, _: usize| Some(echt.clone());
-    assert!(az::secret_matches_with(stored, "hallo", richtig));
+    let richtig = |_: &[u8], _: &[u8], _: u64, _: u32, _: u32, _: usize| Some(echt.clone());
+    assert!(az::matches_with(stored, b"hallo", richtig));
 
     // Gegenrichtung: ein Schluessel, der um EIN Byte abweicht, ist nein.
     let mut fast = echt.clone();
     let letztes = fast.len() - 1;
     fast[letztes] ^= 0x01;
-    let knapp_daneben = |_: &str, _: &[u8], _: u64, _: u32, _: u32, _: usize| Some(fast.clone());
-    assert!(!az::secret_matches_with(stored, "hallo", knapp_daneben));
+    let knapp_daneben = |_: &[u8], _: &[u8], _: u64, _: u32, _: u32, _: usize| Some(fast.clone());
+    assert!(!az::matches_with(stored, b"hallo", knapp_daneben));
 
     // Und eine Ableitung, die scheitert, ist ebenfalls nein und kein Fehler.
-    let scheitert = |_: &str, _: &[u8], _: u64, _: u32, _: u32, _: usize| None;
-    assert!(!az::secret_matches_with(stored, "hallo", scheitert));
+    let scheitert = |_: &[u8], _: &[u8], _: u64, _: u32, _: u32, _: usize| None;
+    assert!(!az::matches_with(stored, b"hallo", scheitert));
 }
 
 // --------------------------------------------- Die echte Ableitung

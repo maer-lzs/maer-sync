@@ -32,7 +32,7 @@ pub const VERSION: &str = "6";
 pub const ADDITIONS: &[&str] = &["katalog-1", "session-pq-1"];
 
 pub fn digest_of(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    crate::authorization::hex(&Sha256::digest(bytes))
 }
 
 /// Der maschinenlesbare Block des Vertrags, Name auf Werte.

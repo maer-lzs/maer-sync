@@ -50,8 +50,7 @@ impl Caller {
 /// waere eine selbst zugefuegte Dienstverweigerung, also genau der umgekehrte
 /// Handel zu dem, den ein Passwort braucht.
 pub fn token_digest(token: &str) -> String {
-    let d = Sha256::digest(token.as_bytes());
-    d.iter().map(|b| format!("{b:02x}")).collect()
+    hex(&Sha256::digest(token.as_bytes()))
 }
 
 /// Die zerlegte gespeicherte Form.
@@ -62,13 +61,6 @@ pub struct Stored {
     pub p: u32,
     pub salt: Vec<u8>,
     pub key: Vec<u8>,
-}
-
-fn hex_zu_bytes(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 { return None; }
-    s.as_bytes().chunks(2)
-        .map(|two| Some((char::from(two[0]).to_digit(16)? * 16 + char::from(two[1]).to_digit(16)?) as u8))
-        .collect()
 }
 
 /// Zerlegt die gespeicherte Form, oder nichts.
@@ -84,8 +76,8 @@ pub fn parse_stored(stored: &str) -> Option<Stored> {
         n: teile[1].parse().ok()?,
         r: teile[2].parse().ok()?,
         p: teile[3].parse().ok()?,
-        salt: hex_zu_bytes(teile[4])?,
-        key: hex_zu_bytes(teile[5])?,
+        salt: hex_lesen(teile[4])?,
+        key: hex_lesen(teile[5])?,
     })
 }
 
@@ -95,13 +87,13 @@ pub fn parse_stored(stored: &str) -> Option<Stored> {
 /// Eine unlesbare gespeicherte Form ist `false` und nie ein Fehler, den ein
 /// Behandler in eine andere Antwort verwandeln koennte als ein falsches
 /// Geheimnis: die GESTALT des Scheiterns darf sich auch nicht unterscheiden.
-pub fn secret_matches_with<F>(stored: &str, offered: &str, ableitung: F) -> bool
+pub fn matches_with<F>(stored: &str, offered: &[u8], derive: F) -> bool
 where
-    F: Fn(&str, &[u8], u64, u32, u32, usize) -> Option<Vec<u8>>,
+    F: Fn(&[u8], &[u8], u64, u32, u32, usize) -> Option<Vec<u8>>,
 {
-    if stored.is_empty() || offered.is_empty() { return false; }
+    if offered.is_empty() { return false; }
     let Some(s) = parse_stored(stored) else { return false };
-    let Some(berechnet) = ableitung(offered, &s.salt, s.n, s.r, s.p, s.key.len()) else {
+    let Some(berechnet) = derive(offered, &s.salt, s.n, s.r, s.p, s.key.len()) else {
         return false;
     };
     berechnet.ct_eq(&s.key).into()
@@ -140,10 +132,6 @@ pub const SCRYPT_P: u32 = 1;
 pub const SALT_BYTES: usize = 16;
 pub const KEY_BYTES: usize = 32;
 
-fn bytes_zu_hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
 thread_local! {
     static DERIVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -152,15 +140,8 @@ thread_local! {
 /// counted, not timed.
 pub fn derivations() -> u64 { DERIVED.with(|d| d.get()) }
 
-fn ableiten(secret: &str, salt: &[u8], n: u64, r: u32, p: u32, laenge: usize)
-    -> Option<Vec<u8>>
-{
-    ableiten_bytes(secret.as_bytes(), salt, n, r, p, laenge)
-}
-
-fn ableiten_bytes(eingabe: &[u8], salt: &[u8], n: u64, r: u32, p: u32, laenge: usize)
-    -> Option<Vec<u8>>
-{
+/// scrypt over these bytes, or nothing when the parameters are none.
+fn derive(input: &[u8], salt: &[u8], n: u64, r: u32, p: u32, length: usize) -> Option<Vec<u8>> {
     DERIVED.with(|d| d.set(d.get() + 1));
     // Das Rahmenwerk nimmt den Logarithmus, die gespeicherte Form nennt die
     // Zahl. Eine Zahl, die keine Zweierpotenz ist, kommt aus einer fremden
@@ -172,25 +153,29 @@ fn ableiten_bytes(eingabe: &[u8], salt: &[u8], n: u64, r: u32, p: u32, laenge: u
     // dort gesetzte Laenge ohnehin ignoriert wird. Also drei Argumente und
     // ein Puffer der gewuenschten Groesse, ohne ein Merkmal dafuer zu holen.
     let params = scrypt::Params::new(log_n, r, p).ok()?;
-    let mut aus = vec![0u8; laenge];
-    scrypt::scrypt(eingabe, salt, &params, &mut aus).ok()?;
+    let mut aus = vec![0u8; length];
+    scrypt::scrypt(input, salt, &params, &mut aus).ok()?;
     Some(aus)
 }
 
-/// Die gespeicherte Form eines Geheimnisses: Verfahren, Parameter, Salz und
-/// Schluessel, damit die Parameter spaeter steigen koennen, ohne das
-/// Gespeicherte ungueltig zu machen.
-pub fn hash_secret(secret: &str, salt: &[u8]) -> Result<String, String> {
-    if secret.is_empty() { return Err("an empty secret is not a secret".into()); }
+/// What is kept of a secret or a proof: method, parameters, salt and key, so
+/// the parameters can rise later without making what is stored worthless.
+fn stored_form(input: &[u8], salt: &[u8]) -> Result<String, String> {
     let n: u64 = 1 << SCRYPT_LOG_N;
-    let key = ableiten(secret, salt, n, SCRYPT_R, SCRYPT_P, KEY_BYTES)
+    let key = derive(input, salt, n, SCRYPT_R, SCRYPT_P, KEY_BYTES)
         .ok_or_else(|| "the derivation refused these parameters".to_string())?;
-    Ok(format!("scrypt${n}${SCRYPT_R}${SCRYPT_P}${}${}", bytes_zu_hex(salt), bytes_zu_hex(&key)))
+    Ok(format!("scrypt${n}${SCRYPT_R}${SCRYPT_P}${}${}", hex(salt), hex(&key)))
 }
 
-/// Ob `offered` das Geheimnis hinter `stored` ist, mit der echten Ableitung.
+/// The stored form of a password.
+pub fn hash_secret(secret: &str, salt: &[u8]) -> Result<String, String> {
+    if secret.is_empty() { return Err("an empty secret is not a secret".into()); }
+    stored_form(secret.as_bytes(), salt)
+}
+
+/// Whether `offered` is the password behind `stored`.
 pub fn secret_matches(stored: &str, offered: &str) -> bool {
-    secret_matches_with(stored, offered, ableiten)
+    matches_with(stored, offered.as_bytes(), derive)
 }
 
 /// Ein frisches Geraete-Zeichen.
@@ -222,10 +207,15 @@ pub fn zufall(n: usize) -> Result<Vec<u8>, String> {
 
 /// Bytes als Hex. Oeffentlich, weil der Sitzungsname dieselbe Schreibweise
 /// braucht wie Pythons `secrets.token_hex`.
-pub fn hex(b: &[u8]) -> String { bytes_zu_hex(b) }
+pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 
 /// Hex zurueck in Bytes, oder nichts.
-pub fn hex_lesen(s: &str) -> Option<Vec<u8>> { hex_zu_bytes(s) }
+pub fn hex_lesen(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 { return None; }
+    s.as_bytes().chunks(2)
+        .map(|two| Some((char::from(two[0]).to_digit(16)? * 16 + char::from(two[1]).to_digit(16)?) as u8))
+        .collect()
+}
 
 // ------------------------------------------------- Fassung 6: ein Geheimnis
 
@@ -248,21 +238,13 @@ pub const MIN_ROUNDS: u64 = 600_000;
 /// base64-Schreibweise.
 pub fn hash_proof(proof: &[u8], salt: &[u8]) -> Result<String, String> {
     if proof.len() != PROOF_BYTES { return Err("a proof is 32 bytes".into()); }
-    let n: u64 = 1 << SCRYPT_LOG_N;
-    let key = ableiten_bytes(proof, salt, n, SCRYPT_R, SCRYPT_P, KEY_BYTES)
-        .ok_or_else(|| "the derivation refused these parameters".to_string())?;
-    Ok(format!("scrypt${n}${SCRYPT_R}${SCRYPT_P}${}${}", bytes_zu_hex(salt), bytes_zu_hex(&key)))
+    stored_form(proof, salt)
 }
 
 /// Ob `proof` der Beweis hinter `stored` ist. Dieselben Regeln wie fuer ein
 /// Geheimnis: unlesbar ist `false`, nie ein Fehler anderer Gestalt.
 pub fn proof_matches(stored: &str, proof: &[u8]) -> bool {
-    if stored.is_empty() || proof.len() != PROOF_BYTES { return false; }
-    let Some(s) = parse_stored(stored) else { return false };
-    let Some(berechnet) = ableiten_bytes(proof, &s.salt, s.n, s.r, s.p, s.key.len()) else {
-        return false;
-    };
-    berechnet.ct_eq(&s.key).into()
+    proof.len() == PROOF_BYTES && matches_with(stored, proof, derive)
 }
 
 /// Die Zeit einer Pruefung verbrauchen, OHNE die Eingabe anzufassen.
@@ -272,9 +254,8 @@ pub fn proof_matches(stored: &str, proof: &[u8]) -> bool {
 /// aber sofort, und eine sofortige Abweisung verriete an der Dauer, dass das
 /// Konto umgezogen ist. Also wird dieselbe Arbeit an einem FESTEN Wert getan.
 pub fn zeit_verbrauchen() {
-    let n: u64 = 1 << SCRYPT_LOG_N;
-    let _ = ableiten_bytes(b"maer sync: time spent on nothing", &[0u8; SALT_BYTES],
-                           n, SCRYPT_R, SCRYPT_P, KEY_BYTES);
+    let _ = derive(b"maer sync: time spent on nothing", &[0u8; SALT_BYTES],
+                   1 << SCRYPT_LOG_N, SCRYPT_R, SCRYPT_P, KEY_BYTES);
 }
 
 /// Das Schein-Salz fuer einen Namen, der kein umgezogenes Konto ist.
