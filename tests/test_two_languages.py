@@ -69,6 +69,12 @@ def faults(root):
 
 class TwoLanguages(unittest.TestCase):
 
+    def test_the_outline_of_a_page_is_its_headings_in_order(self):
+        with tempfile.TemporaryDirectory() as work:
+            page = pathlib.Path(work) / "a.md"
+            page.write_text("# A\n## B\n####### none\n#none\n # none\n```sh\n# none\n```\n### C\n## D\n", encoding="utf-8")
+            self.assertEqual(_outline(page), [1, 2, 3, 2])
+
     def test_the_pages_say_the_same_in_both_languages(self):
         english, german = _pages(ROOT)
         self.assertGreater(len(english), 1, "no page in docs/ was read")

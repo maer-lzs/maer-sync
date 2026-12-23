@@ -56,6 +56,12 @@ class RoleNameTests(unittest.TestCase):
         self.assertTrue(NAMES.is_file(), "tests/role-names.txt is missing")
         self.assertGreater(len(read_list(NAMES)), 0, "the list of names is empty")
 
+    def test_the_list_is_read_without_comments_and_reasons(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = pathlib.Path(work) / "list.txt"
+            path.write_text("# a comment\n\nleft # why it is here # and more\n  a phrase of words  \n", encoding="utf-8")
+            self.assertEqual(read_list(path), ["left", "a phrase of words"])
+
     def test_no_tracked_file_names_a_role(self):
         files = [f for f in gitquery.tracked()
                  if f not in OWN_FILES and not f.startswith("LICENSE")]

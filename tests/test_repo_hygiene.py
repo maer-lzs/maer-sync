@@ -17,6 +17,7 @@ import tempfile
 import unittest
 
 from tests import gitquery, hookrules
+from tests.pattern_cases import KEPT, NEVER
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OWN_CRATES = {"maer-sync", "maer-sync-abruf"}
@@ -28,16 +29,6 @@ APP_TEST_FIXTURES = {
     "vektoren/katalog/gutenberg/pg5884.rdf": "fbf9849b3c2b",
 }
 
-# What a run of the service or of its tools leaves in a clone. A store holds
-# scrypt hashes of account secrets and digests of live tokens, a key file the
-# private key of the service.
-NEVER = ("maer-sync.sqlite", "maer-sync.sqlite-wal", "maer-sync.sqlite-shm", "maer-sync.sqlite-journal",
-         "identity.key", "backup/identity.key", "identity.key.old", "identity.key~", "server.pem", "server.key", "a.p12", "a.pfx",
-         "id_rsa", "id_ed25519", "id_ecdsa_sk", ".env", ".env.local", ".env.production.local", "service.env",
-         "tests/__pycache__/a.cpython-313.pyc", "tests/__pycache__/a.tmp", "a.pyc")
-KEPT = ("src/kennung.rs", "src/identity.rs", "vektoren/kopf-und-schluessel.json", "docs/setup.md", "src/environment.rs",
-        "docs/about-sqlite", "docs/key", "docs/id_ed25519.pub", ".env.example", ".gitignore")
-
 
 def blob_id(path):
     """The id git gives the content of a file."""
@@ -45,8 +36,8 @@ def blob_id(path):
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def approved_crates():
-    lines = (ROOT / "werkzeug" / "haken" / "crates.txt").read_text(encoding="utf-8").splitlines()
+def approved_crates(path=ROOT / "werkzeug" / "haken" / "crates.txt"):
+    lines = path.read_text(encoding="utf-8").splitlines()
     return {l.split(" # ", 1)[0].strip() for l in lines if l.strip() and not l.startswith("#")}
 
 
@@ -75,6 +66,18 @@ class RepoHygieneTests(unittest.TestCase):
                 missing = unapproved((ROOT / lock).read_text(encoding="utf-8"), approved_crates())
                 self.assertEqual(missing, [], f"{lock} holds crates that are not on werkzeug/haken/crates.txt")
 
+    def test_the_list_of_crates_is_read_without_comments_and_reasons(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = pathlib.Path(work) / "crates.txt"
+            path.write_text("# a comment\n\nleft # why it is here # and more\n  right-2  \n", encoding="utf-8")
+            self.assertEqual(approved_crates(path), {"left", "right-2"})
+
+    def test_a_blob_has_the_id_git_gives_it(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = pathlib.Path(work) / "a"
+            path.write_bytes(b"hello\n")
+            self.assertEqual(blob_id(path), "ce013625030ba8dba906" "f756967f9e9ca394464a")
+
     def test_a_crate_without_approval_is_named(self):
         lock = '[[package]]\nname = "left"\n\n[[package]]\nname = "right"\n\n[[package]]\nname = "maer-sync"\n'
         self.assertEqual(unapproved(lock, {"left"}), ["right"])
@@ -84,9 +87,6 @@ class RepoHygieneTests(unittest.TestCase):
     def test_nothing_is_tracked_that_must_never_be(self):
         offenders = hookrules.load().never_committed(gitquery.tracked())
         self.assertEqual(offenders, [], f"tracked, and never to be committed: {offenders}")
-
-    def test_the_fence_knows_what_a_run_leaves_and_leaves_sources_alone(self):
-        self.assertEqual(hookrules.load().never_committed([*NEVER, *KEPT]), list(NEVER))
 
     def test_git_ignores_what_a_run_leaves(self):
         # The intention BESIDE the measurement: without it every fresh run

@@ -95,6 +95,39 @@ class TheFence(unittest.TestCase):
                 self.assertEqual(["a: no steps to read"], workflows.access_faults(f"jobs:\n  a:\n    steps: {steps}\n"))
 
 
+class TheTrigger(unittest.TestCase):
+    """The gate runs for every pull request, and a red step is a red run."""
+
+    def test_the_gate_of_this_repository_runs_for_every_pull_request(self):
+        self.assertEqual([], workflows.trigger_faults((ROOT / ".forgejo/workflows/ci.yml").read_text(encoding="utf-8")))
+
+    def test_every_way_to_name_the_event_passes(self):
+        for on in ("on: pull_request\n", "on: [push, pull_request]\n", "on:\n  - pull_request\n", "on:\n  push:\n    branches: [main]\n  pull_request:\n"):
+            with self.subTest(on=on):
+                self.assertEqual([], workflows.trigger_faults(workflow(FETCH + GATE, top=on)))
+
+    def test_a_limit_of_the_event_is_named(self):
+        for limit in ("branches: [main]", "branches-ignore: [docs]", "paths: ['src/**']", "paths-ignore: ['docs/**']", "types: [opened]", "tags: [v1]"):
+            with self.subTest(limit=limit):
+                found = workflows.trigger_faults(workflow(FETCH + GATE, top=f"on:\n  pull_request:\n    {limit}\n"))
+                self.assertEqual([f"a pull request runs it only with {limit.partition(':')[0]}"], found)
+        self.assertEqual(["a pull request runs it only with main"], workflows.trigger_faults(workflow(GATE, top="on:\n  pull_request: main\n")))
+
+    def test_a_workflow_without_the_event_or_the_gate_is_named(self):
+        for on in ("", "on: push\n", "on: [push]\n", "on:\n  push:\n", "on:\n  pull_request_target:\n"):
+            with self.subTest(on=on):
+                self.assertEqual(["no run for a pull request"], workflows.trigger_faults(workflow(GATE, top=on)))
+        self.assertEqual(["no step runs werkzeug/ci.sh"], workflows.trigger_faults(workflow(FETCH, top="on: pull_request\n")))
+        self.assertEqual(["no step runs werkzeug/ci.sh"], workflows.trigger_faults("on: pull_request\njobs:\n  a:\n    steps: [a]\n"))
+        self.assertEqual(["1: tag"], workflows.trigger_faults("on: !x\n"))
+
+    def test_a_condition_on_the_job_or_a_step_is_named(self):
+        for key, value in (("if", "false"), ("continue-on-error", "true")):
+            with self.subTest(key=key):
+                self.assertEqual([f"a: {key}"], workflows.trigger_faults(workflow(FETCH + GATE, job=f"    {key}: {value}\n", top="on: pull_request\n")))
+                self.assertEqual([f"a, gate: {key}"], workflows.trigger_faults(workflow(FETCH + GATE + f"  {key}: {value}\n", top="on: pull_request\n")))
+
+
 class TheStepOfThisRepository(unittest.TestCase):
     """The step that runs the gate, as the workflow has it, against a gate that
     writes down what it can reach."""

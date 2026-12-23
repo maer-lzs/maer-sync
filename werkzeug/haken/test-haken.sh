@@ -138,6 +138,9 @@ expect pass   "M8 message names algorithms in brackets" docs/c.md "eleven" "Seal
 expect pass   "M8 message names a codec in brackets" docs/c.md "twelve" "Plays the stream as it comes (MP3) or (H264)"
 expect "refuse:carries a dash" "M6 message carries a dash"           docs/c.md "two" "The store — one file"
 expect "refuse:not English" "M7 message is German"                docs/c.md "three" "Die Sitzung wird nicht mehr gehalten"
+expect "refuse:not English" "M7 message with a German body"       docs/c.md "three" $'Keep the session\n\nDie Sitzung wird nicht mehr gehalten.\n'
+expect "refuse:not English" "M7 message is German in capitals"    docs/c.md "three" "DIE SITZUNG WIRD NICHT MEHR GEHALTEN"
+expect pass   "M8 message names two abbreviations that read as German words" docs/c.md "three" "Name DES and MIT in the notice"
 expect pass   "M8 English message"                  docs/c.md "four" "Keeps the session for one hour"
 expect pass   "M8 message names the app with its umlaut" docs/c.md "five" "Mär keeps the store"
 expect pass   "M8 message quotes a German sentence" docs/c.md "six" 'The reply said "Die Sitzung ist abgelaufen" before'
@@ -156,10 +159,11 @@ says() {
     verdict "$1" "$got" "$2"
 }
 for name in "(AC3)" "(AV1)" "(ES256)" "(RS256)" "(VP9)" "(E-AC-3)" "(EC2)" "(H2)" "(V8)" K8s ISO-639-2 ISO-8859-15 EBU-R128 UTF-16LE CP-1252 \
-    REST-401 BT-709 EN-301 H-264 P-256 X-509 "DSD-64" "SHA-512/256" "TLS-1.3" "MPEG-4" "R128"; do
+    REST-401 BT-709 EN-301 H-264 P-256 X-509 "DSD-64" "SHA-512/256" "TLS-1.3" "MPEG-4" "R128" \
+    DVB-T2 S-1-5-18 "(V2)" "(V10)" "(L16)" "(L8)" "(L20)" "(L24)"; do
     says pass "M8 message names the standard $name" "Reads the stream as $name says"
 done
-for code in K-EQ-13 K-EQ F-12-abs S8-11 SY-7 SY-102 "(D4)" "(S8)" "(F12)" K3a-4 D4 AB-CD-12; do
+for code in K-EQ-13 K-EQ F-12-abs S8-11 SY-7 SY-102 "(D4)" "(S8)" "(F12)" "(L17)" S-2-5 K3a-4 D4 AB-CD-12; do
     says "refuse:channel code" "M4 message names the code $code" "Closes the point $code in the reader"
 done
 says pass "M8 a sentence about how a file was made" $'Move the table\n\nGenerated with a fixed seed, so every run gives the same rows.'
@@ -250,6 +254,7 @@ expect "refuse:an access value" "I3 a vector field in capitals" vektoren/noise-n
 expect "refuse:an access value" "I3 another key of the lock file with a hash" Cargo.lock 'secret = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "Another key"
 expect "refuse:an access value" "I3 an authorization value"           docs/e.md "Authorization: Bearer abcdef0123456789" "A line in the docs"
 expect pass   "I4 the name of a key without its value" src/c.rs 'let token_path = std::env::var("MAER_SYNC_KEY");' "A path in the source"
+expect pass   "I4 the name of a type behind a field" docs/e.yml "token: ServiceTokenConfiguration" "A field in the docs"
 expect "refuse:not English" "I5 German line comment"              src/d.rs "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
 expect "refuse:not English" "I5 German doc comment"               src/e.rs "/// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
 expect "refuse:not English" "I5 German module comment"            src/f.rs "//! Die Sitzung wird nicht mehr gehalten" "A comment in the source"
@@ -834,6 +839,8 @@ echo docs/hidden.md > "$("$GIT" rev-parse --git-path info/exclude)"; echo one > 
 beside "a new file only this clone leaves out" 'rm -f "$("$GIT" rev-parse --git-path info/exclude)"'
 "$GIT" config core.excludesFile "$WORK/excludes"; echo hidden.md > "$WORK/excludes"; echo one > docs/hidden.md
 beside "a new file only this user leaves out" '"$GIT" config --unset core.excludesFile'
+printf '*\n' > docs/.gitignore; echo one > docs/hidden.md
+beside "a new file a list leaves out that leaves itself out" 'rm -f docs/.gitignore docs/hidden.md'
 "$GIT" config core.fileMode false; chmod 755 docs/base.md
 beside "another mode" '"$GIT" config --unset core.fileMode; chmod 644 docs/base.md'
 rm docs/base.md
@@ -884,6 +891,10 @@ contract_line "$TWO" dev "a digest that changed"
 "$GIT" fetch -q origin; "$GIT" checkout -q -b behind HEAD~3; "$GIT" commit -q --allow-empty -m "Begin at an older dev"
 contract_line "" behind "a branch behind a dev whose digest changed"
 "$GIT" checkout -q dev; "$GIT" branch -q -D behind; "$GIT" push -q --no-verify origin :behind; "$GIT" fetch -q origin
+"$GIT" commit -q --allow-empty -m "Push from a clone that knows no dev"; "$GIT" update-ref -d refs/remotes/origin/dev
+verdict pass "$(RUN="$green" "$PUSH" dev >"$WORK/out" 2>"$WORK/err" && echo pass)" "P37 pushed: a clone that knows no dev"
+verdict 1 "$(grep -c "whether the contract changed is not known" "$WORK/out")" "P37 a clone that knows no dev says it cannot tell"
+verdict 0 "$(grep -c "every app that keeps a copy" "$WORK/out")" "P37 a clone that knows no dev claims no change"
 }
 
 part_clones() {
@@ -961,6 +972,18 @@ hook_alone() {
     if printf 'refs/heads/dev %s refs/heads/dev %s\n' "$c" "$("$GIT" rev-parse origin/dev)" \
         | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
 }
+# A commit only another remote knows is new to origin, on a branch that is new
+# there.
+"$GIT" checkout -q -b side; mkdir -p src
+printf 'let token = "abcdef0123456789abcdef0123";\n' > src/side.rs && "$GIT" add src/side.rs
+"$GIT" commit -q --no-verify -m "A constant in the source"
+"$GIT" update-ref refs/remotes/elsewhere/side HEAD
+"$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=$("$GIT" rev-parse "HEAD^{tree}")" HEAD
+if printf 'refs/heads/side %s refs/heads/side %s\n' "$("$GIT" rev-parse HEAD)" 0000000000000000000000000000000000000000 \
+    | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict "refuse:breaks the rules of the content" "$got" "P38 the push hook: a commit only another remote knows"
+verdict "refuse:push.sh: commit" "$(run_push "$green" side)" "P38 push.sh: a commit only another remote knows"
+"$GIT" update-ref -d refs/remotes/elsewhere/side; "$GIT" checkout -q dev; "$GIT" branch -q -D side
 mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/p21.rs && "$GIT" add src/p21.rs
 "$GIT" commit -q --no-verify -m "A constant in the source"
 verdict "refuse:breaks the rules of the content" "$(hook_alone)" "P21 the push hook alone holds back a commit with an access value"

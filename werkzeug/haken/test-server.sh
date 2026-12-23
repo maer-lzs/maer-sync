@@ -539,6 +539,35 @@ S41B="$(raw_commit "$("$GIT" rev-parse HEAD^{tree})" "Add another commit with a 
 verdict accepted "$(push_result origin dev refs/notes/lauf)" "S41 the lever: with the patterns the gate held before, the same header goes through"
 }
 
+# S54: every line and every path of the table (tests/pattern_cases.py) goes the
+# way it says, through both gates, all of them in one push. With a word behind
+# it the part asks the gate alone.
+part_table() {
+    local round want path short head
+    declare -A rules=() gate=() heads=()
+    fresh; "$GIT" checkout -q -b table
+    python3 -I "$SOURCE/tests/pattern_cases.py" "$WORK/table" > "$WORK/rows" && [ -s "$WORK/rows" ] \
+        || { echo "not measured: the table cannot be read"; exit 2; }
+    for round in $(cut -f1 "$WORK/rows" | sort -un); do
+        cp -r "$WORK/table/$round/." . && "$GIT" add -A -f && "$GIT" commit -q -m "Add a round of the table" || exit 2
+        heads["$("$GIT" rev-parse HEAD)"]=$round
+        [ -z "${1:-}" ] || continue
+        python3 -I "$HAKEN/rules.py" commit HEAD > /dev/null 2> "$WORK/said"
+        while IFS= read -r path; do rules["$round $path"]=refused; done \
+            < <(sed -n 's/^refused: an access value: \(.*\):[0-9]*$/\1/p; s/^refused: a file that is never committed: //p' "$WORK/said")
+        grep -v '^refused: an access value: \|^refused: a file that is never committed: ' "$WORK/said" && { echo "not measured: another reason in the table"; exit 2; }
+    done
+    note green
+    push_result origin table refs/notes/lauf > /dev/null
+    while read -r short path; do
+        head="$("$GIT" rev-parse "$short")"; gate["${heads["$head"]} $path"]=refused
+    done < <(sed -n 's/.*tor: refused: an access value: //p; s/.*tor: refused: a file that is never committed: //p' "$WORK/out" | sed 's/ *$//')
+    while IFS=$'\t' read -r round want path; do
+        [ -n "${1:-}" ] || verdict "$want" "${rules["$round $path"]:-accepted}" "S54${1:-} rules.py: $path in round $round"
+        verdict "$want" "${gate["$round $path"]:-accepted}" "S54${1:-} the gate: $path in round $round"
+    done < "$WORK/rows"
+}
+
 part_files() {
 # S42: a renamed file is read against its source, and as a new file when its
 # kind changes. The page carried a value before the gate was there.
@@ -752,36 +781,27 @@ named "refused:a path with a control character" "$(printf 'docs/a\rb.md')" "a cl
 named "refused:an access value" "Cargo.lock,abruf/Cargo.lock" "$L_LOCK" "a path that reads like a list of files"
 named accepted "docs/märchen, zwei.md" "a clean line" "a path with an umlaut, a comma and a space"
 
-# S53: files no commit may carry. Both gates read the one list of patterns.
-for path in .env.local docs/service.env docs/id_ed25519 id_rsa docs/a.p12 docs/a.pfx server.pem maer-sync.sqlite identity.key.old; do
-    named "refused:a file that is never committed" "$path" "a clean line" "a file named $path"
-done
-for path in .env.example docs/id_ed25519.pub docs/environment.md src/env.rs; do
-    named accepted "$path" "a clean line" "a file named $path"
-done
+# S53: a file no commit may carry goes away again. Which ones they are is in the
+# table of the patterns.
 "$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" "+$(fresh; echo x > .env; "$GIT" add -A; "$GIT" commit -q -m "Add a file"; "$GIT" rev-parse HEAD):refs/heads/with-env"
 "$GIT" rm -q .env; "$GIT" commit -q -m "Drop the file"; note green
 verdict accepted "$(push_result origin HEAD:refs/heads/with-env refs/notes/lauf)" "S53 the commit that drops such a file"
+}
 
-# S54: forms of access values, and what only looks like one. Both gates agree.
-form() { named "$1" docs/form.txt "$2" "$3"; }
-# Written in two pieces, since these lines are held to the rules themselves.
-WORD=password; SETTING="playback-position-v1"
-DASHES="$(printf -- '-%.0s' 1 2 3 4 5)"
-for kind in "" "RSA " "OPENSSH " "ENCRYPTED "; do
-    form "refused:an access value" "${DASHES}BEGIN ${kind}PRIVATE KEY$DASHES" "the head of a private key, ${kind:-plain}"
-done
-form "refused:an access value" "${DASHES}BEGIN PGP PRIVATE KEY BLOCK$DASHES" "the head of a private key, PGP"
-form accepted "${DASHES}BEGIN PUBLIC KEY$DASHES" "the head of a public key"
-form "refused:an access value" "SERVICE_TOKEN=$TOKVAL" "a variable without quotes"
-form "refused:an access value" "    auth_token: $TOKVAL" "a field of YAML without quotes"
-form "refused:an access value" "X-Api-Key: $TOKVAL" "a header with a key"
-form "refused:an access value" "signing_key = \"$TOKVAL\"" "a key in quotes"
-form accepted "$WORD: \"\${MAER_SYNC_PASSWORD}\"" "a reference to a variable in quotes"
-form accepted 'SERVICE_TOKEN=${SERVICE_TOKEN:-unset_by_default}' "a reference to a variable without quotes"
-form accepted "key = \"$SETTING\"" "the name of a setting"
-form accepted "    token: the one of the service" "a sentence behind a field"
-form accepted 'X-Api-Key: <value>' "a place for a key"
+part_merges() {
+# S57: what a merge itself adds stands in neither of the commits it joins.
+fresh; add_line docs/side.md "a side line" "Add a side line"; SIDE="$("$GIT" rev-parse HEAD)"
+"$GIT" reset -q --hard origin/dev; add_line docs/main.md "a main line" "Add a main line"
+"$GIT" merge -q --no-ff --no-commit "$SIDE"; "$GIT" commit -q -m "Merge the side"; note green
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S57 the lever: a merge that adds nothing"
+verdict accepted "$(rules_verdict)" "S57 the lever: rules.py: a merge that adds nothing"
+fresh; add_line docs/side.md "another side line" "Add a side line"; SIDE="$("$GIT" rev-parse HEAD)"
+"$GIT" reset -q --hard origin/dev; add_line docs/main.md "another main line" "Add a main line"
+"$GIT" merge -q --no-ff --no-commit "$SIDE"; printf '%s\n' "$L_TOKEN" >> docs/base.md; "$GIT" add -A; "$GIT" commit -q -m "Merge the side"; note green
+verdict 3 "$("$GIT" rev-list --parents -1 HEAD | wc -w | tr -d ' ')" "S57 the lever: the commit joins two"
+verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S57 a value that comes in with the merge itself"
+verdict named "$(detail "$("$GIT" rev-parse --short HEAD) docs/base.md")" "S57 the refusal names the merge"
+verdict refused "$(rules_verdict)" "S57 rules.py: a value that comes in with the merge itself"
 }
 
 part_moves() {
@@ -845,6 +865,7 @@ if command -v busybox > /dev/null; then
     fresh; printf 'a\0b\n' > docs/s49.txt; "$GIT" add -A; "$GIT" commit -q -m "Add a page"; note green
     got="$(gate_alone)"; grep -q "tor: refused: not readable" "$WORK/out" && got="$got:not readable"
     verdict "refused:not readable" "$got" "S49 with BusyBox a page with a NUL byte"
+    "$GIT" checkout -q -f dev; PATH="$WORK/broken:$PATH" part_table " with BusyBox"
 else
     echo "skip S49: no busybox here, so the tools of the server were not measured"
 fi
@@ -883,7 +904,7 @@ if [ "$failures" -ne 0 ] && [ "${ALL_CASES:-}" != 1 ]; then
     exit 1
 fi
 
-read -r -a parts <<< "${PARTS:-rules alike new tags objects headers files notes tools answers stored names moves silence busybox}"
+read -r -a parts <<< "${PARTS:-rules alike new tags objects headers files notes tools answers stored table merges names moves silence busybox}"
 run_parts "${parts[@]}"
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]

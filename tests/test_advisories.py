@@ -12,13 +12,17 @@ still name a crate in Cargo.lock, so an entry cannot outlive its subject.
 """
 import pathlib
 import re
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ADVISORIES = ROOT / "werkzeug" / "haken" / "advisories.txt"
 # Every lock file in this tree: the fetch program has one of its own, which can
 # fall behind alone. The folder ziel/ holds build output and is left out.
-LOCKS = sorted(p for p in ROOT.rglob("Cargo.lock") if "ziel" not in p.relative_to(ROOT).parts)
+def locks_under(root):
+    return sorted(p for p in root.rglob("Cargo.lock") if "ziel" not in p.relative_to(root).parts)
+
+
 FIELDS = 6
 
 
@@ -28,9 +32,9 @@ def version(text):
     return tuple(int(part) for part in core.split(".")), pre == ""
 
 
-def advisories():
+def advisories(path=ADVISORIES):
     entries = []
-    for line in ADVISORIES.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
         fields = [field.strip() for field in line.split(" | ")]
@@ -55,8 +59,8 @@ def below_the_fix(locks, entries):
             for number in crates.get(crate, []) if version(number) < version(fixed)]
 
 
-def all_locked():
-    return {str(lock.relative_to(ROOT)): locked(lock) for lock in LOCKS}
+def all_locked(root=ROOT):
+    return {str(lock.relative_to(root)): locked(lock) for lock in locks_under(root)}
 
 
 class AdvisoryTests(unittest.TestCase):
@@ -82,6 +86,25 @@ class AdvisoryTests(unittest.TestCase):
 
     def test_no_locked_version_is_below_its_fix(self):
         self.assertEqual(below_the_fix(all_locked(), advisories()), [], "crates below a fixed version")
+
+    def test_a_lock_file_is_read_with_every_version_of_a_crate(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            for name, versions in {"Cargo.lock": ("1.2.2", "1.2.3"), "tools/a/Cargo.lock": ("1.2.4",), "ziel/Cargo.lock": ("0.1.0",)}.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("version = 4\n\n" + "".join(
+                    f'[[package]]\nname = "left"\nversion = "{v}"\nsource = "registry"\ndependencies = [\n "right 0.1.0",\n]\n\n' for v in versions)
+                    + '[[package]]\nname = "right"\nversion = "0.1.0"\n', encoding="utf-8")
+            found = all_locked(root)
+        self.assertEqual(found, {"Cargo.lock": {"left": ["1.2.2", "1.2.3"], "right": ["0.1.0"]},
+                                 "tools/a/Cargo.lock": {"left": ["1.2.4"], "right": ["0.1.0"]}})
+        self.assertEqual(below_the_fix(found, [["left", "1.2.3", "RUSTSEC-2026-0001"]]), ["Cargo.lock: left 1.2.2 < 1.2.3 (RUSTSEC-2026-0001)"])
+
+    def test_the_list_is_read_without_its_comments_and_with_every_field(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = pathlib.Path(work) / "advisories.txt"
+            path.write_text("# a comment | with | bars\n\n   \na | 1.0 | b | c | d | e | f\ng |  | h\n", encoding="utf-8")
+            self.assertEqual(advisories(path), [["a", "1.0", "b", "c", "d", "e", "f"], ["g", "", "h"]])
 
     def test_one_file_that_falls_behind_is_named(self):
         entries = [["left", "1.2.3", "RUSTSEC-2026-0001"]]
