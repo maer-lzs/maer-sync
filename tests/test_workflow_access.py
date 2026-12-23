@@ -48,21 +48,26 @@ class TheFence(unittest.TestCase):
                                  workflows.access_faults(workflow(FETCH + GATE.replace(f" -u {name}", ""))))
 
     def test_a_step_that_keeps_a_way_to_the_access_is_named(self):
-        steps = {"the gate without the drop": "- name: gate\n  run: bash werkzeug/ci.sh\n",
-                 "something before the drop": f"- name: gate\n  run: |\n    bash werkzeug/a.sh\n    {DROP} bash werkzeug/ci.sh\n",
-                 "the drop in a subshell": f"- name: gate\n  run: ({DROP} bash werkzeug/ci.sh)\n",
-                 "the drop in a pipe": f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh | cat\n",
-                 "the drop in the background": f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh &\n",
-                 "without exec": "- name: gate\n  run: " + DROP.removeprefix("exec ") + " bash werkzeug/ci.sh\n",
-                 "handed in by the step": GATE + "  env:\n    T: ${{ secrets.X }}\n",
-                 "handed in as a whole": GATE + "  env:\n    T: ${{ toJSON(github) }}\n",
-                 "a shell of its own": GATE + "  shell: python\n",
-                 "a step without a name": "- run: bash werkzeug/ci.sh\n",
-                 "code in the step that fetches": FETCH.rstrip("\n") + "\n    werkzeug/ci.sh\n",
-                 "code before the checkout": FETCH.replace("git init -q .", "bash x.sh")}
-        for what, step in steps.items():
+        frame, handed = "does not begin and end with exec env -u", "an expression hands it an access"
+        fetch = "more than fetching the commit and checking it out"
+        steps = {"the gate without the drop": ("- name: gate\n  run: bash werkzeug/ci.sh\n", frame),
+                 "something before the drop": (f"- name: gate\n  run: |\n    bash werkzeug/a.sh\n    {DROP} bash werkzeug/ci.sh\n", frame),
+                 "something behind the drop": (f"- name: gate\n  run: |\n    {DROP} bash werkzeug/ci.sh\n    bash x.sh\n", frame),
+                 "the drop in a subshell": (f"- name: gate\n  run: ({DROP} bash werkzeug/ci.sh)\n", frame),
+                 "the drop in a pipe": (f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh | cat\n", frame),
+                 "the drop in the background": (f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh &\n", frame),
+                 "without exec": ("- name: gate\n  run: " + DROP.removeprefix("exec ") + " bash werkzeug/ci.sh\n", frame),
+                 "handed in by the step": (GATE + "  env:\n    T: ${{ secrets.X }}\n", handed),
+                 "handed in as a whole": (GATE + "  env:\n    T: ${{ toJSON(github) }}\n", handed),
+                 "a shell of its own": (GATE + "  shell: python\n", "a shell of its own"),
+                 "a step without a name": ("- run: bash werkzeug/ci.sh\n", frame),
+                 "a step that does nothing": ("- name: gate\n", "neither run nor uses"),
+                 "code in the step that fetches": (FETCH.rstrip("\n") + "\n    werkzeug/ci.sh\n    git checkout -q x\n", fetch),
+                 "no checkout at the end": (FETCH.rstrip("\n") + "\n    git init -q y\n", fetch),
+                 "code before the checkout": (FETCH.replace("git init -q .", "bash x.sh"), fetch)}
+        for what, (step, fault) in steps.items():
             with self.subTest(what=what):
-                self.assertNotEqual([], workflows.access_faults(workflow(step)))
+                self.assertIn(fault, [f.partition(": ")[2] for f in workflows.access_faults(workflow(step))])
 
     def test_an_access_handed_in_above_the_step_is_named(self):
         value = "${{ github.token }}"

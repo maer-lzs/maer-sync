@@ -73,7 +73,7 @@ class NoForeignBuildingBlock(unittest.TestCase):
 
     def test_an_entry_allows_a_block_only_when_it_is_held_fast(self):
         fast = ["a/b@" + "0" * 40, "node@sha256:" + "0" * 64]
-        loose = ["a/b@v1", "a/b@main", "node:latest", "node"]
+        loose = ["a/b@" + "0" * 41, "a/b@v1", "a/b@main", "node:latest", "node"]
         text = steps("\n".join(f"- uses: {name}" for name in fast + loose))
         self.assertEqual(loose, workflows.foreign(text, allowed=dict.fromkeys(fast + loose, "a reason")))
         self.assertEqual(fast + loose, workflows.foreign(text, allowed={}))

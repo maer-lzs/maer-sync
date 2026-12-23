@@ -137,6 +137,11 @@ class GateSteps(unittest.TestCase):
                     code, log, _ = self.gate(INSTEAD=name, TEXT=text)
                     self.assertEqual((code, self.lines(log)[name]), (0, (0, 12)), log)
 
+    def test_two_results_on_one_line_are_both_counted(self):
+        (first, a), (second, b) = rust(3).split("\n"), rust(9, 1).split("\n")
+        code, log, _ = self.gate(INSTEAD="service", TEXT=f"{first}{second}\n{a}{b}")
+        self.assertEqual((code, self.lines(log)["service"]), (0, (0, 12)), log)
+
     def test_results_that_do_not_add_up_are_red(self):
         # Every program ends with 0 here. A result that is cut by other output
         # or missing shows against the cases its file announced.
@@ -145,7 +150,7 @@ class GateSteps(unittest.TestCase):
                      whole.replace("ok. 9", "ok. 8"), whole.replace("running 9 tests", ""),
                      whole.replace("running 9", "running 10"), whole.split("\n")[0],
                      whole.replace("ok. 9 passed; 0 failed", "FAILED. 8 passed; 1 failed"),
-                     whole.replace("0 failed", "1 failed").replace("ok. 9", "ok. 8"), "running 0 tests"):
+                     whole.replace("0 failed", "1 failed").replace("ok. 9", "ok. 8"), whole.replace("0 failed", "1 failed"), "running 0 tests"):
             with self.subTest(text=text):
                 code, log, _ = self.gate(INSTEAD="service", TEXT=rust(3) + "\n" + text)
                 self.assertEqual((code, self.lines(log)["service"]), (1, (0, 0)), log)
