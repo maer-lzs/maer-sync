@@ -25,7 +25,11 @@ tree="$(git rev-parse "$sha^{tree}")"
 # at the branch, nothing changed, nothing untracked. Ignored build output
 # under ziel/ stays as a cache.
 [ "$(git rev-parse HEAD)" = "$sha" ] || { echo "push.sh: HEAD is not $branch; switch to it first" >&2; exit 1; }
-[ -z "$(git status --porcelain --untracked-files=all)" ] \
+changes() {
+    git status --porcelain --untracked-files=all || { echo "push.sh: git cannot be asked what changed" >&2; exit 1; }
+}
+changed="$(changes)" || exit 1
+[ -z "$changed" ] \
     || { echo "push.sh: the tree has changes that are not committed; nothing is run or pushed" >&2; exit 1; }
 # The hooks are a setting of the clone and do not travel with it: a clone
 # without them pushes nothing, and every commit the push carries meets the
@@ -38,7 +42,8 @@ case "$hooks" in /*) ;; *) hooks="$root/$hooks";; esac
 at="$(git ls-remote origin "refs/heads/$branch")" || { echo "push.sh: origin does not answer" >&2; exit 1; }
 at="${at%%[!0-9a-f]*}"
 if [ -n "$at" ] && git cat-file -e "$at^{commit}" 2>/dev/null; then range=("$at..$sha"); else range=("$sha" --not --remotes=origin); fi
-for commit in $(git rev-list "${range[@]}"); do
+commits="$(git rev-list "${range[@]}")" || { echo "push.sh: the commits of the push cannot be listed" >&2; exit 1; }
+for commit in $commits; do
     why="$(python3 -I "$hooks/rules.py" commit "$commit" 2>&1)" \
         || { echo "push.sh: commit $(git rev-parse --short "$commit") breaks the rules of the hooks: $why" >&2; exit 1; }
 done
@@ -59,7 +64,8 @@ if [ "$rc" -ne 0 ] || [ -z "${cases:-}" ] || [ "$cases" -eq 0 ]; then
 fi
 # The run measured what lay in this checkout while it ran. The note is for the
 # commit, so both still have to be the same.
-if [ "$(git rev-parse HEAD)" != "$sha" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+changed="$(changes)" || exit 1
+if [ "$(git rev-parse HEAD)" != "$sha" ] || [ -n "$changed" ]; then
     echo "push.sh: the checkout changed during the run, so something else was measured; nothing is noted or pushed" >&2
     exit 1
 fi
