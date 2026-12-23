@@ -109,22 +109,18 @@ if that is your proxy, name it in {}, or all devices behind it count as one addr
         Ok(None)
     }
 
-    /// Die Zeilen wegtragen, die seit dem letzten Mal entschieden wurden:
-    /// stempeln, und bei einem Zugriff die Dauer anhaengen, dann auf stdout.
+    /// Ask the decisions something, and write the lines it left.
     ///
-    /// **Hier, und nur hier, wird geschrieben.** `wege.rs` entscheidet, dass
-    /// eine Zeile zu schreiben ist, und kennt weder Uhr noch Strom; dieser
-    /// Transport kennt beides. Bis Scheibe 6 Teil 6 fehlte er ganz: die
-    /// Abweisungen entstanden und blieben im Speicher, und `protokoll.txt`
-    /// hatte nach acht Stunden Betrieb zwei Zeilen (gemessen am 19.09.2026).
-    fn protokoll_austeilen(&self, beginn: std::time::Instant) {
-        let zeilen: Vec<Zeile> = {
+    /// The lines are taken before anybody else can ask: a line taken later
+    /// could be the line of another request, and would be written with the
+    /// time this one took.
+    fn decide<T>(&self, begin: std::time::Instant, ask: impl FnOnce(&mut App) -> T) -> T {
+        let (said, lines) = {
             let mut app = self.app.lock().unwrap();
-            app.protokoll.drain(..).collect()
+            (ask(&mut app), std::mem::take(&mut app.protokoll))
         };
-        for z in zeilen {
-            zeile_ausgeben(&z, beginn);
-        }
+        for line in &lines { zeile_ausgeben(line, begin); }
+        said
     }
 
     /// Give announcements to everybody who listens for their owner.
@@ -256,7 +252,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
     let mut laden = match Store::open(&wo, DEFAULT_KEEP, None) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("the store {wo} cannot be opened: {e:?}");
+            eprintln!("the store {wo} cannot be opened: {e}");
             return std::process::ExitCode::from(2);
         }
     };
@@ -294,7 +290,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
     // The decoy is a derivation too. Made here, the first sign-in with an
     // unknown name costs what every other one costs, and nobody waits for it.
     if let Err(e) = app.store.decoy() {
-        eprintln!("the store cannot be prepared: {}", befehle::satz(&e));
+        eprintln!("the store cannot be prepared: {e}");
         return std::process::ExitCode::from(2);
     }
     let largest = app.max_body_bytes;
@@ -422,17 +418,16 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
         }
     };
 
-    let step = {
-        let mut app = dienst.app.lock().unwrap();
+    let step = dienst.decide(beginn, |app| {
         let step = app.begin(Anfrage {
             method, path: pfad, query: frage, headers: kopfzeilen,
             body: read.bytes, innen: false, client: Some(von), sitzung: None, adresse: None,
         });
         if let Step::Done(gab) = &step {
-            dienst.ansagen_austeilen(&mut app, &gab.ansagen);
+            dienst.ansagen_austeilen(app, &gab.ansagen);
         }
         step
-    };
+    });
     drop(read.share);
     let gab = match step {
         Step::Done(gab) => gab,
@@ -448,7 +443,11 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
                     None => None,
                 };
                 drop(turn);
-                dienst.app.lock().unwrap().finish(*parked, checked)
+                dienst.decide(beginn, |app| {
+                    let gab = app.finish(*parked, checked);
+                    dienst.ansagen_austeilen(app, &gab.ansagen);
+                    gab
+                })
             }).await;
             match done {
                 Ok(gab) => gab,
@@ -456,7 +455,6 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
             }
         }
     };
-    dienst.protokoll_austeilen(beginn);
     drop(held);
     Ok(hinaus(gab))
 }
@@ -527,14 +525,10 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         return einfach(400, ("reason", "this upgrade names no key"));
     };
 
-    let (mut horcher, taten) = {
-        let mut app = dienst.app.lock().unwrap();
-        app.horcher_oeffnen(&pfad, &kopfzeilen, Some(&_von))
-    };
+    let (mut horcher, taten) = dienst.decide(beginn, |app| app.horcher_oeffnen(&pfad, &kopfzeilen, Some(&_von)));
     // Eine Abweisung reist als Schliesscode, und ohne Aufstieg gibt es keine
     // Leitung, auf der er reisen könnte. Also sagt es der Status: dieselbe
     // Entscheidung, nur in der Sprache, die vor dem Aufstieg gilt.
-    dienst.protokoll_austeilen(beginn);
     if let Some(Tat::Schliessen(code)) = taten.first() {
         // Der Status ist die 403, die vor dem Aufstieg gilt; der Grund ist der
         // Schliesscode, den der Rufer NICHT sieht (gemessen: uvicorn
@@ -604,11 +598,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
 
         // Das Verbinden ist fuer die Maschine ein eigenes Wort: erst danach
         // steht der Horcher auf der Ansageliste.
-        let taten = {
-            let mut app = mitschrift.app.lock().unwrap();
-            app.horcher_wort(&mut horcher, Wort::Verbunden)
-        };
-        mitschrift.protokoll_austeilen(beginn);
+        let taten = mitschrift.decide(beginn, |app| app.horcher_wort(&mut horcher, Wort::Verbunden));
         for tat in taten {
             let _ = an_den_draht.send(tat);
         }
@@ -639,12 +629,8 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
                 Ok(_) => continue,
             };
             let fertig = wort == Wort::Getrennt;
-            let taten = {
-                let mut app = mitschrift.app.lock().unwrap();
-                app.horcher_wort(&mut horcher, wort)
-            };
+            let taten = mitschrift.decide(beginn, |app| app.horcher_wort(&mut horcher, wort));
             known = horcher.besitzer().is_some();
-            mitschrift.protokoll_austeilen(beginn);
             let schliesst = taten.iter().any(|t| matches!(t, Tat::Schliessen(_)));
             for tat in taten {
                 let _ = an_den_draht.send(tat);
