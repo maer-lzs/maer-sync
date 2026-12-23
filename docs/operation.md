@@ -218,6 +218,10 @@ because a rotation done by mistake must not be unrecoverable. **Every
 rotation keeps its own file**, so the second one does not write over what
 the first put aside; the command prints the name it used.
 
+When the expected key lies beside its place, because a change was interrupted
+or somebody moved the file, `serve` and `key` name that file. Give it the name
+of the key file again; no device notices.
+
 ### Inside a session
 
 Once a device holds the key it opens a handshake on `/v1/session` and from

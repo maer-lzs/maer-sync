@@ -215,6 +215,10 @@ weil ein versehentlicher Wechsel nicht unumkehrbar sein darf. **Jeder
 Wechsel behält seine eigene Datei**, also schreibt der zweite nicht über das, was
 der erste beiseitegelegt hat; der Befehl gibt den Namen aus, den er benutzt hat.
 
+Liegt der erwartete Schlüssel neben seinem Platz, weil ein Wechsel abbrach oder jemand die
+Datei verschoben hat, nennen `serve` und `key` diese Datei. Gib ihr wieder den Namen der
+Schlüsseldatei; kein Gerät merkt etwas davon.
+
 ### Innerhalb einer Sitzung
 
 Sobald ein Gerät den Schlüssel hält, öffnet es einen Handshake auf `/v1/session` und sendet

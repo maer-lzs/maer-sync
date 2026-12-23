@@ -109,7 +109,8 @@ nicht sagt, warum, wäre genau das Versagen, gegen das die Tore gebaut sind.
 - **`src/wege.rs`**: die Wege und der Tunnel durch sie. `GET`/`PUT`
   `/v1/doc/<kind>[?scope=]` mit `ETag`/`If-Match`, die Auflistung, der Token-Tausch
   und `/v1/health`, jeder als Entscheidung ohne I/O.
-- **`src/main.rs`**: die Leitung, wo die Entscheidung auf die Verbindung trifft;
+- **`src/main.rs`**: das Programm mit Befehlen, Einstellungen und Adresse;
+  **`src/wire.rs`**: die Leitung, wo die Entscheidung auf die Verbindung trifft;
   `src/aufstieg.rs`, `src/horcher.rs` und `src/listeners.rs` tragen den
   Changes-Socket unter `/v1/changes`, der jeden angenommenen Schreibvorgang ankündigt.
 - **`src/handshake.rs`**, **`src/frames.rs`**, **`src/sessions.rs`** und
