@@ -364,7 +364,8 @@ fn a_device_names_itself_and_not_the_lines_around_it() {
 fn backup_with_writes(p: &Place, times: usize) -> maer_sync::restore::RestoreVerdict {
     let store = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
     let mut n = 0;
-    maer_sync::befehle::backup_and_rehearse_with(&store, p.copy().to_str().unwrap(), &mut || {
+    maer_sync::befehle::backup_and_rehearse_with(&store, p.copy().to_str().unwrap(), &mut |at| {
+        if at != Moment::Counted { return; }
         n += 1;
         if n <= times { p.document(&format!("between{n}"), b"written meanwhile"); }
     })
@@ -924,7 +925,7 @@ fn a_backup_of_a_store_that_holds_still_is_made_once() {
     let (p, _) = Place::with_good_backup();
     let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
     let mut made = 0;
-    assert!(maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut || made += 1).passed());
+    assert!(maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut |at| made += usize::from(at == Moment::Counted)).passed());
     assert_eq!(made, 1);
 }
 
@@ -970,5 +971,57 @@ fn a_key_others_may_read_is_named_and_one_of_its_owner_is_not() {
         assert_eq!(o.status.code(), Some(0), "{mode:o}: {}", said(&o));
         assert_eq!(said(&o).contains(&format!("is readable beyond its owner (mode {mode:o})")), named, "{mode:o}: {}", said(&o));
         assert_eq!(said(&o).contains("beyond its owner"), named, "{mode:o}: {}", said(&o));
+    }
+}
+
+// A backup of nothing replaces nothing, and one that holds something replaces
+// the one before it only when it is good, and in one step.
+
+/// The working copy that waits beside its place.
+fn waiting(p: &Place) -> PathBuf {
+    let all: Vec<String> = p.beside_the_copy().into_iter().filter(|n| n.contains("im-entstehen")).collect();
+    assert_eq!(all.len(), 1, "{all:?}");
+    p.0.join("copies").join(&all[0])
+}
+
+#[test]
+fn an_empty_copy_never_takes_the_place_of_a_backup_laid_down_meanwhile() {
+    let p = Place::new();
+    p.account("anna");
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let v = maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut |at| {
+        if at == Moment::BackedUp { std::fs::write(p.copy(), "the good one of another run").unwrap(); }
+    });
+    assert_eq!(v.outcome, maer_sync::restore::NOT_MEASURED);
+    assert!(std::fs::read(p.copy()).unwrap() == b"the good one of another run", "it was replaced");
+    assert_eq!(p.beside_the_copy(), ["copy.sqlite"], "no working file is left");
+}
+
+#[test]
+fn a_backup_that_does_not_get_its_place_leaves_the_one_before_byte_for_byte() {
+    type Trouble = fn(&Place);
+    let troubles: [(&str, Moment, Trouble); 3] = [
+        ("the copy is gone", Moment::BackedUp, |p| std::fs::remove_file(waiting(p)).unwrap()),
+        // A folder is no file the old one could give way to.
+        ("the renaming fails", Moment::BackedUp, |p| {
+            let copy = waiting(p);
+            std::fs::remove_file(&copy).unwrap();
+            std::fs::create_dir(&copy).unwrap();
+        }),
+        ("there is nothing to copy any more", Moment::Counted, |p| {
+            let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+            s.db.execute_batch("DROP TABLE documents").unwrap();
+        }),
+    ];
+    for (what, when, trouble) in troubles {
+        let (p, before) = Place::with_good_backup();
+        p.document("g2", b"later");
+        let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        let v = maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut |at| {
+            assert!(std::fs::read(p.copy()).unwrap() == before, "{what}: it stands until the new one is good");
+            if at == when { trouble(&p); }
+        });
+        assert!(!v.passed(), "{what}: {}", v.reason);
+        assert!(std::fs::read(p.copy()).unwrap() == before, "{what}: {}", v.reason);
     }
 }

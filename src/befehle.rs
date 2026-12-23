@@ -42,20 +42,20 @@ macro_rules! set {
 /// nothing: it is laid down where nothing lies yet, and never over a backup
 /// that is there.
 pub fn backup_and_rehearse(lebend: &Store, kopie: &str) -> RestoreVerdict {
-    backup_and_rehearse_with(lebend, kopie, &mut || ())
+    backup_and_rehearse_with(lebend, kopie, &mut |_| ())
 }
 
-/// The same, with something that happens between the sizes and the copy. For
-/// witnesses: that is where a device writes.
-pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
-    let first = one_backup(lebend, kopie, between);
+/// The same, with something that happens at each moment of it. For witnesses:
+/// that is where a device writes, or another run lays down a backup.
+pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, at: &mut dyn FnMut(Moment)) -> RestoreVerdict {
+    let first = one_backup(lebend, kopie, at);
     if first.outcome != crate::restore::DIFFERS {
         return first;
     }
     // A device may have written between the sizes and the copy: then the copy is
     // good and only the comparison is old. Once more, with sizes read anew. What
     // differs again is said, and the backup that was there stays.
-    one_backup(lebend, kopie, between)
+    one_backup(lebend, kopie, at)
 }
 
 /// A new folder for one rehearsal, inside `parent`. It holds a copy of the
@@ -69,9 +69,9 @@ pub fn rehearsal_folder(parent: &Path) -> std::io::Result<std::path::PathBuf> {
     Ok(folder)
 }
 
-fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> RestoreVerdict {
-    match rehearsed_copy(lebend, kopie, between) {
-        (urteil, Some(beside)) if urteil.passed() || !Path::new(kopie).exists() => match beside.put_in_place() {
+fn one_backup(lebend: &Store, kopie: &str, at: &mut dyn FnMut(Moment)) -> RestoreVerdict {
+    match rehearsed_copy(lebend, kopie, &mut || at(Moment::Counted)) {
+        (urteil, Some(beside)) if urteil.passed() || !Path::new(kopie).exists() => match { at(Moment::BackedUp); beside.put_in_place() } {
             Ok(()) => urteil,
             Err(e) => restore_verdict(None, None, Some(&format!("the copy did not get written: {e}"))),
         },
@@ -181,12 +181,13 @@ fn name_in_file(owner: &str) -> String {
 /// these is in use.
 pub const REMOVAL_TRIES: usize = 5;
 
-/// Where a removal stands.
+/// Where a backup or a removal stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Moment {
     /// The documents are counted, the copy is not made yet.
     Counted,
-    /// The copy is made and rehearsed, nothing is removed yet.
+    /// The copy is made and rehearsed. It has no place yet, and nothing is
+    /// removed.
     BackedUp,
 }
 
