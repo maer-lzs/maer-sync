@@ -485,3 +485,30 @@ fn a_file_that_holds_no_store_and_one_of_a_newer_service_are_named() {
         }
     }
 }
+
+/// A name becomes part of the name of a file. It stays one name there, whatever
+/// it holds, and two names never become the same.
+#[test]
+fn an_account_of_any_name_can_be_removed_and_its_backup_stays_in_the_folder() {
+    let long = "n".repeat(400);
+    let names = ["a/b", "a%2Fb", "../../outside", "/etc/anna", "..", ".", "a b", "a\nb", "jörg.o'neill@home", &long, &long[1..], "anna"];
+    let p = Place::new();
+    let mut backups = std::collections::BTreeSet::new();
+    for name in names {
+        p.account(name);
+        let o = p.run(&["account-remove", name]);
+        assert_eq!(o.status.code(), Some(0), "{name:?}: {}", said(&o));
+        assert_eq!(p.run(&["devices", name]).status.code(), Some(1), "{name:?} is gone");
+        let now: std::collections::BTreeSet<String> = std::fs::read_dir(&p.0).unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.contains(".before-remove-")).collect();
+        let new: Vec<_> = now.difference(&backups).cloned().collect();
+        assert_eq!(new.len(), 1, "{name:?}: {new:?}");
+        assert!(said(&o).contains(&new[0]) && new[0].len() <= 255, "{name:?}: {}", said(&o));
+        assert!(!new[0].contains(|c: char| c.is_control() || c.is_whitespace()), "{:?}", new[0]);
+        backups = now;
+    }
+    assert!(backups.iter().any(|b| b.starts_with("store.sqlite.before-remove-anna-")), "an ordinary name reads as it is: {backups:?}");
+    let outside: Vec<_> = std::fs::read_dir(p.0.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name())
+        .filter(|n| n.to_string_lossy().contains("outside")).collect();
+    assert!(outside.is_empty(), "{outside:?}");
+}

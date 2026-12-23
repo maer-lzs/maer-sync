@@ -202,6 +202,37 @@ fn a_socket_that_said_its_first_line_stays_open_and_hears() {
     });
 }
 
+/// Words that say nothing about who listens do not buy a stranger more time. A
+/// device that has said it is asked for nothing more, and its pings are answered.
+#[test]
+fn a_ping_is_answered_and_is_no_first_line() {
+    block(async {
+        let s = Service::new();
+        let named = s.session("198.51.100.2:1").await.envelope();
+        let mut c = s.connect("198.51.100.1:1000");
+        assert_eq!(c.upgrade(&named).await, Some(101));
+        let mut stranger = c.socket().await;
+        let begin = Instant::now();
+        let mut answered = 0;
+        loop {
+            sleep(FIRST_LINE_WAIT / 4).await;
+            if stranger.send(Message::Ping(vec![1].into())).await.is_err() { break; }
+            match stranger.next().await { Some(Ok(Message::Pong(_))) => answered += 1, _ => break }
+            assert!(begin.elapsed() < FIRST_LINE_WAIT * 2, "still open after {answered} pings");
+        }
+        assert!(answered > 0, "a ping is answered");
+
+        let mut c = s.connect("198.51.100.1:1000");
+        assert_eq!(c.upgrade(&s.bearer()).await, Some(101));
+        let mut device = c.socket().await;
+        for _ in 0..20 {
+            sleep(FIRST_LINE_WAIT).await;
+            device.send(Message::Ping(vec![2].into())).await.unwrap();
+            assert!(matches!(device.next().await, Some(Ok(Message::Pong(_)))));
+        }
+    });
+}
+
 #[test]
 fn a_first_line_that_shows_nobody_ends_the_socket_with_its_code() {
     block(async {
