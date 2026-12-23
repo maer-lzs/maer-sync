@@ -80,8 +80,6 @@ class _Reader:
         items = []
         while (at := self.peek()) and at[0] == indent and (at[1] == "-" or at[1].startswith(("- ", "-\t"))):
             rest = at[1][1:]
-            if rest.lstrip(" ").startswith("\t"):
-                self.fail("a tab as indentation")
             if not rest.strip() or rest.lstrip().startswith("#"):
                 self.i += 1
                 below = self.peek()
