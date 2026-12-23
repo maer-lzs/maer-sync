@@ -193,6 +193,51 @@ class Tables(unittest.TestCase):
         with mock.patch.object(self.rules, "git_bytes", lambda *_: (0, clean)):
             self.assertEqual(self.rules.commit_of("a"), ([("tree", "tree a"), ("author", "author b")], "One\n\ntwo\n"))
 
+    def test_a_change_is_asked_against_what_came_before(self):
+        rules = self.rules
+        for born, against in ((0, "HEAD"), (128, rules.EMPTY_TREE)):
+            with self.subTest(born=born), mock.patch.object(rules, "git", lambda *_: (born, "")):
+                self.assertEqual(rules.difference(), ["diff-index", "--cached", "-M", "--ignore-submodules=none", against])
+        for headers, against in (([("tree", "tree a"), ("parent", "parent b"), ("parent", "parent c")], "b"), ([("tree", "tree a")], rules.EMPTY_TREE)):
+            with self.subTest(headers=headers):
+                self.assertEqual(rules.difference(headers, "d"), ["diff-tree", "-r", "-M", "--ignore-submodules=none", against, "d"])
+
+    def test_the_paths_of_a_change(self):
+        rules = self.rules
+        fields = ["R100", "a.md", "b.md", "A", "c.md", "R090", "d.md", "d.rs", "C100", "Cargo.lock", "e.lock", "M", "f.md", ""]
+        with mock.patch.object(rules, "git", lambda *_: (0, "\0".join(fields))):
+            self.assertEqual(rules.staged_paths([]), [("b.md", "a.md"), ("c.md", None), ("d.rs", None), ("e.lock", None), ("f.md", None)])
+        with mock.patch.object(rules, "git", lambda *_: (1, "\0".join(fields))), self.assertRaisesRegex(SystemExit, "cannot be read"):
+            rules.staged_paths([])
+
+    def test_a_file_is_read_where_the_change_is(self):
+        rules, asked = self.rules, []
+        with mock.patch.object(rules, "git_bytes", lambda *args: asked.append(args[-1]) or (0, "ä".encode())):
+            self.assertEqual((rules.text_of("a"), rules.text_of("a", "b")), ("ä", "ä"))
+        self.assertEqual(asked, [":a", "b:a"])
+        for answer in ((1, b"a"), (0, b"a\0"), (0, b"\xfc")):
+            with self.subTest(answer=answer), mock.patch.object(rules, "git_bytes", lambda *_: answer):
+                self.assertIsNone(rules.text_of("a"))
+
+    def test_the_added_lines_and_their_numbers(self):
+        rules, asked = self.rules, []
+        diff = b"diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1,2 @@ x\n-a\n+b\n++c\rd\n@@ -9,0 +11 @@\n+\xfc\n\\ No newline\n"
+        with mock.patch.object(rules, "git_bytes", lambda *args: asked.append(args) or (0, diff)):
+            self.assertEqual(rules.added_lines("x", None, ["ask"]), [(1, "b"), (2, "+c\rd"), (11, "\ufffd")])
+            rules.added_lines("x", "y", ["ask"])
+        self.assertEqual([args[args.index("--") + 1:] for args in asked], [("x",), ("y", "x")])
+        for answer in ((1, diff), (0, b"")):
+            with self.subTest(rc=answer[0]), mock.patch.object(rules, "git_bytes", lambda *_: answer), \
+                    self.assertRaisesRegex(SystemExit, "the staged change of x cannot be read"):
+                rules.added_lines("x", None, [])
+
+    def test_a_package_needs_no_approval_of_itself(self):
+        rules = self.rules
+        files = {"a/Cargo.lock": f'name = "own"\nsource = "{rules.REGISTRY}"\nname = "zz-new"\n', "a/Cargo.toml": '[package]\nname = "own"\n'}
+        with mock.patch.object(rules, "text_of", lambda path, rev: files.get(path)):
+            self.assertEqual(rules.check_crates({"a/Cargo.lock"}, None), ["a crate without approval in a/: zz-new"])
+            self.assertEqual(rules.check_crates({"a/xCargo.lock", "Cargo.lock.md"}, None), [])
+
     def test_the_files_other_rules_hold_for(self):
         self.assertEqual([path for path in ("werkzeug/haken/test-haken.sh", "Cargo.lock", "src/contract.rs", "docs/a.md")
                           if self.rules.read_apart(path)], ["werkzeug/haken/test-haken.sh", "Cargo.lock", "src/contract.rs"])
