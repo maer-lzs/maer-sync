@@ -606,6 +606,13 @@ impl App {
         let digest = crate::authorization::bearer(header).map(crate::authorization::token_digest).unwrap_or_default();
         let Some(owner) = caller.owner else { return self.unauthorized(a) };
         let mut gab = work(self, owner.clone(), &digest);
+        if gab.ansagen.is_empty() {
+            match self.store.owner_of_token(&digest) {
+                Ok(still) if still.as_ref() == Some(&owner) => {}
+                Ok(_) => return self.unauthorized(a),
+                Err(e) => return self.failed("looking up who asks", &e),
+            }
+        }
         gab.proves = true;
         gab
     }

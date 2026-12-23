@@ -191,6 +191,31 @@ pub struct Removed {
     pub backup: String,
 }
 
+/// Whether both stores hold the same under this name: the account, every kept
+/// version of every document to the last byte, the tokens with the reasons they
+/// were withdrawn for, and the sign-ins. One row at a time, so a large account
+/// does not stand in memory.
+fn same_under(live: &Connection, copy: &Connection, owner: &str) -> Result<bool, StoreError> {
+    for table in ["accounts", "documents", "tokens", "sign_ins"] {
+        // The first columns are the ones that tell the rows apart.
+        let all = format!("SELECT * FROM {table} WHERE owner=?1 ORDER BY 1, 2, 3, 4");
+        let (mut live, mut copy) = (live.prepare(&all)?, copy.prepare(&all)?);
+        let columns = live.column_count();
+        if copy.column_count() != columns { return Ok(false); }
+        let (mut live, mut copy) = (live.query([owner])?, copy.query([owner])?);
+        loop {
+            match (live.next()?, copy.next()?) {
+                (None, None) => break,
+                (Some(a), Some(b)) => for i in 0..columns {
+                    if a.get_ref(i)? != b.get_ref(i)? { return Ok(false); }
+                },
+                _ => return Ok(false),
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// The newest state of a document.
 pub struct Held {
     pub body: Vec<u8>,
@@ -470,9 +495,15 @@ impl Store {
         scope: &str,
         if_match: Option<&str>,
         declared_shrink: bool,
-        _digest: Option<&str>,
+        digest: Option<&str>,
     ) -> Result<Option<(WriteDecision, Option<String>)>, StoreError> {
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if let Some(digest) = digest {
+            if Self::holder(&tx, digest)?.as_deref() != Some(owner) {
+                tx.rollback()?;
+                return Ok(None);
+            }
+        }
 
         let held = tx.query_row(
             "SELECT body, format, version FROM documents \
@@ -680,6 +711,10 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
         use rusqlite::OpenFlags;
         let held = Connection::open_with_flags(copy.path(), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if !same_under(&tx, &held, owner)? {
+            tx.rollback()?;
+            return Ok(None);
+        }
         drop(held);
         let backup = copy.put_at_a_new_name()?;
         let (accounts, documents) = Self::drop_all_under(&tx, owner)?;
