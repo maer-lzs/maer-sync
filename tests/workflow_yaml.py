@@ -61,6 +61,7 @@ class _Reader:
         if first is not None and re.fullmatch(r"---[ \t]*(#.*)?", self.lines[first]):
             self.lines[first] = ""
         node = self.node(-1) if self.peek() else ""
+        # Every level leaves a line it cannot place to the one above it.
         if self.peek():
             self.fail("a line that belongs nowhere")
         return node
@@ -89,7 +90,6 @@ class _Reader:
                 # The item starts on this line: read on as if the dash were a space.
                 self.lines[self.i] = " " * (indent + 1) + rest
                 items.append(self.node(indent))
-        self.closed(indent)
         return items
 
     def mapping(self, indent):
@@ -110,13 +110,7 @@ class _Reader:
                 if re.match(r"-([ \t]|$)", rest):
                     self.fail("a list on the line of its key")
                 found[key] = self.value(rest, indent)
-        self.closed(indent)
         return found
-
-    def closed(self, indent):
-        at = self.peek()
-        if at and at[0] > indent:
-            self.fail("a line that belongs nowhere")
 
     def split_key(self, content):
         """(key, rest) when this line starts with a key, else None."""
@@ -178,9 +172,6 @@ class _Reader:
                     break
             out.append(line[depth:] if depth else line)
             self.i += 1
-        at = self.peek()
-        if at and at[0] > parent:
-            self.fail("a line that belongs nowhere")
         body = "\n".join(out).rstrip("\n")
         return body + "\n" if body else ""
 
@@ -222,8 +213,6 @@ class _Reader:
         if rest.strip() and not COMMENT.match(rest):
             self.fail("text behind a quoted text or a flow collection")
         self.i += 1
-        if (at := self.peek()) and at[0] > parent:
-            self.fail("a line that belongs nowhere")
         return node
 
     def flow_fail(self, pos, form):

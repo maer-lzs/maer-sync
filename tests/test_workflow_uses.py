@@ -107,7 +107,29 @@ class TheReader(unittest.TestCase):
                                  ('a: "\\q"\n', 1, "an escape this reader does not know"),
                                  ("a: b: c\n", 1, "a colon inside plain text"),
                                  ("a: { b: 1\n", 1, "a flow collection without its end"),
-                                 ("a: 1\n  b: 2\n", 2, "a colon inside plain text")):
+                                 ("a: 1\n  b: 2\n", 2, "a colon inside plain text"),
+                                 ("a: 1\nb\n", 2, "a line that belongs nowhere"),
+                                 ("a:\n    b: 1\n   c: 2\n", 3, "a line that belongs nowhere"),
+                                 ("- a: 1\n   b: 2\n", 2, "a colon inside plain text"),
+                                 ("a: |\n    b\n  c: 1\n", 3, "a line that belongs nowhere"),
+                                 ("a: 'b'\n  c: 1\n", 2, "a line that belongs nowhere"),
+                                 ("- \ta: 1\n", 1, "a tab as indentation"),
+                                 ("a: - b\n", 1, "a list on the line of its key"),
+                                 ("@a: 1\n", 1, "a key that starts with an indicator"),
+                                 ("a: @b\n", 1, "a value that starts with an indicator"),
+                                 ("a: [@b]\n", 1, "a value that starts with an indicator"),
+                                 ("a: |x\n", 1, "the head of a block text"),
+                                 ("a: |\n     \n  b\n", 3, "a block text that starts with a deeper blank line"),
+                                 ("a: b # c\n  d\n", 2, "plain text that goes on after a comment"),
+                                 ("a: [b # c\n  d]\n", 1, "plain text that goes on after a comment"),
+                                 ("a: [b,\nc]\n", 2, "a line that is not deep enough"),
+                                 ("a: 'b' c\n", 1, "text behind a quoted text or a flow collection"),
+                                 ("a: [b,\n", 2, "a flow collection without its end"),
+                                 ("a: ['b\n", 1, "a quoted text without its end"),
+                                 ("a: [[b]: c]\n", 1, "a collection as a key"), ("a: {[b]}\n", 1, "a collection as a key"),
+                                 ("a: ['b' 'c']\n", 1, "a comma is missing"),
+                                 ('a: "\\xzz"\n', 1, "an escape this reader does not know"),
+                                 ('"\\q": 1\n', 1, "an escape this reader does not know")):
             with self.subTest(text=text), self.assertRaises(Unreadable) as refused:
                 read(text)
             self.assertEqual((line, form), (refused.exception.line, refused.exception.form), text)

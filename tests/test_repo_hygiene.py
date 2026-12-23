@@ -32,8 +32,10 @@ APP_TEST_FIXTURES = {
 # scrypt hashes of account secrets and digests of live tokens, a key file the
 # private key of the service.
 NEVER = ("maer-sync.sqlite", "maer-sync.sqlite-wal", "maer-sync.sqlite-shm", "maer-sync.sqlite-journal",
-         "identity.key", "backup/identity.key", "identity.key.old", "identity.key~", "server.pem", ".env", "tests/__pycache__/a.cpython-313.pyc", "a.pyc")
-KEPT = ("src/kennung.rs", "src/identity.rs", "vektoren/kopf-und-schluessel.json", "docs/setup.md", "src/environment.rs", ".gitignore")
+         "identity.key", "backup/identity.key", "identity.key.old", "identity.key~", "server.pem", "server.key", ".env",
+         "tests/__pycache__/a.cpython-313.pyc", "tests/__pycache__/a.tmp", "a.pyc")
+KEPT = ("src/kennung.rs", "src/identity.rs", "vektoren/kopf-und-schluessel.json", "docs/setup.md", "src/environment.rs",
+        "docs/about-sqlite", "docs/key", ".gitignore")
 
 
 def blob_id(path):
