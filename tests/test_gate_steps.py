@@ -19,9 +19,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STEPS = ("service", "fetch", "fences", "hooks", "gate")
+def rust(passed, ignored=0, before=""):
+    """What a Rust test file prints, with the output that stands in front of its result."""
+    return (f"running {passed + ignored} tests\n{before}test result: ok. {passed} passed; 0 failed; "
+            f"{ignored} ignored; 0 measured; 0 filtered out; finished in 0.01s")
+
+
 #: How each program ends when it measured something, and how many cases.
-SAYS = {"service": ("test result: ok. 3 passed; 0 failed; 1 ignored\ntest result: ok. 4 passed; 0 failed", 7),
-        "fetch": ("test result: ok. 2 passed; 0 failed", 2),
+SAYS = {"service": (rust(3, 1) + "\n" + rust(4), 7),
+        "fetch": (rust(2), 2),
         "fences": ("", 1),
         "hooks": ("cases: 5, failures: 0", 5),
         "gate": ("cases: 6, failures: 0", 6)}
@@ -35,7 +41,8 @@ if [ "${{MEET:-}}" = 1 ]; then
     [ "$(ls "$MARKS" | wc -l)" -eq 5 ] || {{ echo "{name} was alone"; exit 9; }}
 fi
 echo "says {name}, gate ${{MAER_SYNC_GATE:-unset}}"
-[ "${{SILENT:-}}" = "{name}" ] || echo "{says}"
+if [ "${{INSTEAD:-}}" = "{name}" ]; then echo "$TEXT"
+elif [ "${{SILENT:-}}" != "{name}" ]; then echo "{says}"; fi
 [ "${{STUCK:-}}" = "{name}" ] && exec sleep 60
 [ "${{RED:-}}" = "{name}" ] && exit 1
 exit 0
@@ -65,6 +72,10 @@ class GateSteps(unittest.TestCase):
             "class Small(unittest.TestCase):\n"
             "    def test_step(self):\n"
             "        self.assertEqual(subprocess.run(['./fences.sh']).returncode, 0)\n"
+            "        if os.environ.get('GLUED'):\n"
+            "            import sys\n"
+            "            sys.stderr.write = lambda text, write=sys.stderr.write: write(text.replace('OK', 'x OK'))\n"
+            "            self.skipTest('its last line does not start a line')\n"
             "        if os.environ.get('SILENT') == 'fences':\n"
             "            self.skipTest('nothing to ask here')\n", encoding="utf-8")
 
@@ -115,6 +126,35 @@ class GateSteps(unittest.TestCase):
                 code, log, _ = self.gate(SILENT=silent)
                 self.assertEqual(code, 1, log)
                 self.assertEqual({n for n, (_, cases) in self.lines(log).items() if cases == 0}, {silent}, log)
+
+    def test_a_result_behind_other_output_is_counted(self):
+        for before in ("a line without its end", "test result ", "a line without its end\ttest a ... ok "):
+            with self.subTest(before=before):
+                text = rust(3) + "\n" + rust(9, 1, before)
+                for name in ("service", "fetch"):
+                    code, log, _ = self.gate(INSTEAD=name, TEXT=text)
+                    self.assertEqual((code, self.lines(log)[name]), (0, (0, 12)), log)
+
+    def test_results_that_do_not_add_up_are_red(self):
+        # Every program ends with 0 here. A result that is cut by other output
+        # or missing shows against the cases its file announced.
+        whole = rust(9)
+        for text in (whole.replace("test result", "test re x sult"), whole.replace("ok. 9", "ok. x 9"),
+                     whole.replace("ok. 9", "ok. 8"), whole.replace("running 9 tests", ""),
+                     whole.replace("running 9", "running 10"), whole.split("\n")[0],
+                     whole.replace("ok. 9 passed; 0 failed", "FAILED. 8 passed; 1 failed"),
+                     whole.replace("0 failed", "1 failed").replace("ok. 9", "ok. 8"), "running 0 tests"):
+            with self.subTest(text=text):
+                code, log, _ = self.gate(INSTEAD="service", TEXT=rust(3) + "\n" + text)
+                self.assertEqual((code, self.lines(log)["service"]), (1, (0, 0)), log)
+                self.assertRegex(log, r"(?m)^step service: the results do not add up: ")
+                self.assertNotIn("cases in all", log)
+
+    def test_fences_whose_last_line_cannot_be_read_are_red(self):
+        # The cases they left out stand in that line.
+        code, log, _ = self.gate(GLUED="1")
+        self.assertIn("x OK", log)
+        self.assertEqual((code, self.lines(log)["fences"]), (1, (0, 0)), log)
 
     def test_a_red_step_gives_no_count_for_the_whole(self):
         for more in ({"RED": "hooks"}, {"SILENT": "gate"}):
