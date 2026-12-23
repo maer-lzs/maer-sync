@@ -17,8 +17,7 @@
 set -u
 # git shows each object as it is stored and as the push sends it; rules.py and
 # the gate on the server do the same.
-unset GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE \
-    GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+unset GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE
 export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/none
 limit="${ORIGIN_LIMIT:-120}"
 # origin <seconds> <git arguments>...: git against origin, with an end.

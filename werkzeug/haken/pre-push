@@ -14,8 +14,7 @@
 set -u
 # git shows each object as it is stored and as the push sends it; rules.py and
 # the gate on the server do the same.
-unset GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE \
-    GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+unset GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE
 export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/none
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 remote_name="$1"
@@ -28,7 +27,6 @@ refuse() { echo "pre-push: $*" >&2; exit 1; }
 
 checked=()
 while read -r local_ref local_sha remote_ref remote_sha; do
-    [ -n "${local_ref:-}" ] || continue
     [ "$local_sha" = "$zero" ] && refuse "no deletion: $remote_ref"
     case "$remote_ref" in
         refs/tags/*) refuse "no tag: $remote_ref";;

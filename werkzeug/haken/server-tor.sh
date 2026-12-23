@@ -260,7 +260,7 @@ check_commit() {
     base="$(awk '/^$/ { exit } $1 == "parent" { print $2; exit }' "$TMP/raw")" \
         || { refuse "not measurable" "$(short "$commit")"; return 0; }
     [ -n "$base" ] || base="$EMPTY_TREE"
-    git diff-tree -r -M --name-status -z "$base" "$commit" > "$TMP/names-$commit" \
+    git diff-tree -r -M --ignore-submodules=none --name-status -z "$base" "$commit" > "$TMP/names-$commit" \
         || { refuse "not measurable" "$(short "$commit")"; return 0; }
     # No difference at all is the answer only for the same tree twice.
     [ -s "$TMP/names-$commit" ] || { tree="$(tree_of "$commit")" && [ -n "$tree" ] && [ "$tree" = "$(tree_of "$base")" ]; } \

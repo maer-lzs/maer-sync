@@ -41,20 +41,20 @@ ENVIRONMENT = {**{name: value for name, value in os.environ.items() if name not 
                "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null/none"}
 
 
-def git_bytes(*args):
-    """The answer as git gives it. Paths are read as they are written, never
-    as patterns."""
-    out = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True, env=ENVIRONMENT)
+def git_bytes(*args, at=None):
+    """The answer as git gives it, asked at the top of the repository. Paths
+    are read as they are written, never as patterns."""
+    out = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True, env=ENVIRONMENT, cwd=at or ROOT)
     return out.returncode, out.stdout
 
 
-def git(*args):
-    rc, out = git_bytes(*args)
+def git(*args, at=None):
+    rc, out = git_bytes(*args, at=at)
     return rc, out.decode("utf-8", "surrogateescape")
 
 
 def top():
-    rc, out = git("rev-parse", "--show-toplevel")
+    rc, out = git("rev-parse", "--show-toplevel", at=".")
     if rc != 0:
         raise SystemExit("rules.py: not inside a repository")
     return out.strip()
@@ -333,9 +333,9 @@ def difference(headers=None, rev=None):
     commands for scripts, which no setting of the user reaches."""
     if rev is None:
         born = git("rev-parse", "--verify", "-q", "HEAD")[0] == 0
-        return ["diff-index", "--cached", "-M", "HEAD" if born else EMPTY_TREE]
+        return ["diff-index", "--cached", "-M", "--ignore-submodules=none", "HEAD" if born else EMPTY_TREE]
     parents = [text.split(" ")[1] for name, text in headers if name == "parent"]
-    return ["diff-tree", "-r", "-M", parents[0] if parents else EMPTY_TREE, rev]
+    return ["diff-tree", "-r", "-M", "--ignore-submodules=none", parents[0] if parents else EMPTY_TREE, rev]
 
 
 def read_apart(path):
@@ -393,7 +393,8 @@ def added_lines(path, source, change):
     a line feed ends a line, and no attribute of a file hides its difference."""
     both = [source, path] if source else [path]
     rc, diff = git_bytes(*change, "-p", "-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--", *both)
-    if rc != 0:
+    # Whatever changed has a head there, so nothing at all is no answer.
+    if rc != 0 or not diff:
         raise SystemExit(f"rules.py: the staged change of {path} cannot be read")
     number, lines = 0, []
     for line in diff.decode("utf-8", "replace").split("\n"):
