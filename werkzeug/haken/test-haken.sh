@@ -63,6 +63,8 @@ cases=0
 verdict() {
     local want="$1" got="$2" name="$3" reason
     cases=$((cases + 1))
+    # A refusal has words of its own; a crash says nothing about the commit.
+    ! grep -q '^Traceback' "$WORK/err" 2>/dev/null || got="a crash"
     case "$want" in
         refuse:?*) reason="${want#refuse:}"
             [ "$got" != refuse ] || ! grep -qF -e "$reason" "$WORK/err" || got="$want" ;;
@@ -422,7 +424,8 @@ verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin HEAD:r
 # run_push <run> [branch]: push.sh gives one reason and stops there.
 run_push() {
     if RUN="$1" "$PUSH" "${2:-dev}" >/dev/null 2>"$WORK/err"; then echo pass
-    elif [ "$(grep '^push.sh: ' "$WORK/err" | grep -vc 'the full log')" -gt 1 ]; then echo "went on after a refusal"
+    elif grep -v '^push.sh: the full log' "$WORK/err" | awk 'said && /^(push.sh|pre-push|error|hint|To|remote): ?/ { on = 1 } /^push.sh: / { said = 1 } END { exit !on }'
+    then echo "went on after a refusal"
     else echo refuse; fi
 }
 verdict pass   "$(run_push "$green")" "P7 push of dev after a green run"
@@ -449,6 +452,10 @@ verdict "refuse:the run is not green" "$(run_push 'echo done')" "P8 push after a
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=0000000000000000000000000000000000000000" HEAD
 verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note for another tree"
 P8="$("$GIT" rev-parse "HEAD^{tree}")"
+for what in "kind=final result=red" "kind=trial result=green"; do
+    "$GIT" notes --ref=lauf add -f -m "$what cases=5 tree=$P8" HEAD
+    verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note of $what"
+done
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=0 tree=$P8" HEAD
 verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note of a run without cases"
 "$GIT" notes --ref=lauf add -f -m "kind=final result=red cases=3 tree=other
@@ -648,7 +655,13 @@ done <<'QUESTIONS'
 *--text*|the staged change of docs/a.md cannot be read
 *cat-file commit*|the headers of HEAD cannot be read
 QUESTIONS
-rm -f "$DUMB"; "$GIT" reset -q --hard origin/dev
+rm -f "$DUMB"
+for list in tests/role-names.txt tests/role-names-allowed.txt; do
+    mv "$list" "$WORK/list"; verdict "refuse:is missing" "$(rules_ask none commit HEAD)" "P33 rules.py without $list"
+    : > "$list"; verdict "refuse:is empty" "$(rules_ask none commit HEAD)" "P33 rules.py with an empty $list"
+    mv "$WORK/list" "$list"
+done
+"$GIT" reset -q --hard origin/dev
 
 # P12: the notes only move forward. Without notes on the remote there is
 # nothing to move, and the case counts as not measured.
