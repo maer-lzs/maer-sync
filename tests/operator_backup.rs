@@ -264,6 +264,34 @@ fn the_rehearsal_happens_in_a_folder_only_the_operator_can_enter() {
 
 // Who the service is, as `key` shows it.
 
+/// What a changed key costs, and the way around it.
+fn names_the_cost(said: &str) -> bool {
+    ["refuse", "lose", "old key file", "--adopt"].iter().all(|w| said.contains(w))
+}
+
+#[test]
+fn a_new_identity_says_what_it_costs_and_the_first_one_costs_nothing() {
+    let p = Place::new();
+    let first = said(&p.run(&["key", "--new"]));
+    assert!(first.contains("a new identity was made") && !first.contains("lose"), "{first}");
+    let second = said(&p.run(&["key", "--new"]));
+    assert!(names_the_cost(&second), "{second}");
+}
+
+#[test]
+fn taking_another_key_says_what_it_costs_and_taking_the_same_one_does_not() {
+    let p = Place::new();
+    assert!(p.run(&["key", "--new"]).status.success());
+    let same = p.run(&["key", "--adopt"]);
+    assert!(same.status.success() && !said(&same).contains("lose"), "{}", said(&same));
+    let old = std::fs::read(p.0.join("identity.key")).unwrap();
+    assert!(p.run(&["key", "--new"]).status.success());
+    std::fs::write(p.0.join("identity.key"), old).unwrap();
+    let other = p.run(&["key", "--adopt"]);
+    assert!(other.status.success(), "{}", said(&other));
+    assert!(names_the_cost(&said(&other)), "{}", said(&other));
+}
+
 #[test]
 fn a_remembered_key_that_cannot_be_read_is_not_a_key_nobody_recorded() {
     let p = Place::new();
