@@ -10,7 +10,7 @@ steps carry every update since.
 
 **Before you stop anything.** Build the product ([steps 2 and 3 of the setup](setup.md#2-fetch-it-and-build-the-product)), copy it to the
 host, and rehearse against a **copy** of the live store, never against the live
-one. The backup from step 9, run with the binary that is serving, is that copy.
+one. The backup from [step 9](setup.md#9-back-it-up-and-let-the-backup-prove-itself) is that copy.
 Then run the new build against the copy on a free port and read the documents
 back. If the new build raises the store schema, it does so on that copy, and
 the run is what shows it rather than the reading.
@@ -22,8 +22,8 @@ the copy. If it answers 200, no device needs to sign in again.
 **The switch itself.**
 
 1. Stop the service and **measure** that the port is free, do not assume it.
-2. Back up the store while it is stopped, with the binary that was serving,
-   and check that the backup says `fits`. It holds the database only: make sure
+2. Back up the store while it is stopped (up to `v0.4.1` with the binary that
+   was serving, see step 9 of the setup) and check that the backup says `fits`. It holds the database only: make sure
    a copy of `identity.key` lies somewhere else too.
 3. Put the new binary in place and keep the previous one aside, under its own
    name.
@@ -47,7 +47,10 @@ touched.
 and after a stop both usually still lie there. A backup laid beside the old
 `-wal` does not hold: SQLite plays the old file into it, and the service is
 back at the newer schema and refuses. Move the three, do not delete them:
-what was written after the backup lies there and nowhere else.
+what was written after the backup lies there and nowhere else. After `backup`,
+`key` or `devices` on a stopped service the two can lie there as well, the
+`-wal` empty when nothing was left in it; the next start of the service takes
+them over. So whoever copies the store by hand always takes all three.
 
     sudo systemctl stop maer-sync.service
     sudo sh -c 'cd /srv/maer-sync/data && mkdir after-update &&
@@ -175,8 +178,8 @@ to it.
 
 (inside the container, the fingerprint left out.)
 
-Without a switch the command only shows: it makes no key and no store and
-records nothing.
+Without a switch the command only shows: it makes no key and no store,
+records nothing and leaves an older store in its form.
 
 **The private half is a file beside the store, and deliberately not in the
 database.** A copy of the database travels to wherever backups travel, and a
@@ -257,12 +260,11 @@ lines the case the service is built for, a device that writes empty at
 start-up and a client that swallows the 409, would be invisible for as long
 as it lasts.
 
-**What a caller chose stands in the log as one word.** In the path, the scope,
-the device and the owner of a sign-in a space is written `\u{20}`, a line
+**What a caller chose stands in the log as one word.** In the path, the kind,
+the scope, the device, the owner and the source of the catalog a space is written `\u{20}`, a line
 break `\u{a}`, any other control character as its number too, and a backslash
 is doubled; after 200 characters a value ends in `...<n>-more`. A filter on an
-account named `anna b` therefore looks for `owner=anna\u{20}b`. Only the lines
-about a refused write name the owner as you laid it down, with its spaces.
+account named `anna b` therefore looks for `owner=anna\u{20}b`.
 
 **The body limit is host protection, not a data ceiling.** A document
 larger than `MAER_SYNC_MAX_BODY_BYTES` is refused with 413 before it is

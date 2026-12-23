@@ -324,10 +324,13 @@ Dinge: die Datenbank und die Schlüsseldatei. Kopier `identity.key` getrennt und
 bewahr sie dort auf, wo keine Datenbanksicherung hingeht. Siehe
 [Einen laufenden Wirt betreiben, Abschnitt „Die Identität dieses Dienstes“](operation.de.md).
 
-**Lass es mit dem Binary laufen, das gerade dient, nicht mit einem neueren.**
-Das Öffnen eines Speichers darf sein Schema anheben, und die Sicherung öffnet
-den Speicher. Ein neuerer Build, der den laufenden Speicher vor einem Wechsel
-sichert, hat ihn schon verändert.
+**Der Build, der sichert, darf neuer sein als der, der gerade läuft.** `backup`,
+`key` und `devices` lesen den Speicher nur: sein Schema bleibt, wie es ist, und
+die Kopie behält es, also kann der ältere Build beide öffnen. **Bis `v0.4.1`
+gilt das nicht:** diese Builds heben ein älteres Schema beim Öffnen an, auch für
+eine Sicherung. Nimm bei ihnen das Binary, das gerade läuft. Die übrigen Befehle
+(`account`, `account-remove`, `reset`, `key --new`, `key --adopt`) heben es in
+jeder Version an, sie gehören also zu dem Binary, das gerade läuft.
 
 ### 10. Beweisen, dass das Richtige läuft
 
@@ -396,7 +399,8 @@ Gemessen durch Zählen der Vorkommen im Quelltext, nicht aus dem Gedächtnis.
 Vorkommen in `src/`. Eine Unit- oder Compose-Datei, die für den alten Build
 geschrieben wurde, setzt also zwei Variablen, die nichts liest, der Dienst
 fällt auf seine Vorgabe `127.0.0.1:8081` zurück, startet sauber, protokolliert
-nichts Ungewöhnliches und antwortet auf einem Port, den niemand fragt. Es gibt
+nichts Ungewöhnliches und antwortet auf einem Port, den niemand fragt. Die Zeile `serving on` beim Start
+nennt die Adresse, die er wirklich bekam. Es gibt
 keinen Fehler zu finden, weil aus Sicht des Dienstes nichts schiefging.
 
 `MAER_SYNC_PLAIN_WAYS` liest `off`, `0`, `no` und `false` als aus, ohne

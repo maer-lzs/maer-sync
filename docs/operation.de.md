@@ -10,7 +10,7 @@ Schritte tragen jedes Update seitdem.
 
 **Bevor du irgendetwas stoppst.** Bau das Produkt ([Schritte 2 und 3 von „Von Hand einrichten“](setup.de.md)), kopier es auf den
 Wirt und probe gegen eine **Kopie** des laufenden Speichers, nie gegen den laufenden
-selbst. Die Sicherung aus Schritt 9, gemacht mit der Binärdatei, die gerade bedient, ist diese Kopie.
+selbst. Die Sicherung aus Schritt 9 in [„Von Hand einrichten“](setup.de.md#9-sichern-und-die-sicherung-sich-selbst-beweisen-lassen) ist diese Kopie.
 Dann lass den neuen Build auf einem freien Port gegen die Kopie laufen und lies die Dokumente
 zurück. Hebt der neue Build das Schema des Speichers an, tut er das an dieser Kopie, und
 es ist der Lauf, der das zeigt, nicht das Lesen.
@@ -22,8 +22,8 @@ Antwortet er 200, muss sich kein Gerät neu anmelden.
 **Der Wechsel selbst.**
 
 1. Stopp den Dienst und **miss**, dass der Port frei ist; nimm es nicht an.
-2. Sichere den Speicher, solange er gestoppt ist, mit der Binärdatei, die bedient hat,
-   und prüf, dass die Sicherung `fits` sagt. Sie enthält nur die Datenbank: sorg dafür,
+2. Sichere den Speicher, solange der Dienst gestoppt ist (bis `v0.4.1` mit der Binärdatei,
+   die zuletzt lief, siehe Schritt 9 in „Von Hand einrichten“), und prüf, dass die Sicherung `fits` sagt. Sie enthält nur die Datenbank: sorg dafür,
    dass auch eine Kopie von `identity.key` anderswo liegt.
 3. Leg die neue Binärdatei an ihren Platz und heb die vorherige daneben auf, unter ihrem eigenen
    Namen.
@@ -46,7 +46,10 @@ angefasst hat.
 und nach einem Stopp liegen meist beide noch da. Eine Sicherung neben der alten
 `-wal` hält nicht: SQLite spielt die alte Datei in sie hinein, und der Dienst steht
 wieder beim neueren Schema und weist ab. Verschieb die drei, lösch sie nicht:
-was nach der Sicherung geschrieben wurde, liegt dort und sonst nirgends.
+was nach der Sicherung geschrieben wurde, liegt dort und sonst nirgends. Auch nach `backup`,
+`key` oder `devices` bei gestopptem Dienst können die beiden daliegen, die `-wal` leer,
+wenn nichts mehr in ihr stand; der nächste Start des Dienstes übernimmt sie. Wer den Speicher
+von Hand kopiert, nimmt also immer alle drei.
 
     sudo systemctl stop maer-sync.service
     sudo sh -c 'cd /srv/maer-sync/data && mkdir after-update &&
@@ -173,8 +176,8 @@ ihn fest.
 
 (im Container ohne den Fingerabdruck.)
 
-Ohne Schalter zeigt der Befehl nur: er macht keinen Schlüssel und keinen Speicher und
-hält nichts fest.
+Ohne Schalter zeigt der Befehl nur: er macht keinen Schlüssel und keinen Speicher, hält
+nichts fest und lässt einem älteren Speicher seine Form.
 
 **Die private Hälfte ist eine Datei neben dem Speicher, und mit Absicht nicht in der
 Datenbank.** Eine Kopie der Datenbank reist dorthin, wohin Sicherungen reisen, und ein
@@ -253,13 +256,11 @@ Zeilen wäre der Fall, für den der Dienst gebaut ist, ein Gerät, das beim Star
 schreibt, und ein Client, der das 409 verschluckt, unsichtbar, solange er
 dauert.
 
-**Was ein Rufer gewählt hat, steht als ein Wort im Log.** Im Pfad, im Scope, im
-Gerät und im Besitzer einer Anmeldung steht ein Leerzeichen als `\u{20}`, ein
+**Was ein Rufer gewählt hat, steht als ein Wort im Log.** Im Pfad, in der Art, im
+Scope, im Gerät, im Besitzer und in der Quelle des Katalogs steht ein Leerzeichen als `\u{20}`, ein
 Zeilenumbruch als `\u{a}`, jedes andere Steuerzeichen ebenso als Zahl, und ein
 Rückstrich ist verdoppelt; nach 200 Zeichen endet ein Wert mit `...<n>-more`. Ein
-Filter auf ein Konto `anna b` sucht also nach `owner=anna\u{20}b`. Nur die Zeilen über
-einen abgewiesenen Schreibvorgang nennen den Besitzer so, wie du ihn angelegt hast, mit
-seinen Leerzeichen.
+Filter auf ein Konto `anna b` sucht also nach `owner=anna\u{20}b`.
 
 **Die Grenze für den Body ist Schutz für den Wirt, keine Obergrenze für Daten.** Ein Dokument,
 größer als `MAER_SYNC_MAX_BODY_BYTES`, wird mit 413 abgewiesen, bevor es

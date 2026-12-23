@@ -304,9 +304,13 @@ this service. A backup is therefore two things: the database and the key
 file. Copy `identity.key` separately, and keep it somewhere a
 database backup does not go. See [The identity of this service](operation.md#the-identity-of-this-service).
 
-**Run it with the binary that is serving, not with a newer one.** Opening a
-store is allowed to raise its schema, and the backup opens the store. A newer
-build that backs up the live store before a switch has already changed it.
+**The build that runs it may be newer than the one that is serving.** `backup`,
+`key` and `devices` only read the store: its schema stays as it is, and the
+copy keeps it, so the older build can open both. **Up to `v0.4.1` this does not
+hold:** those builds raise an older schema when they open a store, also for a
+backup. With one of them, use the binary that is serving. The other commands
+(`account`, `account-remove`, `reset`, `key --new`, `key --adopt`) raise it
+in every version, so they belong to the binary that is serving.
 
 ### 10. Prove that the right thing is running
 
@@ -374,7 +378,8 @@ Measured by counting occurrences in the source, not from memory.
 occurrences in `src/`. A unit or compose file written for the old build
 therefore sets two variables that nothing reads, the service falls back to its
 default `127.0.0.1:8081`, starts cleanly, logs nothing unusual, and answers on
-a port nobody is asking. There is no error to find, because nothing went wrong
+a port nobody is asking. The line `serving on` at the start names the address
+it really got. There is no error to find, because nothing went wrong
 from the service's point of view.
 
 `MAER_SYNC_PLAIN_WAYS` reads `off`, `0`, `no` and `false` as off, case
