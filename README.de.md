@@ -28,7 +28,7 @@ Der Dienst schaut in ein Dokument nicht weiter hinein als bis zu seiner Größe 
 - **Zwischen deinen Geräten und deinem Dienst, sonst nichts.** Der Dienst stellt selbst keine Anfragen an irgendwen. Er antwortet deinen Geräten und sonst niemandem.
 - **Nur verschlüsselt.** Hinter einem TLS-Proxy, wie unten beschrieben. Erreicht ein Gerät den Dienst über einfaches `http`, geht jede Anfrage in einer verschlüsselten Sitzung (Noise `NK`), gebunden an den Schlüssel deines Dienstes, den jedes Gerät beim ersten Kontakt festhält.
 - **Kein Passwort auf dem Dienst.** Seit Vertragsfassung 6 leitet ein Gerät aus dem Passwort einen Beweis ab und meldet sich damit an; der Dienst speichert diesen Beweis noch einmal gestreckt, nie das Passwort.
-- **Was der Dienst außer den Dokumenten festhält:** je Gerät, in welcher Form es sich zuletzt angemeldet hat (`maer-sync devices <owner>` zeigt die Formen, nie einen Wert), und je Anfrage eine Protokollzeile mit Absenderadresse, Methode, Pfad und Status.
+- **Was der Dienst außer den Dokumenten festhält:** deine Konten; je Gerät seinen Namen, den Digest seines Tokens und wann und in welcher Form es sich zuletzt angemeldet hat (`maer-sync devices <owner>` zeigt die Formen, nie einen Wert); und je Anfrage eine Protokollzeile mit Absenderadresse, Methode, Pfad, Bereich (`scope`), Status und Dauer, bei einer Abweisung auch mit dem Grund. Eine Anmeldung oder ein Passwortwechsel ergibt eine weitere Zeile mit dem Besitzer, und wenn sie gelingt, mit dem Gerätenamen. Nie ein Passwort, ein Token oder den Inhalt eines Dokuments.
 - **Der freiwillige Katalog-Index** ist ein zweites Programm, das öffentliche Kataloge fragt (archive.org, Wikimedia Commons für Musopen, Radio Browser und einen Spiegel von Project Gutenberg), höchstens eine Anfrage pro Sekunde an jede Quelle, als `Maer/1.0 (+https://maer.fm)`. Es ist aus, bis du es einschaltest, und sieht die Nutzerdaten nie.
 
 Aussage für Aussage, mit den Pfaden und dem Vertrag: [docs/design.de.md](docs/design.de.md) und [docs/accounts.de.md](docs/accounts.de.md).
@@ -111,7 +111,7 @@ Alle Seiten auch auf Englisch: [README.md](README.md).
 
 ## Lizenz
 
-GPL-3.0-or-later, siehe [LICENSE](LICENSE). Zusätzlich gelten Bedingungen nach GPL-3.0 Abschnitt 7, siehe [LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS). Das Abrufprogramm trägt die Lizenztexte der Teile, aus denen es gebaut ist, aufgeführt in [abruf/FREMDTEILE.md](abruf/FREMDTEILE.md).
+GPL-3.0-or-later, siehe [LICENSE](LICENSE). Zusätzlich gelten Bedingungen nach GPL-3.0 Abschnitt 7, siehe [LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS). Das Abrufprogramm trägt die Lizenztexte der Crates, die es zu denen des Dienstes hinzufügt, aufgeführt in [abruf/FREMDTEILE.md](abruf/FREMDTEILE.md).
 
 ## Über dieses Projekt
 

@@ -8,9 +8,9 @@ Why it exists, the one implementation and its contract, the core, the shell, and
 store, an HTTP service with its changes socket, bearer-token authentication,
 the encrypted session, the account commands and the backup with its
 rehearsal, all under test. The app reaches it through
-`MaerSyncCarriers.swift`: one session carries the five document kinds
-(`stands`, `claim`, `stats`, `playlists`, `choices`) behind the carrier
-seams, so the runners in the app know nothing of it; the settings page
+`MaerSyncCarriers.swift`: one session carries the six document kinds
+(`stands`, `claim`, `stats`, `playlists`, `choices`, `feedauth`) behind the
+carrier seams, so the runners in the app know nothing of it; the settings page
 (Settings, Sync) signs in, tests the connection and shows a refused write
 with the service's own sentence. It runs as one static binary on a host of
 the operator's, behind a proxy that holds the certificate. **Since contract
@@ -39,8 +39,8 @@ second language. See [Updating a running host, and the way back](operation.md#up
 
 ## Why it exists
 
-Five kinds of data travel between a person's devices, and only one of them
-(podcast positions) is redundant with a media server. The other four are
+Six kinds of data travel between a person's devices, and only one of them
+(podcast positions) is redundant with a media server. The other five are
 Mär's own and no media server knows them. There is no server that all Mär
 users have, and iCloud blocks Android.
 
@@ -89,7 +89,7 @@ people's data when they are wrong.
   from one address, and whether the next one is answered at all. Unknown
   names count the same, or the limit would say which names exist.
 - **`src/paths.rs`**: the shape of a kind and a scope, never the
-  membership. A list of the five known kinds would make "add a sixth" a
+  membership. A list of the known kinds would make every new one a
   service update.
 - **`src/identity.rs`**: who the service IS, in a form a person can
   compare, and what to do with the key on disk against the one the store
@@ -116,7 +116,7 @@ does not say why would be the failure the gates are built to prevent.
   **`src/sitzungsladen.rs`**: the encrypted session, from the handshake to
   the frame inside it to the rule for which session ends when.
 - **`src/befehle.rs`**: the operator commands (`account`, `account-remove`,
-  `backup`, `key`, `health`); **`src/protokoll.rs`**: what the operator sees
+  `reset`, `devices`, `backup`, `key`, `health`); **`src/protokoll.rs`**: what the operator sees
   in the log; **`src/kennung.rs`**: the key as a file.
 
 ### The interface

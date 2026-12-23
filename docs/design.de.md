@@ -8,8 +8,8 @@ Warum es das gibt, die eine Umsetzung und ihr Vertrag, der Kern, die Schale und 
 ein HTTP-Dienst mit seinem Changes-Socket, Anmeldung per Bearer-Token,
 die verschlüsselte Sitzung, die Konto-Befehle und die Sicherung mit ihrer
 Probe, alles unter Test. Die App erreicht ihn über
-`MaerSyncCarriers.swift`: eine Sitzung trägt die fünf Dokumentarten
-(`stands`, `claim`, `stats`, `playlists`, `choices`) hinter den Nähten der Träger,
+`MaerSyncCarriers.swift`: eine Sitzung trägt die sechs Dokumentarten
+(`stands`, `claim`, `stats`, `playlists`, `choices`, `feedauth`) hinter den Nähten der Träger,
 also wissen die Abläufe in der App nichts von ihm; die Einstellungsseite
 (Einstellungen, Sync) meldet an, prüft die Verbindung und zeigt einen abgewiesenen Schreibvorgang
 mit dem eigenen Satz des Dienstes. Er läuft als eine statische Binärdatei auf einem Wirt
@@ -39,8 +39,8 @@ zweite Sprache. Siehe [„Einen laufenden Wirt aktualisieren, und der Rückweg�
 
 ## Warum es das gibt
 
-Fünf Arten von Daten reisen zwischen den Geräten einer Person, und nur eine davon
-(Podcast-Positionen) ist mit einem Medienserver doppelt. Die anderen vier sind
+Sechs Arten von Daten reisen zwischen den Geräten einer Person, und nur eine davon
+(Podcast-Positionen) ist mit einem Medienserver doppelt. Die anderen fünf sind
 Märs eigene, und kein Medienserver kennt sie. Es gibt keinen Server, den alle, die Mär
 nutzen, haben, und iCloud sperrt Android aus.
 
@@ -89,7 +89,7 @@ ihre Daten kosten, wenn sie falsch sind.
   von einer Adresse hatte, und ob die nächste überhaupt beantwortet wird. Unbekannte
   Namen zählen genauso, sonst würde die Grenze sagen, welche Namen es gibt.
 - **`src/paths.rs`**: die Form einer Art und eines Scopes, nie die
-  Zugehörigkeit. Eine Liste der fünf bekannten Arten würde aus „eine sechste hinzufügen“ ein
+  Zugehörigkeit. Eine Liste der bekannten Arten würde aus jeder neuen ein
   Update des Dienstes machen.
 - **`src/identity.rs`**: wer der Dienst IST, in einer Form, die ein Mensch
   vergleichen kann, und was mit dem Schlüssel auf der Platte gegenüber dem geschieht, den der Speicher
@@ -116,7 +116,7 @@ nicht sagt, warum, wäre genau das Versagen, gegen das die Tore gebaut sind.
   **`src/sitzungsladen.rs`**: die verschlüsselte Sitzung, vom Handshake über
   den Rahmen darin bis zur Regel, welche Sitzung wann endet.
 - **`src/befehle.rs`**: die Befehle für den Betrieb (`account`, `account-remove`,
-  `backup`, `key`, `health`); **`src/protokoll.rs`**: was man im Betrieb
+  `reset`, `devices`, `backup`, `key`, `health`); **`src/protokoll.rs`**: was man im Betrieb
   im Log sieht; **`src/kennung.rs`**: der Schlüssel als Datei.
 
 ### Die Schnittstelle

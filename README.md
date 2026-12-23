@@ -28,7 +28,7 @@ The service does not look inside a document beyond its size and its form; it kee
 - **Between your devices and your service, nothing else.** The service makes no requests of its own to anyone. It answers your devices and nothing more.
 - **Only encrypted.** Behind a TLS proxy, as described below. Where a device reaches the service over plain `http`, every request goes inside an encrypted session (Noise `NK`) bound to the key of your service, which each device pins on first contact.
 - **No password on the service.** Since contract version 6 a device derives a proof from the password and signs in with that; the service stores the proof stretched once more, never the password.
-- **What the service writes down besides the documents:** per device, the form in which it last signed in (`maer-sync devices <owner>` shows the forms, never a value), and one log line per request with the source address, method, path and status.
+- **What the service writes down besides the documents:** your accounts; per device its name, the digest of its token, and when and in which form it last signed in (`maer-sync devices <owner>` shows the forms, never a value); and one log line per request with the source address, method, path, scope, status and duration, and the reason of a refusal. A sign-in or a change of password adds a line with the owner, and with the device name when it succeeds. Never a password, a token or the content of a document.
 - **The optional catalog index** is a second program that asks public catalogs (archive.org, Wikimedia Commons for Musopen, Radio Browser and a Project Gutenberg mirror), at most one request a second to each source, as `Maer/1.0 (+https://maer.fm)`. It is off until you switch it on, and it never sees the user data.
 
 Statement by statement, with the paths and the contract: [docs/design.md](docs/design.md) and [docs/accounts.md](docs/accounts.md).
@@ -111,7 +111,7 @@ Every page also in German: [README.de.md](README.de.md).
 
 ## License
 
-GPL-3.0-or-later, see [LICENSE](LICENSE). Additional terms under GPL-3.0 section 7 apply, see [LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS). The fetch program carries the licence texts of the parts it is built from, listed in [abruf/FREMDTEILE.md](abruf/FREMDTEILE.md).
+GPL-3.0-or-later, see [LICENSE](LICENSE). Additional terms under GPL-3.0 section 7 apply, see [LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS). The fetch program carries the licence texts of the crates it adds to those of the service, listed in [abruf/FREMDTEILE.md](abruf/FREMDTEILE.md).
 
 ## About this project
 

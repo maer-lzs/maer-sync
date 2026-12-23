@@ -207,7 +207,8 @@ reopened accelerator.
 
 **Every refusal leaves a line** in the log (`maer.sync`): the source address,
 the owner, the document, the status and the gate's sentence; a failed sign-in
-leaves the source address and the owner. Never a token, never a secret, never
+leaves the source address and the owner, one that succeeds the device name
+too. Never a token, never a secret, never
 a body, and a case in the suite reads the log to hold that. Without those
 lines the case the service is built for, a device that writes empty at
 start-up and a client that swallows the 409, would be invisible for as long

@@ -28,8 +28,11 @@ wissen muss.
   ein versiegeltes Dokument öffnen könnte. Tokens liegen als Digests im Speicher, also
   gibt ein entwendeter Speicher keine gültige Zugangsberechtigung heraus.
 - **Ein falscher Nachweis und ein Besitzer, den es hier nicht gibt, bekommen dieselbe Antwort**, und
-  `/v1/salt` antwortet jedem Namen mit einem Salz derselben Form, also
-  lassen sich die Pfade nicht nutzen, um herauszufinden, wer ein Konto hat.
+  `/v1/salt` antwortet jedem Namen mit einem Salz derselben Form. **Eine Antwort
+  verrät es doch:** solange der Dienst das Passwort eines Kontos kennt (du hast es
+  angelegt, und noch kein Gerät hat es geändert, oder es stammt aus der Zeit vor
+  Version 6), lautet die Form `secret`, weil das Gerät wissen muss, dass es ein
+  neues Passwort zu setzen hat. Mit dem ersten Passwortwechsel endet das.
 - **Eine Passwortänderung zieht jedes andere Token des Besitzers zurück**, und
   ein Gerät, das eines hält, erfährt, warum (`X-Maer-Refusal: password-changed`).
 - **Zehn Fehlversuche je Besitzername und Adresse in fünfzehn Minuten**, und

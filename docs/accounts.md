@@ -28,8 +28,11 @@ know about it.
   a sealed document with. Tokens are stored as digests, so a leaked store
   hands out no working credential.
 - **A wrong proof and an owner that is not here get the same answer**, and
-  `/v1/salt` answers every name with a salt of the same shape, so the paths
-  cannot be used to find out who has an account.
+  `/v1/salt` answers every name with a salt of the same shape. **One answer
+  does tell:** as long as the service knows the password of an account (you
+  laid it down and no device has changed it yet, or it dates from before
+  version 6), the form reads `secret`, because the device has to know that it
+  must set a new password. With the first change of password that ends.
 - **A password change withdraws every other token of the owner**, and a
   device holding one is told why (`X-Maer-Refusal: password-changed`).
 - **Ten failed attempts per owner name and address in fifteen minutes**, and

@@ -10,14 +10,15 @@ später Cover) von ihrem eigenen Server lesen, statt jede Quelle selbst zu
 fragen. Die Audiodatei kommt immer von der Quelle, nie über diesen Dienst.
 
 **Was es abruft.** Ein zweites Programm, `maer-sync-abruf`, in einem eigenen
-Container, fragt sieben Quellen: archive.org für LibriVox, seine Hörbücher,
+Container, fragt acht Quellen: archive.org für LibriVox, seine Hörbücher,
 die Netlabels, die Themenregale der 78-rpm-Sammlung und Old Time Radio,
-Wikimedia Commons für die Aufnahmen von Musopen, und Radio Browser für seine
-Sender. Eine Quelle nach der anderen, höchstens eine Anfrage pro Sekunde, als
+Wikimedia Commons für die Aufnahmen von Musopen, Radio Browser für seine
+Sender und einen Spiegel von Project Gutenberg für dessen Aufnahmen. Eine Quelle nach der anderen, höchstens eine Anfrage pro Sekunde, als
 `Maer/1.0 (+https://maer.fm)`. Jede Quelle bekommt einmal pro Woche einen
 vollen Durchlauf und täglich einen Blick auf das, was hinzugekommen ist;
 Musopen und Radio Browser lassen sich danach nicht fragen, also bekommen sie
-jeden Tag einen vollen Durchlauf. Gemessen am 25.11.2026 für die fünf
+jeden Tag einen vollen Durchlauf, und Project Gutenberg hat nur den
+wöchentlichen. Gemessen am 25.11.2026 für die fünf
 archive.org-Quellen: etwa 35 Anfragen und 20 MB am Tag, und einmal pro Woche
 ein voller Durchlauf von etwa 165 MB. Project Gutenberg kommt von seinem
 Spiegel `gutenberg.pglaf.org`: einmal pro Woche der Katalog-Dump (etwa 21 MB)

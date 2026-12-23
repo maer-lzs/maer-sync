@@ -10,13 +10,14 @@ from their own server instead of asking every source themselves. The audio
 file always comes from the source, never through this service.
 
 **What it fetches.** A second program, `maer-sync-abruf`, in its own
-container, asks seven sources: archive.org for LibriVox, its audiobooks, the
+container, asks eight sources: archive.org for LibriVox, its audiobooks, the
 netlabels, the theme shelves of the 78 rpm collection and old time radio,
-Wikimedia Commons for the recordings of Musopen, and Radio Browser for its
-stations. One source at a time, one request a second at most, as
+Wikimedia Commons for the recordings of Musopen, Radio Browser for its
+stations, and a mirror of Project Gutenberg for its recordings. One source at a time, one request a second at most, as
 `Maer/1.0 (+https://maer.fm)`. Each source gets a full pass once a week and
 a daily look at what was added; Musopen and Radio Browser cannot be asked
-for that, so they take a full pass every day. Measured on 25.11.2026 for the
+for that, so they take a full pass every day, and Project Gutenberg has the
+weekly pass only. Measured on 25.11.2026 for the
 five archive.org sources: about 35 requests and 20 MB a day, and once a week
 a full pass of about 165 MB. Project Gutenberg comes from its mirror
 `gutenberg.pglaf.org`: once a week the catalog dump (about 21 MB) and the

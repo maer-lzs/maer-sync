@@ -205,7 +205,7 @@ wieder geöffneter Beschleuniger.
 
 **Jede Abweisung hinterlässt eine Zeile** im Log (`maer.sync`): die Quelladresse,
 den Besitzer, das Dokument, den Status und den Satz des Tors; eine fehlgeschlagene Anmeldung
-hinterlässt die Quelladresse und den Besitzer. Nie ein Token, nie ein Geheimnis, nie
+hinterlässt die Quelladresse und den Besitzer, eine gelungene auch den Gerätenamen. Nie ein Token, nie ein Geheimnis, nie
 einen Body, und ein Fall in der Suite liest das Log, um das zu halten. Ohne diese
 Zeilen wäre der Fall, für den der Dienst gebaut ist, ein Gerät, das beim Start leer
 schreibt, und ein Client, der das 409 verschluckt, unsichtbar, solange er
