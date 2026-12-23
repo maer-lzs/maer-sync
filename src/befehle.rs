@@ -24,9 +24,6 @@ use crate::identity::{decide, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::store::Store;
 
-/// What a store error says to the operator.
-pub fn satz(e: &crate::store::StoreError) -> String { e.to_string() }
-
 /// Wohin der Speicher zeigt, aus der Umgebung, mit derselben Vorgabe wie
 /// Python.
 pub fn db_pfad() -> String {
@@ -80,17 +77,13 @@ fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> Restore
     let gesichert: BTreeMap<String, i64> = match lebend.sizes() {
         Ok(g) => g,
         Err(e) => return restore_verdict(None, None,
-            Some(&format!("the copy did not get written: {}", satz(&e)))),
+            Some(&format!("the copy did not get written: {e}"))),
     };
     between();
     let beside = match lebend.copy_beside(kopie) {
         Ok(c) => c,
-        // Der SATZ des Fehlers, nicht seine Debug-Form. `{e:?}` gab
-        // `Sql(SqliteFailure(Error { code: ... }))` und damit eine Zeile, die
-        // ein Betreiber nicht lesen kann und die mit der Python-Fassung
-        // nichts gemein hat.
         Err(e) => return restore_verdict(None, None,
-            Some(&format!("the copy did not get written: {}", satz(&e)))),
+            Some(&format!("the copy did not get written: {e}"))),
     };
 
     // Die Kopie wird in einem Wegwerf-Verzeichnis geöffnet, genau wie eine
@@ -105,8 +98,8 @@ fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> Restore
     let ergebnis = (|| -> Result<BTreeMap<String, i64>, String> {
         std::fs::copy(beside.path(), &zurueck).map_err(|e| e.to_string())?;
         let laden = Store::open(zurueck.to_str().unwrap_or(""), crate::store::DEFAULT_KEEP, None)
-            .map_err(|e| format!("{e:?}"))?;
-        laden.sizes().map_err(|e| format!("{e:?}"))
+            .map_err(|e| format!("{e}"))?;
+        laden.sizes().map_err(|e| format!("{e}"))
     })();
     let _ = std::fs::remove_dir_all(&wegwerf);
 
@@ -120,7 +113,7 @@ fn one_backup(lebend: &Store, kopie: &str, between: &mut dyn FnMut()) -> Restore
     if urteil.passed() || (empty && !Path::new(kopie).exists()) {
         if let Err(e) = beside.put_in_place() {
             return restore_verdict(None, None,
-                Some(&format!("the copy did not get written: {}", satz(&e))));
+                Some(&format!("the copy did not get written: {e}")));
         }
     }
     urteil
@@ -134,7 +127,7 @@ pub fn befehl_backup(pfad: Option<&str>) -> i32 {
     };
     let laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
     let urteil = backup_and_rehearse(&laden, pfad);
     println!("{}: {}", urteil.outcome, urteil.reason);
@@ -162,11 +155,10 @@ pub fn befehl_account(owner: Option<&str>) -> i32 {
     }
     let mut laden = match Store::open(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {e:?}"); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
     match laden.create_account(owner, &geheimnis) {
-        Err(crate::store::StoreError::Refused(satz)) => { eprintln!("refused: {satz}"); 1 }
-        Err(e) => { eprintln!("refused: {e:?}"); 1 }
+        Err(e) => { eprintln!("refused: {e}"); 1 }
         Ok(()) => { println!("account {owner} laid down"); 0 }
     }
 }
@@ -193,12 +185,12 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
     let kopie = format!("{db}.before-remove-{owner}-{}.sqlite", clock::mark());
     let mut laden = match Store::open_existing(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
     let hatte_dokumente = match laden.sizes() {
         Ok(s) => !s.is_empty(),
         Err(e) => {
-            eprintln!("refused: the documents could not be read ({}); nothing removed", satz(&e));
+            eprintln!("refused: the documents could not be read ({e}); nothing removed");
             return 1;
         }
     };
@@ -209,7 +201,7 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         return 1;
     }
     match laden.remove_account(owner) {
-        Err(e) => { eprintln!("refused: {e:?}"); 1 }
+        Err(e) => { eprintln!("refused: {e}"); 1 }
         Ok((0, _)) => { println!("no account named '{owner}' (backup at {kopie} kept)"); 0 }
         Ok((_, dokumente)) => {
             println!("account {owner} removed, documents dropped: {dokumente} \
@@ -218,7 +210,7 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
                 Ok(true) => {}
                 Ok(false) => eprintln!("the store is being read right now; the deleted text leaves its files \
 with the next checkpoint of the service"),
-                Err(e) => eprintln!("the deleted text may still stand in the files of the store: {}", satz(&e)),
+                Err(e) => eprintln!("the deleted text may still stand in the files of the store: {e}"),
             }
             0
         }
@@ -316,10 +308,10 @@ pub fn befehl_reset(owner: Option<&str>) -> i32 {
     };
     let mut laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
     match laden.zuruecksetzen(owner) {
-        Err(e) => { eprintln!("refused: {}", satz(&e)); 1 }
+        Err(e) => { eprintln!("refused: {e}"); 1 }
         Ok(None) => { eprintln!("no account named '{owner}'"); 1 }
         Ok(Some(einmal)) => {
             println!("one-time password for {owner}: {einmal}");
@@ -343,18 +335,18 @@ pub fn befehl_devices(owner: Option<&str>) -> i32 {
     };
     let laden = match Store::open_existing(&db_pfad(), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {}", satz(&e)); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
     let konto = match laden.konto(owner) {
         Ok(Some(k)) => k,
         Ok(None) => { eprintln!("no account named '{owner}'"); return 1; }
-        Err(e) => { eprintln!("refused: {}", satz(&e)); return 1; }
+        Err(e) => { eprintln!("refused: {e}"); return 1; }
     };
     let umgezogen = konto.umgezogen.map(|t| format!("{t:.0}")).unwrap_or_else(|| "not yet".into());
     println!("account {owner}: form={} set-by-operator={} moved-at={umgezogen}",
              konto.form, if konto.betreiber { "yes" } else { "no" });
     match laden.geraete(owner) {
-        Err(e) => { eprintln!("refused: {}", satz(&e)); 1 }
+        Err(e) => { eprintln!("refused: {e}"); 1 }
         Ok(g) if g.is_empty() => { println!("no device has signed in since version 6"); 0 }
         Ok(g) => {
             for (geraet, form, zeit) in g {
@@ -383,7 +375,7 @@ pub fn befehl_key(uebernehmen: bool, neu: bool) -> i32 {
     }
     let mut laden = match Store::open(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
-        Err(e) => { eprintln!("the store cannot be opened: {e:?}"); return 2; }
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
 
     if uebernehmen {
@@ -431,7 +423,7 @@ fn show_key(db: &str, pfad: &Path) -> i32 {
     let gemerkt = if Path::new(db).try_exists().unwrap_or(true) {
         match Store::open_existing(db, crate::store::DEFAULT_KEEP, None).and_then(|s| s.remembered_key()) {
             Ok(g) => g,
-            Err(e) => { eprintln!("refused: the store cannot be read: {}", satz(&e)); return 1; }
+            Err(e) => { eprintln!("refused: the store cannot be read: {e}"); return 1; }
         }
     } else {
         None
