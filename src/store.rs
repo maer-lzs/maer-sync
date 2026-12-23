@@ -104,20 +104,30 @@ pub struct Store {
     salzgeheimnis: Option<Vec<u8>>,
 }
 
+/// How long opening a store waits for somebody who is just making it: as long as
+/// SQLite waits at every other step.
+pub const LOG_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Let the store keep its log beside it. While somebody else opens the same new
 /// file, SQLite refuses this step at once instead of waiting as everywhere else,
-/// so it is asked again for as long as a step waits there.
-fn with_a_log(db: &Connection) -> Result<(), StoreError> {
+/// so it is asked again after every `pause` until `wait` is over.
+fn with_a_log(db: &Connection, wait: std::time::Duration, pause: &mut dyn FnMut()) -> Result<(), StoreError> {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let end = std::time::Instant::now() + wait;
     loop {
         match db.pragma_update(None, "journal_mode", "WAL") {
-            Err(e) if matches!(e.sqlite_error_code(), Some(DatabaseBusy | DatabaseLocked)) && std::time::Instant::now() < end =>
-                std::thread::sleep(std::time::Duration::from_millis(10)),
+            Err(e) if matches!(e.sqlite_error_code(), Some(DatabaseBusy | DatabaseLocked)) => {
+                if std::time::Instant::now() >= end {
+                    return Err(StoreError::Refused("somebody else keeps the file locked".into()));
+                }
+                pause();
+            }
             done => return Ok(done?),
         }
     }
 }
+
+fn a_moment() { std::thread::sleep(std::time::Duration::from_millis(10)); }
 
 /// A copy of the store that waits beside its target. See `Store::copy_beside`.
 pub struct CopyBeside {
@@ -225,7 +235,7 @@ pub struct Held {
 
 impl Store {
     pub fn open(path: &str, keep: i64, shrink_floor: Option<f64>) -> Result<Self, StoreError> {
-        Self::over(Connection::open(path)?, keep, shrink_floor)
+        Self::over(Connection::open(path)?, keep, shrink_floor, LOG_WAIT, &mut a_moment)
     }
 
     /// A store that is already there. A path that holds none is refused, and
@@ -241,7 +251,7 @@ impl Store {
             return Err(StoreError::Refused(format!("there is no store at {path}")));
         }
         let flags = rusqlite::OpenFlags::default() & !rusqlite::OpenFlags::SQLITE_OPEN_CREATE;
-        Self::over(Connection::open_with_flags(path, flags)?, keep, shrink_floor)
+        Self::over(Connection::open_with_flags(path, flags)?, keep, shrink_floor, LOG_WAIT, &mut a_moment)
     }
 
     /// A store for a question: nothing in the file changes, whatever form it has.
@@ -283,8 +293,12 @@ impl Store {
         }).optional()?)
     }
 
-    fn over(db: Connection, keep: i64, shrink_floor: Option<f64>) -> Result<Self, StoreError> {
-        with_a_log(&db)?;
+    /// A store over a connection that is open. The wait for the log and what
+    /// happens in each pause of it are handed in, so a witness needs no clock.
+    pub fn over(db: Connection, keep: i64, shrink_floor: Option<f64>,
+                wait: std::time::Duration, pause: &mut dyn FnMut()) -> Result<Self, StoreError>
+    {
+        with_a_log(&db, wait, pause)?;
         db.pragma_update(None, "foreign_keys", "ON")?;
         // What is deleted is overwritten, or a document that was dropped would
         // stand in the file until its page is used again. The log beside it

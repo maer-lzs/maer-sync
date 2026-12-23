@@ -12,7 +12,7 @@ mod common;
 
 use common::{Tokens, FIRST, SECOND};
 use maer_sync::signin::{NewPassword, Offer};
-use maer_sync::store::{Anmeldung, Store, StoreError, SCHEMA};
+use maer_sync::store::{Anmeldung, Store, StoreError, LOG_WAIT, SCHEMA};
 use maer_sync::writes;
 
 fn wegwerf(name: &str) -> String {
@@ -179,4 +179,107 @@ fn an_account_from_before_the_proof_signs_in_keeps_its_devices_and_moves() {
     assert_eq!(s.owner_of_token(&token_digest("handed out long ago")).unwrap(), None, "withdrawn with the move");
     assert_eq!(s.konto("anna").unwrap().unwrap().form, "proof");
     let _ = std::fs::remove_file(&path);
+}
+
+// ------------------------------------------------- Several at one store
+
+thread_local! {
+    /// Another program in the middle of a step.
+    static BESIDE: std::cell::RefCell<Option<rusqlite::Connection>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The other program comes to its end. Whether it was still at work.
+fn ends() -> bool {
+    BESIDE.with(|b| match b.borrow_mut().take() {
+        Some(db) => { db.execute_batch("COMMIT").unwrap(); true }
+        None => false,
+    })
+}
+
+/// A new file that somebody else has locked, and a connection to it that does
+/// not wait by itself.
+fn a_locked_new_file(name: &str) -> (common::Files, rusqlite::Connection) {
+    let path = wegwerf(name);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE; CREATE TABLE just_made (a)").unwrap();
+    BESIDE.with(|b| *b.borrow_mut() = Some(other));
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.busy_timeout(std::time::Duration::ZERO).unwrap();
+    (common::Files(path.into()), db)
+}
+
+#[test]
+fn a_store_waits_for_somebody_who_is_just_making_its_file() {
+    let (_files, db) = a_locked_new_file("being-made");
+    let mut pauses = 0;
+    let s = Store::over(db, 10, None, common::FOREVER, &mut || {
+        pauses += 1;
+        assert!(ends(), "one pause is enough");
+    }).expect("the other one is ready");
+    assert_eq!(pauses, 1);
+    let log: String = s.db.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+    assert_eq!(log, "wal");
+}
+
+#[test]
+fn a_file_that_stays_locked_is_said_when_the_wait_is_over() {
+    let (_files, db) = a_locked_new_file("stays-locked");
+    let Err(e) = Store::over(db, 10, None, std::time::Duration::ZERO, &mut || panic!("no time is left for a pause"))
+        else { panic!("opened a locked file") };
+    assert_eq!(e.to_string(), "somebody else keeps the file locked");
+    assert!(ends(), "it is still locked");
+    assert_eq!(LOG_WAIT, std::time::Duration::from_secs(5));
+}
+
+/// Raising a store begins with the lock. Without it the step would have read
+/// the store as it was and could not write any more.
+#[test]
+fn an_older_store_is_raised_after_somebody_who_is_writing_to_it() {
+    for (name, tables) in [("raise-1", FIRST.to_string()), ("raise-2", format!("{FIRST}{SECOND}"))] {
+        let path = wegwerf(name);
+        let _files = common::Files(path.clone().into());
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(())).unwrap();
+        other.execute_batch(&tables).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE; INSERT INTO documents VALUES ('bodo', 'stands', '', 1, x'7b7d', 1, 7.0)").unwrap();
+        BESIDE.with(|b| *b.borrow_mut() = Some(other));
+        let mut db = rusqlite::Connection::open(&path).unwrap();
+        db.busy_handler(Some(|_| ends())).unwrap();
+        let s = Store::over(db, 10, None, LOG_WAIT, &mut || panic!("it has its log")).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(!ends(), "{name}: it waited for the other one");
+        holds_its_documents(&s);
+        assert!(s.current("bodo", "stands", "").unwrap().is_some(), "{name}");
+    }
+}
+
+#[test]
+fn an_older_store_opens_for_everybody_who_comes_at_once() {
+    for (name, tables) in [("at-once-1", FIRST.to_string()), ("at-once-2", format!("{FIRST}{SECOND}"))] {
+        let path = wegwerf(name);
+        let _files = common::Files(path.clone().into());
+        rusqlite::Connection::open(&path).unwrap().execute_batch(&tables).unwrap();
+        let ready = std::sync::Barrier::new(8);
+        std::thread::scope(|t| for _ in 0..8 { t.spawn(|| {
+            ready.wait();
+            holds_its_documents(&Store::open(&path, 10, None).unwrap_or_else(|e| panic!("{name}: {e}")));
+        }); });
+    }
+}
+
+#[test]
+fn the_newest_versions_stay_when_their_number_gets_another_digit() {
+    let path = wegwerf("digits");
+    let _files = common::Files(path.clone().into());
+    let mut s = Store::open(&path, 3, None).unwrap();
+    for n in 1..=101i64 {
+        let read = (n > 1).then(|| (n - 1).to_string());
+        let body = format!("state {n:03}");
+        let (said, etag) = s.write("anna", "stands", body.as_bytes(), 1, "", read.as_deref(), false).unwrap();
+        assert!(said.accepted(), "{n}: {}", said.reason);
+        assert_eq!(etag, Some(n.to_string()));
+        assert_eq!(s.versions("anna", "stands", "").unwrap(), ((n - 2).max(1)..=n).collect::<Vec<_>>());
+        let held = s.current("anna", "stands", "").unwrap().unwrap();
+        assert_eq!((held.body, held.etag), (body.into_bytes(), n.to_string()));
+        assert_eq!(s.scopes("anna", "stands").unwrap(), [(String::new(), n.to_string(), 1)]);
+    }
 }
