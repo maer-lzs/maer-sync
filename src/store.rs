@@ -167,6 +167,9 @@ impl Store {
     /// To raise its form is up to the service. A command that only asks and
     /// comes from a newer build would otherwise keep the older service, which
     /// may be running, from opening its store again.
+    ///
+    /// SQLite may leave its two empty working files beside a store nobody has
+    /// open; the next service takes them away.
     pub fn open_reading(path: &str) -> Result<Self, StoreError> {
         use rusqlite::OpenFlags;
         if !std::path::Path::new(path).is_file() {

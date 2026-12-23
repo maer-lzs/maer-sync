@@ -91,7 +91,7 @@ pub struct Listening {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Zustand {
-    /// Abgewiesen, bevor irgendetwas geschah.
+    /// Refused before anything happened.
     Zu,
     /// Waits for the connection; is then accepted and put on the list.
     WartetImKlaren,
