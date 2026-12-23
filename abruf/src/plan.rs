@@ -13,7 +13,8 @@
 //! the weekly full pass, so the delta alone is never the whole truth.
 //!
 //! After a failed run the same source waits 15 min, then 1 h, then 6 h; a
-//! source that answered "later" (`Retry-After`) is not asked before. One
+//! source that answered "later" (`Retry-After`) is not asked before, a week
+//! at most. One
 //! source runs at a time: the one due longest first, then by name.
 
 use std::collections::BTreeMap;
@@ -58,6 +59,12 @@ fn gate(z: &Zustand) -> i64 {
         (n, Some(t)) => t + BACKOFF_S[(n as usize - 1).min(BACKOFF_S.len() - 1)],
     };
     backoff.max(z.nicht_vor.unwrap_or(i64::MIN))
+}
+
+/// The time before which a source that asked at `jetzt` to come back in
+/// `s` seconds is not asked, `MAX_WARTEN_S` at most.
+pub fn nicht_vor(jetzt: i64, s: u64) -> i64 {
+    jetzt + i64::try_from(s).unwrap_or(i64::MAX).min(MAX_WARTEN_S)
 }
 
 /// What is due for a source at `jetzt`, if anything.

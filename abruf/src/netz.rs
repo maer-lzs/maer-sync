@@ -13,9 +13,9 @@
 //! - an answer larger than `MAX_BYTES` is an error, and the `Holer` is told
 //!   the bound so it stops reading there (a foreign server must not be able
 //!   to lay the process down through its memory); every request has a
-//!   time limit;
+//!   time limit, and so has the run that asks them (`Netz::frist_ms`);
 //! - two requests to the same host lie at least `MIN_GAP_MS` apart;
-//! - 429 and 503 with `Retry-After` become `SpaeterWieder`, so the plan
+//! - 429 and 503 with `Retry-After`, as seconds or as a date, become `SpaeterWieder`, so the plan
 //!   does not ask again before.
 //!
 //! The clock is a `Uhr`, so the witnesses run without sleeping.
@@ -119,33 +119,56 @@ impl Uhr for SystemUhr {
 pub struct Netz<H: Holer, U: Uhr> {
     pub holer: H,
     pub uhr: U,
+    /// The time (milliseconds since 1970) from which on nothing is asked any
+    /// more: the end of the run that uses the net. `None` for no end.
+    pub frist_ms: Option<i64>,
     last: BTreeMap<String, i64>,
 }
 
-fn host_of(url: &str) -> &str {
-    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
-    rest.split(['/', '?']).next().unwrap_or(rest)
+/// The host an address asks, by which requests are spaced: in small letters
+/// and without the user before it, so one host has one name.
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    authority.rsplit_once('@').map_or(authority, |(_, h)| h).to_ascii_lowercase()
 }
 
+/// Whether a `Location` names a scheme of its own (RFC 3986: letters, digits,
+/// `+`, `-` and `.` before the first colon); a `://` further on, as in a
+/// query, names none.
+fn schema(location: &str) -> Option<(&str, &str)> {
+    let (s, rest) = location.split_once(':')?;
+    (s.starts_with(|c: char| c.is_ascii_alphabetic())
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))).then_some((s, rest))
+}
+
+/// The address a `Location` leads to from `base`, without its fragment.
 fn join(base: &str, location: &str) -> String {
-    if location.contains("://") {
-        return location.to_string();
+    let location = location.trim().split('#').next().unwrap_or("");
+    if let Some((s, rest)) = schema(location) {
+        return format!("{}:{rest}", s.to_ascii_lowercase());
     }
     let scheme_end = base.find("://").map(|i| i + 3).unwrap_or(0);
+    if let Some(rest) = location.strip_prefix("//") {
+        return format!("{}{rest}", &base[..scheme_end]);
+    }
     let path = base[scheme_end..].find(['/', '?']).map(|i| scheme_end + i).unwrap_or(base.len());
     let origin = &base[..path];
     if location.starts_with('/') {
         return format!("{origin}{location}");
     }
-    // Relative to the directory of the current path.
     let current = base[path..].split('?').next().unwrap_or("");
+    if location.starts_with('?') {
+        return format!("{origin}{current}{location}");
+    }
+    // Relative to the directory of the current path.
     let dir = current.rfind('/').map(|i| &current[..=i]).unwrap_or("/");
     format!("{origin}{dir}{location}")
 }
 
 impl<H: Holer, U: Uhr> Netz<H, U> {
     pub fn new(holer: H, uhr: U) -> Self {
-        Netz { holer, uhr, last: BTreeMap::new() }
+        Netz { holer, uhr, frist_ms: None, last: BTreeMap::new() }
     }
 
     /// GET an https address within the bounds above.
@@ -162,12 +185,17 @@ impl<H: Holer, U: Uhr> Netz<H, U> {
         }
         let mut redirects = 0;
         loop {
-            let host = host_of(&url).to_string();
+            let host = host_of(&url);
             if let Some(&t) = self.last.get(&host) {
-                let wait = t + MIN_GAP_MS - self.uhr.jetzt_ms();
+                // Never more than the gap: a clock set back would else hold
+                // the request for as long as it lost.
+                let wait = (t + MIN_GAP_MS - self.uhr.jetzt_ms()).min(MIN_GAP_MS);
                 if wait > 0 {
                     self.uhr.schlafe_ms(wait);
                 }
+            }
+            if self.frist_ms.is_some_and(|f| self.uhr.jetzt_ms() >= f) {
+                return Err(HolFehler::Frist);
             }
             self.last.insert(host, self.uhr.jetzt_ms());
             let anfrage = Anfrage {
@@ -186,7 +214,7 @@ impl<H: Holer, U: Uhr> Netz<H, U> {
                     let Some(loc) = a.location.as_deref() else { return Err(HolFehler::Status(a.status)) };
                     let next = join(&url, loc);
                     if !next.starts_with("https://") {
-                        return Err(HolFehler::UnsichereWeiterleitung(next));
+                        return Err(HolFehler::UnsichereWeiterleitung(loc.to_string()));
                     }
                     redirects += 1;
                     if redirects > MAX_REDIRECTS {
@@ -194,18 +222,52 @@ impl<H: Holer, U: Uhr> Netz<H, U> {
                     }
                     url = next;
                 }
-                429 | 503 if a.retry_after_s.is_some() => {
-                    return Err(HolFehler::SpaeterWieder(a.retry_after_s.unwrap_or(0)));
+                s => {
+                    let jetzt = self.uhr.jetzt_ms().div_euclid(1000);
+                    let bis = a.retry_after_am.map(|t| u64::try_from(t.saturating_sub(jetzt)).unwrap_or(0));
+                    return Err(match a.retry_after_s.or(bis) {
+                        Some(w) if matches!(s, 429 | 503) => HolFehler::SpaeterWieder(w),
+                        _ => HolFehler::Status(s),
+                    });
                 }
-                s => return Err(HolFehler::Status(s)),
             }
         }
     }
 }
 
-/// `Retry-After` as the header states it: seconds, or a date.
+/// `Retry-After` as the header states it: a number of seconds (one too large
+/// to hold is the largest there is), or a date in seconds since 1970;
+/// neither for any other text.
 pub fn wartezeit(kopf: &str) -> (Option<u64>, Option<i64>) {
-    (kopf.trim().parse().ok(), None)
+    let k = kopf.trim();
+    if !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()) {
+        return (Some(k.parse().unwrap_or(u64::MAX)), None);
+    }
+    (None, http_datum(k))
+}
+
+/// A date as HTTP writes it today (`Wed, 21 Oct 2026 07:28:00 GMT`), in
+/// seconds since 1970. The two older forms are not read.
+fn http_datum(s: &str) -> Option<i64> {
+    const MONATE: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    fn zahl(s: &str, stellen: usize, hoechstens: i64) -> Option<i64> {
+        let ziffern = s.len() == stellen && s.bytes().all(|b| b.is_ascii_digit());
+        s.parse().ok().filter(|n| ziffern && *n <= hoechstens)
+    }
+    let teile: Vec<&str> = s.split_once(", ")?.1.split(' ').collect();
+    let [tag, monat, jahr, uhrzeit, "GMT"] = teile[..] else { return None };
+    let (tag, jahr) = (zahl(tag, 2, 31).filter(|t| *t > 0)?, zahl(jahr, 4, 9999)?);
+    let monat = MONATE.iter().position(|m| *m == monat)? as i64 + 1;
+    let zeit: Vec<&str> = uhrzeit.split(':').collect();
+    let [h, m, s] = zeit[..] else { return None };
+    let sekunden = zahl(h, 2, 23)? * 3_600 + zahl(m, 2, 59)? * 60 + zahl(s, 2, 60)?;
+    // Days from the civil date, the way back of `lauf::datum`.
+    let y = if monat <= 2 { jahr - 1 } else { jahr };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if monat > 2 { monat - 3 } else { monat + 9 }) + 2) / 5 + tag - 1;
+    let tage = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(tage * 86_400 + sekunden)
 }
 
 /// Percent-encode a query value: everything but the unreserved characters.

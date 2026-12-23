@@ -69,9 +69,12 @@ fn a_redirect_leads_where_its_location_says() {
 
 #[test]
 fn a_redirect_off_https_is_refused_in_every_spelling() {
-    for location in ["http://a.example/p", "HTTP://a.example/p", "http://a.example/p?u=https://a.example/", "ftp://a.example/p", "data:text/plain,x"] {
+    for location in ["http://a.example/p", "HTTP://a.example/p", "http://a.example/p?u=https://a.example/", "ftp://a.example/p", "data:text/plain,x",
+                     "http://user:pass#word@a.example/p"] {
         let (mut n, log, _) = net(nach(location));
-        assert!(matches!(n.get(VON), Err(HolFehler::UnsichereWeiterleitung(_))), "{location}");
+        // The Location whole: cut at its fragment it would pass off the
+        // first half of a password as a host.
+        assert_eq!(n.get(VON), Err(HolFehler::UnsichereWeiterleitung(location.into())));
         assert_eq!(log.borrow().len(), 1, "{location}: the target was asked");
     }
 }
