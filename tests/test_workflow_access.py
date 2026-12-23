@@ -146,6 +146,7 @@ class TheStepOfThisRepository(unittest.TestCase):
         self.addCleanup(work.cleanup)
         tree, shared, seen = (pathlib.Path(work.name) / n for n in ("tree", "shared", "seen"))
         (tree / "werkzeug").mkdir(parents=True)
+        (tree / ".git").mkdir()
         shared.mkdir()
         shutil.copy(ROOT / "werkzeug" / "ci.sh", tree / "werkzeug")
         (tree / "werkzeug" / "tor.sh").write_text(self.GATE, encoding="utf-8")
@@ -173,15 +174,49 @@ class TheStepOfThisRepository(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             tree = pathlib.Path(work) / "tree"
             (tree / "werkzeug").mkdir(parents=True)
+            (tree / ".git").mkdir()
+            elsewhere = pathlib.Path(work) / "elsewhere"
+            elsewhere.mkdir()
             shutil.copy(ROOT / "werkzeug" / "ci.sh", tree / "werkzeug")
             (tree / "werkzeug" / "tor.sh").write_text('#!/bin/bash\necho "in the copy" > "$1"; : > "$1.gate"\n', encoding="utf-8")
             (tree / "werkzeug" / "tor.sh").chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")}
             env.update(CI_SHARED=work, GITHUB_RUN_ATTEMPT="1")
-            run = lambda **more: subprocess.run(["bash", str(tree / "werkzeug" / "ci.sh")], cwd="/", env={**env, **more},
+            run = lambda **more: subprocess.run(["bash", str(tree / "werkzeug" / "ci.sh")], cwd=elsewhere, env={**env, **more},
                                                 capture_output=True, text=True)
             self.assertIn("in the copy", run(GITHUB_RUN_ID="7").stdout)
             self.assertNotIn("in the copy", run().stdout)
+
+    def test_no_folder_but_the_top_of_the_repository_is_ever_copied(self):
+        # Also when the line that goes there is lost: the script then stands in
+        # a folder of its caller, here an empty one with a single file.
+        script = (ROOT / "werkzeug" / "ci.sh").read_text(encoding="utf-8")
+        goes = [line for line in script.splitlines() if line.startswith("cd ")]
+        self.assertEqual(len(goes), 1)
+        for text, git, gate, says in ((script, True, True, 0), (script, False, True, 2), (script, True, False, 2),
+                                      (script.replace(goes[0] + "\n", ""), True, True, 2)):
+            with self.subTest(git=git, gate=gate, says=says), tempfile.TemporaryDirectory() as work:
+                tree, elsewhere, shared = (pathlib.Path(work) / name for name in ("tree", "elsewhere", "shared"))
+                for folder in (tree / "werkzeug", elsewhere, shared):
+                    folder.mkdir(parents=True)
+                (elsewhere / "a file of somebody else").write_text("x", encoding="utf-8")
+                (tree / "werkzeug" / "ci.sh").write_text(text, encoding="utf-8")
+                if git:
+                    (tree / ".git").mkdir()
+                if gate:
+                    (tree / "werkzeug" / "tor.sh").write_text('#!/bin/bash\nls -A .. > "$SEEN"; : > "$1"; : > "$1.gate"\n', encoding="utf-8")
+                    (tree / "werkzeug" / "tor.sh").chmod(0o755)
+                # What the script copies is counted by a cp of its own.
+                (tree / "cp").write_text('#!/bin/sh\npwd >> "$COPIED"\nexec /bin/cp "$@"\n', encoding="utf-8")
+                (tree / "cp").chmod(0o755)
+                copied = pathlib.Path(work) / "copied"
+                env = {**os.environ, "CI_SHARED": str(shared), "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", "SEEN": work + "/seen",
+                       "COPIED": str(copied), "PATH": f"{tree}:{os.environ['PATH']}"}
+                done = subprocess.run(["bash", str(tree / "werkzeug" / "ci.sh")], cwd=elsewhere, env=env, capture_output=True, text=True)
+                self.assertEqual(done.returncode, says, done.stderr)
+                self.assertEqual(copied.exists(), says == 0, "what was copied: " + (copied.read_text() if copied.exists() else ""))
+                self.assertEqual("is not the top of the repository" in done.stderr, says != 0)
+                self.assertEqual(list(shared.iterdir()), [])
 
     def test_the_step_shows_both_logs_hands_on_the_result_and_cleans_up(self):
         for code in (0, 1):
