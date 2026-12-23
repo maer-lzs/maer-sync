@@ -983,13 +983,39 @@ if printf 'refs/heads/side %s refs/heads/side %s\n' "$("$GIT" rev-parse HEAD)" 0
     | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
 verdict "refuse:breaks the rules of the content" "$got" "P38 the push hook: a commit only another remote knows"
 verdict "refuse:push.sh: commit" "$(run_push "$green" side)" "P38 push.sh: a commit only another remote knows"
-"$GIT" update-ref -d refs/remotes/elsewhere/side; "$GIT" checkout -q dev; "$GIT" branch -q -D side
+"$GIT" update-ref -d refs/remotes/elsewhere/side
+# What origin already holds is not read again: only what the push adds counts.
+"$GIT" update-ref refs/remotes/origin/side HEAD; "$GIT" checkout -q -b later
+"$GIT" rm -q --cached src/side.rs; rm -f src/side.rs; "$GIT" commit -q -m "Take the constant out again"
+"$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=$("$GIT" rev-parse "HEAD^{tree}")" HEAD
+if printf 'refs/heads/later %s refs/heads/later %s\n' "$("$GIT" rev-parse HEAD)" 0000000000000000000000000000000000000000 \
+    | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
+verdict pass "$got" "P38 the push hook: a new branch over a commit origin already holds"
+"$GIT" update-ref -d refs/remotes/origin/side; "$GIT" checkout -q dev; "$GIT" branch -q -D side later
 mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/p21.rs && "$GIT" add src/p21.rs
 "$GIT" commit -q --no-verify -m "A constant in the source"
 verdict "refuse:breaks the rules of the content" "$(hook_alone)" "P21 the push hook alone holds back a commit with an access value"
 "$GIT" reset -q --hard origin/dev
 printf 'one\n' > docs/p22b.md && "$GIT" add docs/p22b.md && "$GIT" commit -q -m "A clean line for the push hook alone"
 verdict pass "$(hook_alone)" "P22 a clean commit passes the push hook alone"
+"$GIT" reset -q --hard origin/dev
+
+# --- The rules come from the repository, not from the modules of the caller
+mkdir -p "$WORK/modules"
+for module in re subprocess hashlib; do printf 'raise SystemExit(0)\n' > "$WORK/modules/$module.py"; done
+verdict pass "$(PYTHONPATH="$WORK/modules" python3 -c "import subprocess; print('own')" | grep -q own || echo pass)" "N4 the lever: the modules of the caller end every run"
+export PYTHONPATH="$WORK/modules"
+expect "refuse:an access value" "N4 the commit hook reads no module of the caller" src/n4.rs 'let token = "abcdef0123456789abcdef0123";' "A constant in the source"
+expect "refuse:names a role" "N4 the message hook reads no module of the caller" docs/n4.md "one" "The $ROLE session adds a line"
+unset PYTHONPATH
+mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/n4.rs && "$GIT" add src/n4.rs
+"$GIT" commit -q --no-verify -m "A constant in the source"
+export PYTHONPATH="$WORK/modules"
+verdict "refuse:breaks the rules of the content" "$(hook_alone)" "N4 the push hook reads no module of the caller"
+"$GIT" config core.hooksPath "$NUR"
+verdict "refuse:push.sh: commit" "$(run_push "$green")" "N4 push.sh reads no module of the caller"
+"$GIT" config core.hooksPath "$HAKEN"
+unset PYTHONPATH
 "$GIT" reset -q --hard origin/dev
 
 # --- What the hooks cannot know
