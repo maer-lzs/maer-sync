@@ -185,3 +185,31 @@ fn a_socket_the_store_cannot_judge_is_not_called_unauthorized() {
     assert!(h.app.zustellen(&news).is_empty(), "and it is off the list");
     h.app.horcher_austragen(&mut open);
 }
+
+/// An operator command holds the store for longer than the service waits: that
+/// decides nothing about a request, and the device comes back.
+#[test]
+fn a_store_somebody_holds_is_busy_and_not_broken() {
+    let mut h = Host::new();
+    let token = h.token();
+    let mut s = h.session();
+    let parked = h.park(&mut s, sign_in("anna", SECRET));
+    h.app.store.db.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let command = h.beside();
+    command.db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    h.lines();
+    let a = h.plain("PUT", "/v1/doc/stands", "", &token, b"{}");
+    assert_eq!((a.status, a.kopf("retry-after")), (503, Some("5")));
+    let (_, other) = h.lines();
+    assert!(other.len() == 1 && other[0].contains("the store failed writing a document") && other[0].contains("locked"), "{other:?}");
+    let answer = h.derive(parked);
+    assert_eq!(open(&mut s, &answer).0, 503, "a sign-in as well");
+    assert_eq!(h.app.versuche.anzahl(), 0, "it is no failed attempt");
+    assert_eq!(h.plain("GET", "/v1/docs/stands", "", &token, b"").status, 200, "who reads is not held up");
+
+    command.db.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(h.plain("PUT", "/v1/doc/stands", "", &token, b"{}").status, 200, "nothing was laid down before");
+    let parked = h.park(&mut s, sign_in("anna", SECRET));
+    let answer = h.derive(parked);
+    assert_eq!(open(&mut s, &answer).0, 200);
+}

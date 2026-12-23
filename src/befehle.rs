@@ -194,6 +194,9 @@ pub enum Moment {
     /// The copy is made and rehearsed. It has no place yet, and nothing is
     /// removed.
     BackedUp,
+    /// All of the account is compared with the copy, and nobody was held up. The
+    /// removal has not got its turn yet.
+    Compared,
 }
 
 /// What became of a removal.
@@ -242,7 +245,7 @@ pub fn remove_with_backup(laden: &mut Store, owner: &str, kopie: &str, at: &mut 
             return Removal::Refused(why);
         };
         at(Moment::BackedUp);
-        match laden.remove_account_held_in(owner, copy) {
+        match laden.remove_account_held_in_with(owner, copy, &mut || at(Moment::Compared)) {
             Ok(Some(gone)) => return Removal::Done(gone),
             Ok(None) => why = format!("the account '{owner}' was written to during each of {REMOVAL_TRIES} backups; \
 `reset` signs its devices out, or stop the service"),

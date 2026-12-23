@@ -938,7 +938,8 @@ fn a_removal_counts_again_when_somebody_wrote_before_the_copy() {
         let mut device = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
         let (mut counted, mut copied) = (0, 0);
         let end = remove_with_backup(&mut s, "anna", p.0.join("store.sqlite.before-remove-anna.sqlite").to_str().unwrap(), &mut |at| {
-            if at == Moment::BackedUp { copied += 1; return; }
+            if at == Moment::BackedUp { copied += 1; }
+            if at != Moment::Counted { return; }
             counted += 1;
             if counted <= times {
                 assert!(device.write("bodo", "stands", b"{}", 1, &format!("s{counted}"), None, false).unwrap().0.accepted());
@@ -1117,4 +1118,45 @@ fn a_copy_that_has_its_name_is_there_whatever_becomes_of_the_working_name() {
     let gone = s.remove_account_held_in("anna", copy).unwrap().unwrap();
     assert_eq!(gone.backup, p.0.join("copies/copy-2.sqlite").to_str().unwrap());
     assert_eq!(accounts_in(Path::new(&gone.backup)), ["anna", "bodo"]);
+}
+
+/// The long part of a removal holds nobody up, and what is written after it is
+/// still found: the same ways as after the backup, in the last moment before the
+/// removal has its turn.
+#[test]
+fn a_removal_compares_while_others_write_and_finds_what_came_after() {
+    let changes: [(&str, Option<&str>); 8] = [
+        ("nothing", None),
+        ("another account", Some("INSERT INTO documents VALUES ('bodo', 'stands', 'new', 1, x'7b7d', 1, 9.0)")),
+        ("a new version as large as the one before", Some("INSERT INTO documents SELECT owner, kind, scope, 3, x'7b2261223a337d', format, 9.0 FROM documents WHERE version=2")),
+        ("another document", Some("INSERT INTO documents VALUES ('anna', 'stands', 'new', 1, x'7b7d', 1, 9.0)")),
+        ("an earlier version dropped", Some("DELETE FROM documents WHERE owner='anna' AND scope='' AND version=1")),
+        ("a password", Some("UPDATE accounts SET operator=1 WHERE owner='anna'")),
+        ("a token withdrawn", Some("UPDATE tokens SET withdrawn='password-changed' WHERE device='phone'")),
+        ("a sign-in", Some("INSERT INTO sign_ins VALUES ('anna', 'watch', 'secret', 9.0)")),
+    ];
+    for (what, sql) in changes {
+        let (p, mut s) = in_use();
+        let device = rusqlite::Connection::open(p.store()).unwrap();
+        // It does not wait: were the lock held here, it would fail.
+        device.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let hers = sql.is_some() && what != "another account";
+        let (mut compared, mut written) = (0, Vec::new());
+        let end = remove_with_backup(&mut s, "anna", p.0.join("store.sqlite.before-remove-anna.sqlite").to_str().unwrap(), &mut |at| {
+            if at != Moment::Compared { return; }
+            compared += 1;
+            if compared == 1 {
+                if let Some(sql) = sql { assert_eq!(device.execute(sql, []).unwrap(), 1, "{what}"); }
+                written = all_under(&device, "anna");
+            }
+        });
+        let Removal::Done(gone) = end else { panic!("{what}: not removed") };
+        assert_eq!(compared, if hers { 2 } else { 1 }, "{what}");
+        assert_eq!(all_under(&rusqlite::Connection::open(&gone.backup).unwrap(), "anna"), written, "{what}");
+        assert!(all_under(&s.db, "anna").is_empty(), "{what}");
+        assert_eq!(accounts_in(&p.store()), ["bodo"], "{what}");
+        assert_eq!(s.current("bodo", "stands", "new").unwrap().is_some(), what == "another account");
+        assert_eq!(p.holding("before-remove").len(), 1, "{what}");
+        assert!(p.holding("im-entstehen").is_empty(), "{what}");
+    }
 }

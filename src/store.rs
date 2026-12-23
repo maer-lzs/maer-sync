@@ -835,6 +835,14 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
     /// only then the copy gets its place and the account goes. Nothing when the
     /// two differ; then nothing was removed, and the copy is gone.
     pub fn remove_account_held_in(&mut self, owner: &str, copy: CopyBeside) -> Result<Option<Removed>, StoreError> {
+        self.remove_account_held_in_with(owner, copy, &mut || ())
+    }
+
+    /// The same, with something that happens once everything is compared. For
+    /// witnesses: that is where a device writes.
+    pub fn remove_account_held_in_with(&mut self, owner: &str, copy: CopyBeside, compared: &mut dyn FnMut())
+        -> Result<Option<Removed>, StoreError>
+    {
         use rusqlite::OpenFlags;
         let held = Connection::open_with_flags(copy.path(), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -842,6 +850,7 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
             tx.rollback()?;
             return Ok(None);
         }
+        compared();
         drop(held);
         let backup = copy.put_at_a_new_name()?;
         let (accounts, documents) = Self::drop_all_under(&tx, owner)?;
