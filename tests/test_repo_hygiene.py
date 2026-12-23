@@ -7,31 +7,19 @@
 
 It measures the TRACKED FILES, not the intention written in `.gitignore`.
 An ignore file is a statement about the future; the list of tracked files
-is what actually happened, and the two came apart on the very first branch
-of this repository: no ignore file existed and 25 compiled files rode along
-before anyone looked.
+is what happened.
 """
+import hashlib
 import pathlib
+import re
+import subprocess
+import tempfile
 import unittest
 
-from tests import gitquery
+from tests import gitquery, hookrules
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-
-def tracked():
-    return gitquery.tracked()
-
-
-def approved_crates():
-    lines = (ROOT / "werkzeug" / "haken" / "crates.txt").read_text(encoding="utf-8").splitlines()
-    return {l.split(" # ", 1)[0].strip() for l in lines if l.strip() and not l.startswith("#")}
-
-
-def locked_crates(lock):
-    import re
-    return set(re.findall(r'^name = "([^"]+)"', (ROOT / lock).read_text(encoding="utf-8"), re.M))
-
+OWN_CRATES = {"maer-sync", "maer-sync-abruf"}
 
 APP_TEST_FIXTURES = {
     "vektoren/katalog/gutenberg/art-music.json": "4f44fffe011d",
@@ -40,53 +28,74 @@ APP_TEST_FIXTURES = {
     "vektoren/katalog/gutenberg/pg5884.rdf": "fbf9849b3c2b",
 }
 
+# What a run of the service or of its tools leaves in a clone. A store holds
+# scrypt hashes of account secrets and digests of live tokens, a key file the
+# private key of the service.
+NEVER = ("maer-sync.sqlite", "maer-sync.sqlite-wal", "maer-sync.sqlite-shm", "maer-sync.sqlite-journal",
+         "identity.key", "backup/identity.key", "server.pem", ".env", "tests/__pycache__/a.cpython-313.pyc", "a.pyc")
+KEPT = ("src/kennung.rs", "vektoren/kopf-und-schluessel.json", "docs/setup.md", "src/environment.rs", ".gitignore")
+
+
+def blob_id(path):
+    """The id git gives the content of a file."""
+    data = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def approved_crates():
+    lines = (ROOT / "werkzeug" / "haken" / "crates.txt").read_text(encoding="utf-8").splitlines()
+    return {l.split(" # ", 1)[0].strip() for l in lines if l.strip() and not l.startswith("#")}
+
+
+def unapproved(lock_text, approved):
+    names = set(re.findall(r'^name = "([^"]+)"', lock_text, re.M))
+    if not names:
+        raise AssertionError("no crate was read from the lock file")
+    return sorted(names - approved - OWN_CRATES)
+
 
 class RepoHygieneTests(unittest.TestCase):
     def test_the_fixtures_of_the_app_stay_byte_for_byte(self):
         # They come from the app's tests; a change here would part the two
         # readers without either seeing it.
-        import subprocess
         for path, blob in APP_TEST_FIXTURES.items():
-            got = subprocess.run(["git", "hash-object", str(ROOT / path)], capture_output=True, text=True, check=True).stdout.strip()
+            got = blob_id(ROOT / path)
             self.assertTrue(got.startswith(blob), f"{path} is {got[:12]}, the app holds {blob}")
 
     def test_every_crate_in_the_lock_files_is_approved(self):
         # The hook checks a change of a lock file; this checks the stock, so a
         # crate that came in while the hook did not run shows here.
-        own = {"maer-sync", "maer-sync-abruf"}
         for lock in ("Cargo.lock", "abruf/Cargo.lock"):
-            missing = sorted(locked_crates(lock) - approved_crates() - own)
-            self.assertEqual(missing, [], f"{lock} holds crates that are not on werkzeug/haken/crates.txt")
+            with self.subTest(lock=lock):
+                missing = unapproved((ROOT / lock).read_text(encoding="utf-8"), approved_crates())
+                self.assertEqual(missing, [], f"{lock} holds crates that are not on werkzeug/haken/crates.txt")
 
-    def test_no_store_is_tracked(self):
-        # The one that is not merely untidy. The store holds scrypt hashes
-        # of account secrets and digests of live tokens; committing one
-        # publishes them for as long as the history lives.
-        offenders = [p for p in tracked() if p.endswith((".sqlite", ".sqlite-wal", ".sqlite-shm"))]
-        self.assertEqual(offenders, [], f"a store is tracked: {offenders}")
+    def test_a_crate_without_approval_is_named(self):
+        lock = '[[package]]\nname = "left"\n\n[[package]]\nname = "right"\n\n[[package]]\nname = "maer-sync"\n'
+        self.assertEqual(unapproved(lock, {"left"}), ["right"])
+        with self.assertRaises(AssertionError):
+            unapproved("", {"left"})
 
-    def test_no_bytecode_is_tracked(self):
-        offenders = [p for p in tracked() if p.endswith(".pyc") or "__pycache__" in p]
-        self.assertEqual(offenders, [], f"compiled files are tracked: {offenders}")
+    def test_nothing_is_tracked_that_must_never_be(self):
+        offenders = hookrules.load().never_committed(gitquery.tracked())
+        self.assertEqual(offenders, [], f"tracked, and never to be committed: {offenders}")
 
-    def test_the_ignore_file_carries_the_patterns(self):
-        # The intention BESIDE the measurement, not instead of it: without
-        # it every fresh run puts the files back and the test above turns
-        # into a chore instead of a gate.
-        ignore = ROOT / ".gitignore"
-        if not ignore.exists():
-            # A copy that is not a checkout has no business carrying one,
-            # and the service's own image deliberately does not. But the
-            # absence is only harmless THERE: in a checkout the file is
-            # tracked, so it going missing is a finding and not an
-            # abstention. Asking git separates the two, and a gate without
-            # a subject must never answer "in order".
-            if gitquery.is_a_checkout():
-                self.fail(".gitignore is missing from a checkout that tracks it")
-            raise unittest.SkipTest("not a checkout, so no ignore file is expected here")
-        text = ignore.read_text(encoding="utf-8")
-        for pattern in ("*.sqlite", "__pycache__/", "*.pyc", ".venv/"):
-            self.assertIn(pattern, text, f".gitignore does not hold {pattern}")
+    def test_the_fence_knows_what_a_run_leaves_and_leaves_sources_alone(self):
+        self.assertEqual(hookrules.load().never_committed([*NEVER, *KEPT]), list(NEVER))
+
+    def test_git_ignores_what_a_run_leaves(self):
+        # The intention BESIDE the measurement: without it every fresh run
+        # puts the files back, and `git add -A` takes them along.
+        gitquery.need_git()
+        if not gitquery.is_a_checkout():
+            self.skipTest("not a checkout, so no ignore file is expected here")
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run(["git", "init", "-q", work], check=True)
+            (pathlib.Path(work) / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+            paths = [*NEVER, ".venv/lib/a.py", "ziel/abbau/a", *KEPT]
+            asked = subprocess.run(["git", "check-ignore", "--no-index", "--stdin"], cwd=work,
+                                   input="\n".join(paths), capture_output=True, text=True)
+            self.assertEqual(asked.stdout.split("\n")[:-1], paths[:-len(KEPT)], asked.stderr)
 
 
 if __name__ == "__main__":

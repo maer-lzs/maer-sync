@@ -15,6 +15,8 @@ these pages, neither the long nor the short one.
 """
 import pathlib
 import re
+import shutil
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -37,49 +39,68 @@ def _outline(path):
     return levels
 
 
-def _pairs():
-    pairs = [(ROOT / "README.md", ROOT / "README.de.md")]
-    docs = ROOT / "docs"
-    if docs.is_dir():
-        for en in sorted(docs.glob("*.md")):
-            if not en.name.endswith(".de.md"):
-                pairs.append((en, en.with_name(en.stem + ".de.md")))
-    return pairs
+def _pages(root):
+    """The English pages, and the German ones, by what their names say."""
+    pages = [root / "README.md", root / "README.de.md", *sorted((root / "docs").glob("*.md"))]
+    german = [p for p in pages if p.name.endswith(".de.md")]
+    return [p for p in pages if p not in german], german
+
+
+def faults(root):
+    """Everything that parts the two languages, one line each."""
+    found, (english, german) = [], _pages(root)
+    name = lambda p: p.relative_to(root).as_posix()
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for en in english:
+        if en.parent != root and name(en) not in readme:
+            found.append(f"{name(en)}: the README does not lead there")
+        de = en.with_name(en.stem + ".de.md")
+        if not de.is_file():
+            found.append(f"{name(en)}: no German page")
+        elif _outline(en) != _outline(de):
+            found.append(f"{name(en)}: its headings differ from the German page")
+    for de in german:
+        if not de.with_name(de.name[:-len(".de.md")] + ".md").is_file():
+            found.append(f"{name(de)}: no English page")
+    for page in (p for p in english + german if p.is_file()):
+        for n, line in enumerate(page.read_text(encoding="utf-8").splitlines(), 1):
+            if any(d in line for d in DASHES):
+                found.append(f"{name(page)}:{n}: a dash")
+    return found
 
 
 class TwoLanguages(unittest.TestCase):
 
-    def test_the_readme_points_to_the_pages_in_docs(self):
-        docs = ROOT / "docs"
-        self.assertTrue(docs.is_dir(), "the technical pages belong in docs/")
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for en in sorted(docs.glob("*.md")):
-            if not en.name.endswith(".de.md"):
-                self.assertIn(f"docs/{en.name}", readme, f"the README does not lead to docs/{en.name}")
+    def test_the_pages_say_the_same_in_both_languages(self):
+        english, german = _pages(ROOT)
+        self.assertGreater(len(english), 1, "no page in docs/ was read")
+        self.assertGreater(len(german), 1, "no German page in docs/ was read")
+        self.assertEqual(faults(ROOT), [])
 
-    def test_every_page_has_its_german_twin_with_the_same_outline(self):
-        for en, de in _pairs():
-            with self.subTest(page=en.name):
-                self.assertTrue(de.is_file(), f"{de.relative_to(ROOT)} is missing")
-                self.assertEqual(_outline(en), _outline(de),
-                                 f"{en.relative_to(ROOT)} and {de.relative_to(ROOT)} differ in their headings")
-
-    def test_every_german_page_has_its_english_original(self):
-        docs = ROOT / "docs"
-        for de in sorted(docs.glob("*.de.md")) if docs.is_dir() else []:
-            with self.subTest(page=de.name):
-                self.assertTrue(de.with_name(de.name[:-len(".de.md")] + ".md").is_file(),
-                                f"{de.relative_to(ROOT)} has no English page")
-
-    def test_no_dash_as_punctuation(self):
-        for en, de in _pairs():
-            for page in (en, de):
-                if not page.is_file():
-                    continue
-                for n, line in enumerate(page.read_text(encoding="utf-8").splitlines(), 1):
-                    with self.subTest(page=page.name, line=n):
-                        self.assertFalse(any(d in line for d in DASHES),
-                                         f"{page.relative_to(ROOT)}:{n} carries a dash")
+    def test_each_fault_is_named(self):
+        # One page in both languages, clean first, then with one fault each.
+        def write(path, text):
+            return lambda root: (root / path).write_text(text, encoding="utf-8")
+        cases = {
+            "docs/a.md: no German page": lambda root: (root / "docs/a.de.md").unlink(),
+            "docs/a.de.md: no English page": lambda root: (root / "docs/a.md").unlink(),
+            "docs/a.md: its headings differ from the German page": write("docs/a.de.md", "# A\n\ntext\n"),
+            "docs/a.md: the README does not lead there": write("README.md", "# R\n"),
+            "docs/a.de.md:3: a dash": write("docs/a.de.md", "# A\n\neins \u2014 zwei\n## B\n"),
+            "README.md:3: a dash": write("README.md", "# R\n\n[a](docs/a.md) \u2013 b\n"),
+        }
+        with tempfile.TemporaryDirectory() as work:
+            for fault, make in {"": lambda root: None, **cases}.items():
+                with self.subTest(fault=fault):
+                    root = pathlib.Path(work) / "tree"
+                    (root / "docs").mkdir(parents=True)
+                    write("README.md", "# R\n\n[a](docs/a.md)\n")(root)
+                    write("README.de.md", "# R\n")(root)
+                    write("docs/a.md", "# A\n\n    # code\n```\n# code\n```\n## B\n")(root)
+                    write("docs/a.de.md", "# A\n## B\n")(root)
+                    make(root)
+                    self.assertEqual(faults(root), [fault] if fault else [])
+                    shutil.rmtree(root)
 
 
 if __name__ == "__main__":

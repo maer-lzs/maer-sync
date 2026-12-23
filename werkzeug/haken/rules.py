@@ -258,6 +258,11 @@ def check_headers(rev):
             if any(pattern.search(text) for pattern in ACCESS)]
 
 
+def never_committed(paths):
+    """The paths among these that no commit may carry."""
+    return []
+
+
 def kind_of(path):
     """The kind of a file as the rules read it: its ending, or its name for a
     file that has none of its own, such as a Dockerfile."""

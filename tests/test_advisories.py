@@ -16,7 +16,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ADVISORIES = ROOT / "werkzeug" / "haken" / "advisories.txt"
-# Every lock file git tracks: the fetch program has one of its own, which can
+# Every lock file in this tree: the fetch program has one of its own, which can
 # fall behind alone. The folder ziel/ holds build output and is left out.
 LOCKS = sorted(p for p in ROOT.rglob("Cargo.lock") if "ziel" not in p.relative_to(ROOT).parts)
 FIELDS = 6

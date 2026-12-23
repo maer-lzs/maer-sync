@@ -11,8 +11,6 @@ role or a person, and each such phrase must still occur somewhere. The
 fence finds names with the finder of the hooks (werkzeug/haken/rules.py),
 so the two cannot drift apart.
 """
-import importlib.util
-import os
 import pathlib
 import re
 import shutil
@@ -21,33 +19,13 @@ import sys
 import tempfile
 import unittest
 
-from tests import gitquery
+from tests import gitquery, hookrules
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAMES = ROOT / "tests" / "role-names.txt"
 ALLOWED = ROOT / "tests" / "role-names-allowed.txt"
-RULES = ROOT / "werkzeug" / "haken" / "rules.py"
 OWN_FILES = {"tests/role-names.txt", "tests/role-names-allowed.txt"}
 HEADER = re.compile(r"^\s*(//!?|#)\s*Copyright \(C\) \d{4} .+$")
-
-
-def load_rules():
-    """The rules of the hooks. Only a copy without a git tree skips, since
-    rules.py asks git for the top of the repository while it loads; in a git
-    tree a rules.py that does not load fails the fence."""
-    if not gitquery.is_a_checkout():
-        raise unittest.SkipTest("no git tree here, and rules.py asks git for the top of the repository")
-    spec = importlib.util.spec_from_file_location("haken_rules", RULES)
-    module = importlib.util.module_from_spec(spec)
-    here = os.getcwd()
-    try:
-        os.chdir(ROOT)
-        spec.loader.exec_module(module)
-    except (OSError, SystemExit) as error:
-        raise AssertionError(f"rules.py does not load in this git tree: {error}") from error
-    finally:
-        os.chdir(here)
-    return module
 
 
 def read_list(path):
@@ -59,6 +37,20 @@ def read_list(path):
     return entries
 
 
+def names_in(root, files, rules):
+    """Every line of these files that names a role, and every file that
+    cannot be read: what was not read is not clean."""
+    unreadable = gitquery.unreadable(root, files)
+    found, closed = list(unreadable), {line.split(": cannot be read")[0] for line in unreadable}
+    for name in files:
+        if name in closed:
+            continue
+        for number, line in enumerate((root / name).read_text(encoding="utf-8").splitlines(), 1):
+            if not HEADER.match(line) and rules.ROLES.search(rules.without_allowed(line)):
+                found.append(f"{name}:{number}")
+    return found
+
+
 class RoleNameTests(unittest.TestCase):
     def test_the_list_is_there_and_not_empty(self):
         self.assertTrue(NAMES.is_file(), "tests/role-names.txt is missing")
@@ -68,19 +60,17 @@ class RoleNameTests(unittest.TestCase):
         files = [f for f in gitquery.tracked()
                  if f not in OWN_FILES and not f.startswith("LICENSE")]
         self.assertGreater(len(files), 0, "no tracked file was read")
-        rules = load_rules()
-        found = []
-        for name in files:
-            try:
-                text = (ROOT / name).read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
-                continue
-            for number, line in enumerate(text.splitlines(), 1):
-                if HEADER.match(line):
-                    continue
-                if rules.ROLES.search(rules.without_allowed(line)):
-                    found.append(f"{name}:{number}")
-        self.assertEqual(found, [], "names of roles or people in tracked files")
+        self.assertEqual(names_in(ROOT, files, hookrules.load()), [], "names of roles or people in tracked files")
+
+    def test_a_line_with_a_name_and_a_file_that_cannot_be_read_are_named(self):
+        rules, name = hookrules.load(), read_list(NAMES)[0]
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            (root / "clean.txt").write_text(f"# Copyright (C) 2026 {name}\nnothing here\n", encoding="utf-8")
+            (root / "names.txt").write_text(f"nothing here\nasked by {name}\n", encoding="utf-8")
+            (root / "latin.txt").write_bytes(f"für {name}\n".encode("latin-1"))
+            found = names_in(root, ["clean.txt", "names.txt", "latin.txt", "gone.txt"], rules)
+        self.assertEqual([line.split(": ")[0] for line in found], ["latin.txt", "gone.txt", "names.txt:2"])
 
     def test_the_fence_finds_a_name_inside_an_identifier(self):
         # An underscore is a word character, so a name joined to another word
@@ -90,7 +80,7 @@ class RoleNameTests(unittest.TestCase):
         # word), and a name in capitals before a capitalised word. Letters
         # beyond ASCII change case as well.
         names = read_list(NAMES)
-        roles = load_rules().ROLES
+        roles = hookrules.load().ROLES
         missed = []
         for name in names:
             capital = name[:1].upper() + name[1:]
@@ -106,7 +96,7 @@ class RoleNameTests(unittest.TestCase):
         # A name that is part of a longer word is not a name: the fence stays
         # quiet on it, in plain letters and in letters beyond ASCII.
         names = read_list(NAMES)
-        roles = load_rules().ROLES
+        roles = hookrules.load().ROLES
         found = []
         for name in names:
             for form in ("x" + name + "y", "ü" + name, name + "ä", "é" + name):
@@ -128,12 +118,11 @@ class RoleNameTests(unittest.TestCase):
         # builds such a tree, runs one case of the fence in it with intact
         # lists (it must pass) and then without the list of allowed phrases
         # (it must fail, not skip).
-        if not gitquery.is_a_checkout():
-            self.skipTest("no git here, so no git tree can be built for the witness")
+        gitquery.need_git()
         case = "tests.test_role_names.RoleNameTests.test_the_fence_finds_a_name_inside_an_identifier"
         with tempfile.TemporaryDirectory() as work:
             copy = pathlib.Path(work)
-            for name in ("tests/__init__.py", "tests/gitquery.py", "tests/test_role_names.py",
+            for name in ("tests/__init__.py", "tests/gitquery.py", "tests/hookrules.py", "tests/test_role_names.py",
                          "tests/role-names.txt", "tests/role-names-allowed.txt",
                          "werkzeug/haken/rules.py", "werkzeug/haken/muster.txt"):
                 (copy / name).parent.mkdir(parents=True, exist_ok=True)
@@ -152,13 +141,8 @@ class RoleNameTests(unittest.TestCase):
 
     def test_every_allowed_phrase_still_occurs(self):
         files = [f for f in gitquery.tracked() if f not in OWN_FILES]
-        text = ""
-        for name in files:
-            try:
-                text += (ROOT / name).read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
-                continue
-        self.assertGreater(len(text), 0, "no tracked file was read")
+        self.assertEqual(gitquery.unreadable(ROOT, files), [], "files that cannot be searched for the phrases")
+        text = "\n".join((ROOT / name).read_text(encoding="utf-8") for name in files)
         stale = [p for p in read_list(ALLOWED) if p not in text]
         self.assertEqual(stale, [], "allowed phrases without a subject")
 

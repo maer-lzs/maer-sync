@@ -17,9 +17,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEYS = ("no-new-privileges:true", "pids_limit:")
 
 
-def service_block(name):
+def service_block(name, text=None):
     """The lines of one service, comments left out."""
-    lines = (ROOT / "compose.yaml").read_text(encoding="utf-8").splitlines()
+    if text is None:
+        text = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+    lines = text.splitlines()
     start = lines.index(f"  {name}:")
     block = []
     for line in lines[start + 1:]:
@@ -43,6 +45,12 @@ class ComposeTests(unittest.TestCase):
         self.assertIn("mem_limit:", block)
         missing = [k for k in KEYS if k not in block]
         self.assertEqual(missing, [])
+
+    def test_a_key_counts_only_in_its_own_service_and_outside_comments(self):
+        text = ("services:\n  one:\n    # pids_limit: 5\n    image: x\n"
+                "  two:\n    pids_limit: 5\n")
+        self.assertNotIn("pids_limit:", service_block("one", text))
+        self.assertIn("pids_limit:", service_block("two", text))
 
 
 if __name__ == "__main__":

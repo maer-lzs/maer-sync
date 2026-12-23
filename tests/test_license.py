@@ -26,6 +26,7 @@ Exemptions carry their reason at the entry, not in a list somewhere else. An
 exemption whose reason has to be reconstructed is an exemption nobody reviews.
 """
 import pathlib
+import tempfile
 import unittest
 
 from tests import gitquery
@@ -37,22 +38,16 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 #: and the opposite in every header.
 LICENCE_FILES = ("LICENSE", "LICENSE-ADDITIONAL-TERMS")
 
-#: Where source lives. Named positively, like the contract fence next door: a
-#: negative list would quietly read `.venv` once somebody installs one.
-#: Seit dem Rust-Zweig liegt Quelltext auch in `src`, und der Zaun muss ihn
-#: sehen: sonst faellt genau das Neue durch, und zwar still.
-# `vektoren` ist dabei, seit die Erzeuger dort liegen: ein Erzeuger IST
-# Quelltext, und eine Vektordatei ohne Erzeuger ist eine Behauptung. Die
-# JSON-Dateien daneben werden nicht eingesammelt (die Sammlung nimmt nur
-# .py, .rs, .sh und Dockerfile) und tragen ihre Ausnahme mit Grund.
-# `core`, `service` und `abdeckung` gingen am 24.09.2026 mit der Python-Fassung.
-# `abruf` since 25.11.2026: the fetch program of the catalog index, a package
-# of its own so its crates never enter the tree of the service.
+#: Where source lives. Named positively: a negative list would quietly read
+#: `.venv` once somebody installs one. `vektoren` is among them because a
+#: generator of vectors is source; the JSON files beside it are not gathered
+#: and carry an exemption with its reason. `abruf` is the fetch program, a
+#: package of its own.
 SOURCE_DIRS = ("tests", "src", "werkzeug", "vektoren", "abruf")
 
-#: Files at the root that are source too, each named on purpose.
-#: `.forgejo/workflows/ci.yml` since 20.12.2026: the CI run, which calls
-#: werkzeug/tor.sh and so belongs to the measurement.
+#: Files outside those folders, or without a suffix the collection knows,
+#: that are source too, each named on purpose. The workflow calls the gate,
+#: so it belongs to the measurement.
 ROOT_FILES = ("Dockerfile", "compose.yaml", "Cargo.toml", "abruf/Cargo.toml", ".forgejo/workflows/ci.yml")
 
 #: Exempt, each with the reason at the entry — not in a list elsewhere.
@@ -149,26 +144,48 @@ TERMS = "LICENSE-ADDITIONAL-TERMS"
 HEAD_LINES = 10
 
 
-def _sources():
+def _sources(root=ROOT):
     """Every file this repository calls its own, measured rather than listed."""
     found = []
     for directory in SOURCE_DIRS:
-        d = ROOT / directory
-        if not d.is_dir():
-            continue
-        # `*.py` UND `*.rs`: die Rust-Seite traegt denselben Kopf in ihrer
-        # Kommentarform. Wer hier nur eine Endung sammelt, prueft die andere
-        # nie und merkt es nicht.
-        # Endungen UND der Dockerfile-Name: wer hier nur sammelt, was er kennt,
-        # prueft das Neue nie und merkt es nicht.
-        for muster in ("*.py", "*.rs", "*.sh", "Dockerfile"):
-            found.extend(sorted(p for p in d.rglob(muster)
-                                if "__pycache__" not in p.parts and "ziel" not in p.parts))
-    for name in ROOT_FILES:
-        p = ROOT / name
-        if p.is_file():
-            found.append(p)
+        for pattern in ("*.py", "*.rs", "*.sh", "Dockerfile"):
+            found.extend(p for p in (root / directory).rglob(pattern)
+                         if "__pycache__" not in p.parts and "ziel" not in p.relative_to(root).parts)
+    found.extend(root / name for name in ROOT_FILES if (root / name).is_file())
     return sorted(set(found))
+
+
+def _head(path):
+    return path.read_text(encoding="utf-8").splitlines()[:HEAD_LINES]
+
+
+def header_faults(root=ROOT):
+    """What the headers of the sources lack. Unreadable is a finding, not a
+    skip: this copy can read its own files."""
+    found = []
+    for p in _sources(root):
+        name = p.relative_to(root).as_posix()
+        if name in EXEMPT:
+            continue
+        try:
+            head = _head(p)
+        except (OSError, UnicodeDecodeError) as error:
+            found.append(f"{name}: could not be read ({type(error).__name__})")
+            continue
+        for what, mark in (("an SPDX identifier", SPDX), ("a copyright holder", COPYRIGHT),
+                           ("the additional terms", TERMS)):
+            if not any(mark in line for line in head):
+                found.append(f"{name}: its header is missing {what}")
+    return found
+
+
+def undecided(tracked, root=ROOT):
+    """The tracked files that are neither checked for a header nor exempt, so
+    nothing says why they carry none."""
+    gathered = {p.relative_to(root).as_posix() for p in _sources(root)}
+    return sorted(name for name in tracked
+                  if name not in gathered and name not in EXEMPT
+                  and not any(name.startswith(prefix) for prefix in EXEMPT_UNDER))
 
 
 def _claims_a_licence():
@@ -186,11 +203,7 @@ def _claims_a_licence():
     would be a stand-in for the thing itself.
     """
     for p in _sources():
-        try:
-            kopf = p.read_text(encoding="utf-8").splitlines()[:HEAD_LINES]
-        except OSError:
-            continue
-        if any(SPDX in zeile for zeile in kopf):
+        if any(SPDX in line for line in _head(p)):
             return True
     return False
 
@@ -238,24 +251,27 @@ class EveryFileNamesItsLicence(unittest.TestCase):
                            "so its silence is not a result")
 
     def test_every_source_file_carries_a_complete_header(self):
-        ohne = []
-        for p in _sources():
-            rel = p.relative_to(ROOT).as_posix()
-            if rel in EXEMPT:
-                continue
-            # Unreadable is a finding, not a skip: this copy CAN read its own
-            # files, so a failure to is a fault, not an unanswerable question.
-            try:
-                kopf = p.read_text(encoding="utf-8").splitlines()[:HEAD_LINES]
-            except OSError as fehler:
-                ohne.append(f"{rel}: could not be read ({fehler.strerror})")
-                continue
-            for was, marke in (("an SPDX identifier", SPDX),
-                               ("a copyright holder", COPYRIGHT),
-                               ("the additional terms", TERMS)):
-                if not any(marke in zeile for zeile in kopf):
-                    ohne.append(f"{rel}: its header is missing {was}")
-        self.assertEqual([], ohne, "incomplete licence headers: " + "; ".join(ohne))
+        self.assertEqual([], header_faults(), "incomplete licence headers")
+
+    def test_a_header_that_lacks_a_promise_is_named(self):
+        whole = [f"# {COPYRIGHT} 2026 Somebody", f"# {SPDX}: GPL-3.0-or-later", f"# see {TERMS}"]
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            for path, lines in {"src/whole.rs": whole, "werkzeug/x/no_holder.sh": whole[1:],
+                                "tests/no_licence.py": whole[::2], "abruf/Dockerfile": whole[:2],
+                                "tests/late.py": ["#"] * HEAD_LINES + whole}.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+            (root / "tests" / "latin.py").write_bytes("# für\n".encode("latin-1"))
+            found = header_faults(root)
+        self.assertEqual(found, [
+            "abruf/Dockerfile: its header is missing the additional terms",
+            "tests/late.py: its header is missing an SPDX identifier",
+            "tests/late.py: its header is missing a copyright holder",
+            "tests/late.py: its header is missing the additional terms",
+            "tests/latin.py: could not be read (UnicodeDecodeError)",
+            "tests/no_licence.py: its header is missing an SPDX identifier",
+            "werkzeug/x/no_holder.sh: its header is missing a copyright holder"])
 
     def test_every_exemption_names_a_file_that_is_here(self):
         # The other direction, and the quiet one: an exemption for a file that
@@ -267,53 +283,27 @@ class EveryFileNamesItsLicence(unittest.TestCase):
         # its absence says nothing about the exemption.
         if not gitquery.is_a_checkout():
             raise unittest.SkipTest("not a checkout, so the repository's own files are not here")
-        verschwunden = sorted(name for name in EXEMPT if not (ROOT / name).exists())
-        self.assertEqual([], verschwunden,
-                         "exempted files that are not here any more: " + ", ".join(verschwunden))
+        names = gitquery.tracked()
+        gone = [name for name in EXEMPT if name not in names]
+        gone += [prefix for prefix in EXEMPT_UNDER if not any(name.startswith(prefix) for name in names)]
+        self.assertEqual([], gone, "exemptions without a tracked file")
 
-    def test_nothing_in_the_repository_falls_out_silently(self):
-        """The hole this case closes, found by the reviewer and not by me.
+    def test_every_tracked_file_is_checked_or_exempt(self):
+        """An unseen file is an exemption with no entry at all, so a new kind
+        of file has to be decided about. This asks what is TRACKED, over the
+        whole repository: the case speaks at `git add` and not before."""
+        self.assertEqual([], undecided(gitquery.tracked()),
+                         "tracked files that are neither checked for a header nor exempt")
 
-        `_sources()` gathers `*.py` and three files at the root. Everything
-        else inside a source directory is neither checked NOR exempt: it
-        simply is not seen, so it carries no header and nobody says why.
-        `tests/vectors/noise-nk.json` had been sitting in exactly that gap
-        since it was added, and the fence stayed green over it.
-
-        That is the fence's own doctrine turned against itself: an exemption
-        carries its reason at the entry, and an unseen file is an exemption
-        with no entry at all. So every tracked file in a source directory
-        must be one or the other, and a new kind of file has to be decided
-        about rather than slipping past.
-
-        **The limit, and it is worth typing out because it surprised the
-        reviewer:** this asks git what is TRACKED. A file that has merely
-        been created is not seen at all, and a probe that only writes one
-        stays green until it is added. That is the right boundary for a
-        fence about what the repository publishes, and it means the case
-        speaks at `git add` and not before.
-        """
-        if not gitquery.is_a_checkout():
-            raise unittest.SkipTest("not a checkout, so what is tracked cannot be asked")
-        gathered = {p.relative_to(ROOT).as_posix() for p in _sources()}
-        # Ueber das GANZE Repo, nicht nur ueber die Quellverzeichnisse. Die
-        # frueheste Fassung fragte nur innerhalb von SOURCE_DIRS, und genau
-        # daneben ist der Rust-Zweig entstanden: Cargo.toml, Cargo.lock, zwei
-        # Verzeichnisse und vier Vektordateien lagen ausserhalb und fielen
-        # still durch, waehrend der Zaun gruen blieb. Dieselbe Klasse wie die,
-        # gegen die er gebaut wurde, nur eine Ebene weiter aussen.
-        unseen = sorted(
-            rel for rel in gitquery.tracked()
-            if rel not in gathered
-            and rel not in EXEMPT
-            and not any(rel.startswith(prefix) for prefix in EXEMPT_UNDER)
-            and "__pycache__" not in rel)
-        self.assertEqual([], unseen,
-                         "tracked files in a source directory that are neither checked "
-                         "nor exempt, so nothing says why they carry no header: "
-                         + ", ".join(unseen))
+    def test_a_file_nobody_decided_about_is_named(self):
+        known = ["tests/test_license.py", "README.md", "docs/setup.md", ".forgejo/workflows/ci.yml"]
+        new = ["Makefile", "abruf/notes.toml", "src/table.csv", "tests/vectors/new.json"]
+        self.assertEqual(undecided(known + new), new)
 
     def test_every_exemption_carries_a_reason(self):
-        ohne_grund = sorted(name for name, grund in {**EXEMPT, **EXEMPT_UNDER}.items() if not grund.strip())
-        self.assertEqual([], ohne_grund,
-                         "exemptions without a reason at the entry: " + ", ".join(ohne_grund))
+        bare = [name for name, reason in {**EXEMPT, **EXEMPT_UNDER}.items() if not reason.strip()]
+        self.assertEqual([], bare, "exemptions without a reason at the entry")
+
+
+if __name__ == "__main__":
+    unittest.main()
