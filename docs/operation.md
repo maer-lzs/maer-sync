@@ -129,10 +129,10 @@ left none of their text (the `VACUUM` was run through the SQLite of Python).
 counted, in the backup `account-remove` makes, and in a folder put aside for a
 way back. Delete those by hand when you no longer need them.
 
-**A command that was killed can leave files that are no backup:** an empty
-`….before-remove-….sqlite`, or a file with `.im-entstehen-` in its name. Delete
-them; the second kind may hold documents, and so may a folder `maer-probe-…` in
-the directory for temporary files.
+**A command that was killed can leave a file that is no backup,** with
+`.im-entstehen-` in its name. Delete it; it may hold documents, and so may a
+folder `maer-probe-…` in the directory for temporary files. An empty
+`….before-remove-….sqlite` comes from an older build; delete it too.
 
 ## Knowing which build is running
 

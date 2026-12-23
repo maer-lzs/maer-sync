@@ -128,10 +128,10 @@ Wege ließen nichts von ihrem Text übrig (das `VACUUM` lief über das SQLite vo
 in der Sicherung, die `account-remove` anlegt, und in einem Ordner, der für einen Rückweg
 beiseitegelegt wurde. Lösch sie von Hand, wenn du sie nicht mehr brauchst.
 
-**Ein hart abgebrochener Befehl kann Dateien liegen lassen, die keine Sicherung sind:**
-eine leere `….before-remove-….sqlite` oder eine Datei mit `.im-entstehen-` im Namen.
-Lösch sie; die zweite Art kann Dokumente enthalten, ebenso ein Ordner `maer-probe-…` im
-Verzeichnis für temporäre Dateien.
+**Ein hart abgebrochener Befehl kann eine Datei liegen lassen, die keine Sicherung ist,**
+mit `.im-entstehen-` im Namen. Lösch sie; sie kann Dokumente enthalten, ebenso ein Ordner
+`maer-probe-…` im Verzeichnis für temporäre Dateien. Eine leere
+`….before-remove-….sqlite` stammt von einem älteren Build; lösch auch sie.
 
 ## Wissen, welcher Build läuft
 
