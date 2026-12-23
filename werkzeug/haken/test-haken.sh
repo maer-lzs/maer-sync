@@ -7,8 +7,9 @@
 # test-haken.sh: the witnesses of the commit and push hooks. Builds a
 # throwaway repository with a bare origin, wires the hooks of this tree into
 # it, and for every rule makes one case the hooks must refuse and one they
-# must let through. Prints one line per case; exits non-zero when any case
-# goes the wrong way or could not be run.
+# must let through. A refusal is named with its reason, and one for another
+# reason counts as a failure. Prints one line per case; exits non-zero when
+# any case goes the wrong way or could not be run.
 set -u
 HAKEN="$(cd "$(dirname "$0")" && pwd)"
 SOURCE="$(cd "$HAKEN/../.." && pwd)"
@@ -46,6 +47,10 @@ printf '[[package]]\nname = "serde"\nversion = "1.0.0"\n' > Cargo.lock
 echo "base" > docs/base.md
 # Build output and the log of a failed run stay out of the tree, as in this repository.
 printf 'ziel/\n' > .gitignore
+# The run of push.sh is werkzeug/tor.sh of the tree it pushes. The one here
+# does what RUN says, and what it prints is the log.
+printf '#!/bin/bash\nbash -c "$RUN" > "$1" 2>&1; rc=$?\n: > "$1.gate"\nexit $rc\n' > werkzeug/tor.sh
+chmod 755 werkzeug/tor.sh
 "$GIT" add -A && "$GIT" commit -q -m "Base of the witness repository" --no-verify
 "$GIT" push -q origin dev --no-verify
 "$GIT" branch -q main && "$GIT" push -q origin main --no-verify
@@ -53,9 +58,16 @@ printf 'ziel/\n' > .gitignore
 
 failures=0
 cases=0
+# verdict <want> <got> <name>: a wanted refusal is written refuse:<reason>, and
+# the reason has to stand in what the hooks said.
 verdict() {
-    local want="$1" got="$2" name="$3"
+    local want="$1" got="$2" name="$3" reason
     cases=$((cases + 1))
+    case "$want" in
+        refuse:?*) reason="${want#refuse:}"
+            [ "$got" != refuse ] || ! grep -qF -e "$reason" "$WORK/err" || got="$want" ;;
+        refuse|refuse:) got="$got, and the case names no reason" ;;
+    esac
     if [ "$got" = "$want" ]; then
         echo "ok   $want  $name"
     else
@@ -64,7 +76,7 @@ verdict() {
     fi
 }
 
-# expect <refuse|pass> <name> <file> <content> <message>: append, stage, commit.
+# expect <refuse:reason|pass> <name> <file> <content> <message>: append, stage, commit.
 expect() {
     local want="$1" name="$2" file="$3" content="$4" message="$5" got
     mkdir -p "$(dirname "$file")"
@@ -76,39 +88,39 @@ expect() {
 }
 
 # --- The commit message
-expect refuse "M1 message names a role"            docs/a.md "one" "The $ROLE session adds a line"
-expect refuse "M2 message names a role in capitals" docs/a.md "two" "The $ROLE_UPPER review adds a line"
-expect refuse "M2 message names a role inside a compound" docs/a.md "three" "A $ROLE-built row"
-expect refuse "M2 message names a role inside an identifier" docs/a.md "four" "Move ${ROLE_UPPER}_FIXTURES to the tests"
+expect "refuse:names a role" "M1 message names a role"            docs/a.md "one" "The $ROLE session adds a line"
+expect "refuse:names a role" "M2 message names a role in capitals" docs/a.md "two" "The $ROLE_UPPER review adds a line"
+expect "refuse:names a role" "M2 message names a role inside a compound" docs/a.md "three" "A $ROLE-built row"
+expect "refuse:names a role" "M2 message names a role inside an identifier" docs/a.md "four" "Move ${ROLE_UPPER}_FIXTURES to the tests"
 expect pass   "M2 message with a name inside a longer word" docs/a.md "five" "Keep x${ROLE}y as it is"
-expect refuse "M2 message names a role in camel case" docs/a.md "six" "Move app${ROLE_CAPITAL} to the tests"
+expect "refuse:names a role" "M2 message names a role in camel case" docs/a.md "six" "Move app${ROLE_CAPITAL} to the tests"
 expect pass   "M2 message with a name before a small letter" docs/a.md "seven" "Keep ${ROLE_CAPITAL}er as it is"
-expect refuse "M2 message names a role after an acronym" docs/a.md "eight" "Move XML${ROLE_CAPITAL} to the tests"
-expect refuse "M2 message names a role in capitals before a word" docs/a.md "nine" "Move ${ROLE_UPPER}Fixtures to the tests"
-expect refuse "M2 message names a role before a digit" docs/a.md "ten" "Move ${ROLE}2 to the tests"
+expect "refuse:names a role" "M2 message names a role after an acronym" docs/a.md "eight" "Move XML${ROLE_CAPITAL} to the tests"
+expect "refuse:names a role" "M2 message names a role in capitals before a word" docs/a.md "nine" "Move ${ROLE_UPPER}Fixtures to the tests"
+expect "refuse:names a role" "M2 message names a role before a digit" docs/a.md "ten" "Move ${ROLE}2 to the tests"
 expect pass   "M2 message with a name after an umlaut" docs/a.md "eleven" "Keep ü${ROLE} as it is"
 expect pass   "M2 message with a name before an umlaut" docs/a.md "twelve" "Keep ${ROLE}ä as it is"
-expect refuse "M3 message carries a trailer"        docs/b.md "one" $'Adds a line\n\nCo-Authored-By: Someone <a@b.c>'
-expect refuse "M3 message says generated with"      docs/b.md "two" $'Adds a line\n\nGenerated with a tool'
-expect refuse "M4 message names a channel code"     docs/b.md "three" "Builds K-EQ-13 in the sheet"
-expect refuse "M4 message names a hash"             docs/b.md "four" "Follows the order as in a2caecfd"
-expect refuse "M5 message cites a decision"         docs/c.md "one" "Entscheid A is built"
-expect refuse "M4 message names a work-order code"  docs/b.md "five" "Builds the reader of K3a-4"
-expect refuse "M4 message names a short order code" docs/b.md "six" "Takes in K3c and its fences"
-expect refuse "M5 message says decided"             docs/c.md "seven" "As decided, the catalog keeps version 6"
-expect refuse "M5 message names a decision"         docs/c.md "eight" "Keeps version 6 after the decision of the operator"
-expect refuse "M4 message names a code in brackets"  docs/b.md "seven" "Reads the licence as the app does (D4)"
-expect refuse "M4 message names a decision code"    docs/b.md "eight" "Keeps the rule of D4 in the reader"
+expect "refuse:attribution trailer" "M3 message carries a trailer"        docs/b.md "one" $'Adds a line\n\nCo-Authored-By: Someone <a@b.c>'
+expect "refuse:attribution trailer" "M3 message says generated with"      docs/b.md "two" $'Adds a line\n\nGenerated with a tool'
+expect "refuse:channel code or a hash" "M4 message names a channel code"     docs/b.md "three" "Builds K-EQ-13 in the sheet"
+expect "refuse:channel code or a hash" "M4 message names a hash"             docs/b.md "four" "Follows the order as in a2caecfd"
+expect "refuse:cites a decision" "M5 message cites a decision"         docs/c.md "one" "Entscheid A is built"
+expect "refuse:channel code or a hash" "M4 message names a work-order code"  docs/b.md "five" "Builds the reader of K3a-4"
+expect "refuse:channel code or a hash" "M4 message names a short order code" docs/b.md "six" "Takes in K3c and its fences"
+expect "refuse:cites a decision" "M5 message says decided"             docs/c.md "seven" "As decided, the catalog keeps version 6"
+expect "refuse:cites a decision" "M5 message names a decision"         docs/c.md "eight" "Keeps version 6 after the decision of the operator"
+expect "refuse:channel code or a hash" "M4 message names a code in brackets"  docs/b.md "seven" "Reads the licence as the app does (D4)"
+expect "refuse:channel code or a hash" "M4 message names a decision code"    docs/b.md "eight" "Keeps the rule of D4 in the reader"
 expect pass   "M8 message names protocols and hashes" docs/c.md "ten" "Speaks H2 and IPv6, reads UTF-8, hashes with SHA256"
 expect pass   "M8 message names a file format"      docs/c.md "nine" "Reads MP3 and FLAC titles, decides the order"
 expect pass   "M8 message names algorithms in brackets" docs/c.md "eleven" "Seals with the static key (X25519) and hashes it (SHA256)"
 expect pass   "M8 message names a codec in brackets" docs/c.md "twelve" "Plays the stream as it comes (MP3) or (H264)"
-expect refuse "M6 message carries a dash"           docs/c.md "two" "The store — one file"
-expect refuse "M7 message is German"                docs/c.md "three" "Die Sitzung wird nicht mehr gehalten"
+expect "refuse:carries a dash" "M6 message carries a dash"           docs/c.md "two" "The store — one file"
+expect "refuse:not English" "M7 message is German"                docs/c.md "three" "Die Sitzung wird nicht mehr gehalten"
 expect pass   "M8 English message"                  docs/c.md "four" "Keeps the session for one hour"
 expect pass   "M8 message names the app with its umlaut" docs/c.md "five" "Mär keeps the store"
 expect pass   "M8 message quotes a German sentence" docs/c.md "six" 'The reply said "Die Sitzung ist abgelaufen" before'
-expect refuse "M9 message carries an access value"  docs/c.md "thirteen" "$(printf 'Rotate a key\n\n%s' "$L_TOKEN")"
+expect "refuse:an access value" "M9 message carries an access value"  docs/c.md "thirteen" "$(printf 'Rotate a key\n\n%s' "$L_TOKEN")"
 expect pass   "M9 message names the token without a value" docs/c.md "fourteen" "Rotate the token of the service"
 
 # M10 to M17: the rules read the message git stores. Without an editor
@@ -127,12 +139,12 @@ printf 'Rotate a key\n\n# %s\n' "$L_TOKEN" > "$MSGFILE"
 printf 'a line\n' >> docs/c.md; "$GIT" add docs/c.md; "$GIT" commit -q --no-verify -F "$MSGFILE"
 verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^# api_key')" "M10 the lever: git stores a comment line given with -F"
 "$GIT" reset -q --hard origin/dev
-from_file refuse "M10 an access value in a comment line with -F" docs/c.md "$(printf 'Rotate a key\n\n# %s' "$L_TOKEN")"
-from_file refuse "M13 a role in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The %s session' "$ROLE")"
-from_file refuse "M14 a channel code in a comment line with -F" docs/c.md "$(printf 'Keep the session\n\n# Builds K-EQ-13')"
-from_file refuse "M15 a decision in a comment line with -F"     docs/c.md "$(printf 'Keep the session\n\n# As decided')"
-from_file refuse "M16 a dash in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The store \342\200\224 one file')"
-from_file refuse "M17 German in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# Die Sitzung wird nicht mehr gehalten')"
+from_file "refuse:an access value" "M10 an access value in a comment line with -F" docs/c.md "$(printf 'Rotate a key\n\n# %s' "$L_TOKEN")"
+from_file "refuse:names a role" "M13 a role in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The %s session' "$ROLE")"
+from_file "refuse:channel code" "M14 a channel code in a comment line with -F" docs/c.md "$(printf 'Keep the session\n\n# Builds K-EQ-13')"
+from_file "refuse:cites a decision" "M15 a decision in a comment line with -F"     docs/c.md "$(printf 'Keep the session\n\n# As decided')"
+from_file "refuse:carries a dash" "M16 a dash in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The store \342\200\224 one file')"
+from_file "refuse:not English" "M17 German in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# Die Sitzung wird nicht mehr gehalten')"
 
 # M12, M10b: in the editor the template of git is no message. An editor that
 # writes a subject above it stands in for a person.
@@ -156,57 +168,57 @@ verdict 0 "$("$GIT" cat-file commit HEAD | grep -c 'api_key')" "M10b the lever: 
 
 # --- The index
 "$GIT" config user.email someone@example.com
-expect refuse "I1 another author"                   docs/d.md "one" "A line by someone else"
+expect "refuse:the author is not" "I1 another author"                   docs/d.md "one" "A line by someone else"
 "$GIT" config user.email lzs@noreply.codeberg.org
-expect refuse "I1 the former address of the author" docs/d.md "two" "A line by the former address"
+expect "refuse:the author is not" "I1 the former address of the author" docs/d.md "two" "A line by the former address"
 "$GIT" config user.email "$AUTHOR_MAIL"
 expect pass   "I2 the agreed author"                docs/d.md "three" "A line by the agreed author"
-expect refuse "I3 a token in a Rust line"           src/a.rs 'let token = "abcdef0123456789abcdef0123";' "A constant in the source"
-expect refuse "I3 a hex key in a Rust constant"     src/b.rs 'const KEY: &str = "0123456789abcdef0123456789abcdef";' "A constant in the source"
+expect "refuse:an access value" "I3 a token in a Rust line"           src/a.rs 'let token = "abcdef0123456789abcdef0123";' "A constant in the source"
+expect "refuse:an access value" "I3 a hex key in a Rust constant"     src/b.rs 'const KEY: &str = "0123456789abcdef0123456789abcdef";' "A constant in the source"
 expect pass   "I3 the digest line of the contract" src/contract.rs 'pub const DIGEST: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97d5ffdf98e8ad6c1e8c5d54f7";' "The contract moves its digest"
-expect refuse "I3 the digest line in another file" src/vertrag.rs 'pub const DIGEST: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97d5ffdf98e8ad6c1e8c5d54f7";' "A digest elsewhere"
-expect refuse "I3 another constant of the contract file" src/contract.rs 'pub const ANDERS: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97d5ffdf98e8ad6c1e8c5d54f7";' "Another constant"
-expect refuse "I3 the digest line with something behind it" src/contract.rs 'pub const DIGEST: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97d5ffdf98e8ad6c1e8c5d54f7"; const KEY: &str = "0123456789abcdef0123456789abcdef";' "The digest and more"
-expect refuse "I3 the digest line with a short digest" src/contract.rs 'pub const DIGEST: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97";' "A digest of another length"
+expect "refuse:an access value" "I3 the digest line in another file" src/vertrag.rs 'pub const DIGEST: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97d5ffdf98e8ad6c1e8c5d54f7";' "A digest elsewhere"
+expect "refuse:an access value" "I3 another constant of the contract file" src/contract.rs 'pub const ANDERS: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97d5ffdf98e8ad6c1e8c5d54f7";' "Another constant"
+expect "refuse:an access value" "I3 the digest line with something behind it" src/contract.rs 'pub const DIGEST: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97d5ffdf98e8ad6c1e8c5d54f7"; const KEY: &str = "0123456789abcdef0123456789abcdef";' "The digest and more"
+expect "refuse:an access value" "I3 the digest line with a short digest" src/contract.rs 'pub const DIGEST: &str = "109620ba364d1ff50d8e121c7da6c97516e71e97";' "A digest of another length"
 expect pass   "I3 a checksum line of the lock file" Cargo.lock 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "A crate is taken in"
 expect pass   "I3 a checksum line of the lock file of the fetch program" abruf/Cargo.lock 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "A crate is taken in"
-expect refuse "I3 a checksum line in another file" src/lock.rs 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "A checksum elsewhere"
-expect refuse "I3 a checksum line with something behind it" Cargo.lock 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99" # "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "A checksum and more"
-expect refuse "I3 a checksum of another length" Cargo.lock 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1"' "A checksum of another length"
+expect "refuse:an access value" "I3 a checksum line in another file" src/lock.rs 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "A checksum elsewhere"
+expect "refuse:an access value" "I3 a checksum line with something behind it" Cargo.lock 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99" # "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "A checksum and more"
+expect "refuse:an access value" "I3 a checksum of another length" Cargo.lock 'checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1"' "A checksum of another length"
 expect pass   "I3 a key field of the hybrid vectors" vektoren/noise-nkhfs.json '   "resp_static": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",' "The hybrid vectors are taken in"
 expect pass   "I3 a message field of the hybrid vectors" vektoren/noise-nkhfs.json '     "ciphertext": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"' "The hybrid vectors are taken in"
-expect refuse "I3 a vector field in another file" vektoren/andere.json '   "resp_static": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",' "A vector field elsewhere"
-expect refuse "I3 a field the vectors do not have" vektoren/noise-nkhfs.json '   "api_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",' "A foreign field in the vectors"
-expect refuse "I3 a vector field with something behind it" vektoren/noise-nkhfs.json '   "resp_static": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "key": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"' "Two values on one line"
-expect refuse "I3 a vector field in capitals" vektoren/noise-nkhfs.json '   "resp_static": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",' "Capital hex is not how the vectors are written"
-expect refuse "I3 another key of the lock file with a hash" Cargo.lock 'secret = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "Another key"
-expect refuse "I3 an authorization value"           docs/e.md "Authorization: Bearer abcdef0123456789" "A line in the docs"
+expect "refuse:an access value" "I3 a vector field in another file" vektoren/andere.json '   "resp_static": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",' "A vector field elsewhere"
+expect "refuse:an access value" "I3 a field the vectors do not have" vektoren/noise-nkhfs.json '   "api_token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",' "A foreign field in the vectors"
+expect "refuse:an access value" "I3 a vector field with something behind it" vektoren/noise-nkhfs.json '   "resp_static": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "key": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"' "Two values on one line"
+expect "refuse:an access value" "I3 a vector field in capitals" vektoren/noise-nkhfs.json '   "resp_static": "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",' "Capital hex is not how the vectors are written"
+expect "refuse:an access value" "I3 another key of the lock file with a hash" Cargo.lock 'secret = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"' "Another key"
+expect "refuse:an access value" "I3 an authorization value"           docs/e.md "Authorization: Bearer abcdef0123456789" "A line in the docs"
 expect pass   "I4 the name of a key without its value" src/c.rs 'let token_path = std::env::var("MAER_SYNC_KEY");' "A path in the source"
-expect refuse "I5 German line comment"              src/d.rs "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
-expect refuse "I5 German doc comment"               src/e.rs "/// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
-expect refuse "I5 German module comment"            src/f.rs "//! Die Sitzung wird nicht mehr gehalten" "A comment in the source"
+expect "refuse:not English" "I5 German line comment"              src/d.rs "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
+expect "refuse:not English" "I5 German doc comment"               src/e.rs "/// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
+expect "refuse:not English" "I5 German module comment"            src/f.rs "//! Die Sitzung wird nicht mehr gehalten" "A comment in the source"
 expect pass   "I6 English comment"                  src/g.rs "// The session ends after one hour" "A comment in the source"
-expect refuse "I7 comment names a role"             src/h.rs "// $ROLE_CAPITAL asked for this" "A comment in the source"
-expect refuse "I7 comment names a role inside an identifier" src/h.rs "// ${ROLE_UPPER}_FIXTURES hold the bytes" "A comment in the source"
+expect "refuse:names a role" "I7 comment names a role"             src/h.rs "// $ROLE_CAPITAL asked for this" "A comment in the source"
+expect "refuse:names a role" "I7 comment names a role inside an identifier" src/h.rs "// ${ROLE_UPPER}_FIXTURES hold the bytes" "A comment in the source"
 expect pass   "I7 comment with a name inside a longer word" src/h.rs "// keep x${ROLE}y as it is" "A comment in the source"
-expect refuse "I7 comment names a role in camel case" src/h.rs "// ${ROLE}Fixtures hold the bytes" "A comment in the source"
+expect "refuse:names a role" "I7 comment names a role in camel case" src/h.rs "// ${ROLE}Fixtures hold the bytes" "A comment in the source"
 expect pass   "I7 comment with a name before a small letter" src/h.rs "// keep ${ROLE_CAPITAL}er as it is" "A comment in the source"
-expect refuse "I7 comment names a role after an acronym" src/h.rs "// XML${ROLE_CAPITAL} holds the bytes" "A comment in the source"
-expect refuse "I7 comment names a role in capitals before a word" src/h.rs "// ${ROLE_UPPER}Fixtures hold the bytes" "A comment in the source"
-expect refuse "I7 comment names a role before a digit" src/h.rs "// ${ROLE}2 holds the bytes" "A comment in the source"
+expect "refuse:names a role" "I7 comment names a role after an acronym" src/h.rs "// XML${ROLE_CAPITAL} holds the bytes" "A comment in the source"
+expect "refuse:names a role" "I7 comment names a role in capitals before a word" src/h.rs "// ${ROLE_UPPER}Fixtures hold the bytes" "A comment in the source"
+expect "refuse:names a role" "I7 comment names a role before a digit" src/h.rs "// ${ROLE}2 holds the bytes" "A comment in the source"
 expect pass   "I7 comment with a name after an umlaut" src/h.rs "// keep ü${ROLE} as it is" "A comment in the source"
 expect pass   "I7 comment with a name before an umlaut" src/h.rs "// keep ${ROLE}ä as it is" "A comment in the source"
-expect refuse "I8 comment carries a dash"           src/i.rs "// The store — one file" "A comment in the source"
+expect "refuse:a comment carries a dash" "I8 comment carries a dash"           src/i.rs "// The store — one file" "A comment in the source"
 # The header is read from a file of this tree, so the witness carries no name.
 expect pass   "I9 licence header of a new file"     src/j.rs "$(head -4 "$SOURCE/src/main.rs")" "A new file with its header"
-expect refuse "I10 new markdown line with a dash"  docs/f.md "The store – one file" "A line in the docs"
+expect "refuse:a dash in a new markdown line" "I10 new markdown line with a dash"  docs/f.md "The store – one file" "A line in the docs"
 expect pass   "I10 new markdown line without a dash" docs/f.md "The store, one file" "A line in the docs"
 expect pass   "I11 German text in a string literal" src/k.rs 'const REPLY: &str = "Die Sitzung ist abgelaufen";' "A test vector in the source"
 
 # I18: paths with a space or an umlaut are read like any other path.
-expect refuse "I18 German comment in a path with a space"  "src/a b.rs" "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
-expect refuse "I18 German comment in a path with an umlaut" "src/märchen.rs" "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
-expect refuse "I18 access value in a path with a space"   "src/c d.rs" 'let token = "abcdef0123456789abcdef0123";' "A constant in the source"
+expect "refuse:not English" "I18 German comment in a path with a space"  "src/a b.rs" "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
+expect "refuse:not English" "I18 German comment in a path with an umlaut" "src/märchen.rs" "// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
+expect "refuse:an access value" "I18 access value in a path with a space"   "src/c d.rs" 'let token = "abcdef0123456789abcdef0123";' "A constant in the source"
 expect pass   "I18 English comment in a path with a space" "src/e f.rs" "// The session ends after one hour" "A comment in the source"
 
 # I19: a pure rename carries no added line; a rename with a new line is read.
@@ -218,7 +230,7 @@ verdict pass "$got" "I19 pure rename of a file with an older German comment"
 printf '// Die neue Zeile wird nicht mehr gezeigt\n' >> src/neu.rs && "$GIT" add src/neu.rs
 "$GIT" mv src/neu.rs src/weiter.rs
 if "$GIT" commit -q -m "Moves the file again and adds a line" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "I19 rename with a new German comment"
+verdict "refuse:not English" "$got" "I19 rename with a new German comment"
 "$GIT" reset -q --hard origin/dev
 
 # lever <status letter> <name>: the staged change really has that status, so a
@@ -236,7 +248,7 @@ mkdir -p src && printf '// Die Zeile ist hier nur Text\nfn a() {}\n' > src/daten
 "$GIT" mv src/daten.txt src/geheim.rs
 lever R "I20 rename to a new ending"
 if "$GIT" commit -q -m "Turns the text into source" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "I20 rename to a new ending carries an old German line into a comment"
+verdict "refuse:not English" "$got" "I20 rename to a new ending carries an old German line into a comment"
 "$GIT" reset -q --hard origin/dev
 mkdir -p src && printf '// Die Zeile ist hier nur Text\nfn a() {}\n' > src/daten.txt
 "$GIT" add src/daten.txt && "$GIT" commit -q -m "A text file" --no-verify
@@ -252,7 +264,7 @@ mkdir -p docs && printf 'plain\n' > docs/wechsel.md
 rm docs/wechsel.md && ln -s 'The store – one file' docs/wechsel.md && "$GIT" add docs/wechsel.md
 lever T "I21 type change to a link with a dash"
 if "$GIT" commit -q -m "Turns the page into a link" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "I21 type change to a link whose target carries a dash"
+verdict "refuse:a dash in a new markdown" "$got" "I21 type change to a link whose target carries a dash"
 "$GIT" reset -q --hard origin/dev
 mkdir -p docs && printf 'plain\n' > docs/wechsel.md
 "$GIT" add docs/wechsel.md && "$GIT" commit -q -m "A plain page" --no-verify
@@ -263,13 +275,13 @@ verdict pass "$got" "I21 type change to a plain link"
 "$GIT" reset -q --hard origin/dev
 
 # I22: a file that a run leaves in a clone, whatever it holds.
-expect refuse "I22 the key file of the service"     identity.key "one" "Add a file"
-expect refuse "I22 a store in a folder"             data/maer-sync.sqlite "one" "Add a file"
+expect "refuse:never committed" "I22 the key file of the service"     identity.key "one" "Add a file"
+expect "refuse:never committed" "I22 a store in a folder"             data/maer-sync.sqlite "one" "Add a file"
 expect pass   "I22 a source file named after a key" src/key.rs "fn a() {}" "Add a file"
 
 # I12: a tree in a temporary path without the mark is refused.
 "$GIT" rm -q .wegwerf && "$GIT" commit -q -m "Drop the mark" --no-verify
-expect refuse "I12 tree in a temporary path without the mark" docs/g.md "one" "A line in a temporary tree"
+expect "refuse:temporary path" "I12 tree in a temporary path without the mark" docs/g.md "one" "A line in a temporary tree"
 "$GIT" reset -q --hard origin/dev
 
 # I13 and I14: what goes out is the index, not the working tree.
@@ -278,17 +290,17 @@ printf 'let token = "abcdef0123456789abcdef0123";\n' >> docs/h.md
 if "$GIT" commit -q -m "A clean line in the index" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
 verdict pass "$got" "I13 clean index, access value only in the working tree"
 "$GIT" reset -q --hard origin/dev
-mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/l.rs && "$GIT" add src/l.rs || { verdict refuse not-measured "I14 could not stage the file"; }
+mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/l.rs && "$GIT" add src/l.rs || { verdict measured not-measured "I14 could not stage the file"; }
 printf '// A clean line\n' > src/l.rs
 if "$GIT" commit -q -m "A line in the source" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "I14 access value in the index, cleaned in the working tree"
+verdict "refuse:an access value" "$got" "I14 access value in the index, cleaned in the working tree"
 "$GIT" reset -q --hard origin/dev
 
 # I15 and I16: the crates.
 printf '\n[[package]]\nname = "some-unlisted-crate"\nversion = "0.1.0"\n' >> Cargo.lock
 "$GIT" add Cargo.lock
 if "$GIT" commit -q -m "Adds a dependency" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "I15 a crate that is not on the list"
+verdict "refuse:a crate without approval" "$got" "I15 a crate that is not on the list"
 "$GIT" reset -q --hard origin/dev
 # Edited through a copy: in-place editing in sed takes different arguments on BSD and GNU.
 sed 's/version = "1.0.0"/version = "1.0.1"/' Cargo.lock > Cargo.lock.new && mv Cargo.lock.new Cargo.lock && "$GIT" add Cargo.lock
@@ -303,12 +315,12 @@ mkdir -p abruf && printf '[[package]]\nname = "serde"\nversion = "1.0.0"\n' > ab
 printf '\n[[package]]\nname = "some-unlisted-crate"\nversion = "0.1.0"\n' >> abruf/Cargo.lock
 "$GIT" add abruf/Cargo.lock
 if "$GIT" commit -q -m "Adds a dependency to the fetch program" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "I15b a crate of the fetch program that is not on the list"
+verdict "refuse:a crate without approval in abruf/" "$got" "I15b a crate of the fetch program that is not on the list"
 "$GIT" reset -q --hard origin/dev
 printf '[package]\nname = "maer-sync-abruf"\nversion = "0.1.0"\n\n[dependencies]\nsome-unlisted-crate = "0.1"\n' > abruf/Cargo.toml
 "$GIT" add abruf/Cargo.toml
 if "$GIT" commit -q -m "Names a dependency of the fetch program" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "I15b a dependency of the fetch program that is not on the list"
+verdict "refuse:a crate without approval in abruf/" "$got" "I15b a dependency of the fetch program that is not on the list"
 "$GIT" reset -q --hard origin/dev
 sed 's/version = "1.0.0"/version = "1.0.1"/' abruf/Cargo.lock > abruf/Cargo.lock.new && mv abruf/Cargo.lock.new abruf/Cargo.lock && "$GIT" add abruf/Cargo.lock
 if "$GIT" commit -q -m "Moves a dependency of the fetch program to its next version" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
@@ -324,43 +336,42 @@ verdict pass "$got" "I17 an unchanged older comment does not refuse"
 "$GIT" reset -q --hard origin/dev
 
 # --- The push
-# The run is replaced in the witnesses: PUSH_RUN prints the count of cases
-# and ends with the result of the run.
-green='echo cases=5; exit 0'
+green='echo "cases in all: 5"'
 "$GIT" commit -q --allow-empty -m "A commit to push"
 plain_push() {
     if "$GIT" push -q "$@" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
 }
-verdict refuse "$(plain_push origin dev)" "P1 bare push without the script"
-verdict refuse "$(LAUF_PUSH=1 plain_push elsewhere dev)" "P2 push to another remote"
-verdict refuse "$(LAUF_PUSH=1 plain_push origin HEAD:refs/heads/main)" "P3 push to main"
+verdict "refuse:push only through" "$(plain_push origin dev)" "P1 bare push without the script"
+verdict "refuse:only to origin" "$(LAUF_PUSH=1 plain_push elsewhere dev)" "P2 push to another remote"
+verdict "refuse:main moves only" "$(LAUF_PUSH=1 plain_push origin HEAD:refs/heads/main)" "P3 push to main"
 "$GIT" tag -a -m "A tag" v9.9.9
-verdict refuse "$(LAUF_PUSH=1 plain_push origin v9.9.9)" "P4 push of a tag"
-verdict refuse "$(LAUF_PUSH=1 plain_push origin :refs/heads/main)" "P5 deletion of a branch"
+verdict "refuse:no tag" "$(LAUF_PUSH=1 plain_push origin v9.9.9)" "P4 push of a tag"
+verdict "refuse:no deletion" "$(LAUF_PUSH=1 plain_push origin :refs/heads/main)" "P5 deletion of a branch"
 "$GIT" push -q origin dev --no-verify
 "$GIT" reset -q --hard HEAD~1
 "$GIT" commit -q --allow-empty -m "Another history" --no-verify
-verdict refuse "$(LAUF_PUSH=1 plain_push --force origin HEAD:refs/heads/dev)" "P6 push that is no fast forward"
+verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin HEAD:refs/heads/dev)" "P6 push that is no fast forward"
 "$GIT" fetch -q origin
 "$GIT" reset -q --hard origin/dev
 "$GIT" commit -q --allow-empty -m "A commit to push"
 
 run_push() {
-    if PUSH_RUN="$1" "$PUSH" dev >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
+    if RUN="$1" "$PUSH" dev >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
 }
 verdict pass   "$(run_push "$green")" "P7 push of dev after a green run"
 "$GIT" fetch -q origin
 [ "$("$GIT" rev-parse origin/dev 2>/dev/null)" = "$("$GIT" rev-parse dev)" ] && got=pass || got=refuse
 verdict pass "$got" "P7 the remote holds the measured commit"
 "$GIT" commit -q --allow-empty -m "Another commit to push"
-verdict refuse "$(LAUF_PUSH=1 plain_push origin dev)" "P8 push without the note of a run"
-verdict refuse "$(run_push 'echo cases=5; exit 1')" "P8 push after a red run"
-verdict refuse "$(run_push 'echo cases=0; exit 0')" "P8 push after a run with no cases"
+verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 push without the note of a run"
+verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 5"; exit 1')" "P8 push after a red run"
+verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 0"')" "P8 push after a run with no cases"
+verdict "refuse:the run is not green" "$(run_push 'echo done')" "P8 push after a run that names no count"
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=0000000000000000000000000000000000000000" HEAD
-verdict refuse "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note for another tree"
+verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 note for another tree"
 "$GIT" reset -q --hard origin/dev
 printf 'one\n' > docs/i.md && "$GIT" add docs/i.md && "$GIT" commit -q -m "Die Zeile wird nicht mehr gezeigt" --no-verify
-verdict refuse "$(run_push "$green")" "P9 a commit in the range breaks the rules of the message"
+verdict "refuse:the message is not English" "$(run_push "$green")" "P9 a commit in the range breaks the rules of the message"
 "$GIT" reset -q --hard origin/dev
 
 # P23, P24: push.sh reads the stored object, so a value in a header of its
@@ -371,12 +382,12 @@ P23="$(printf 'tree %s\nparent %s\nauthor %s <%s> %s\ncommitter %s <%s> %s\nx-no
     "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" "$L_TOKEN" | "$GIT" hash-object -t commit -w --stdin)"
 [ -n "$P23" ] || { echo "not measured: the commit of P23 cannot be written"; exit 2; }
 "$GIT" reset -q --hard "$P23"
-verdict refuse "$(run_push "$green")" "P23 a commit in the range carries an access value in a header"
+verdict "refuse:a header carries an access value" "$(run_push "$green")" "P23 a commit in the range carries an access value in a header"
 "$GIT" reset -q --hard origin/dev
 printf 'Rotate a key\n\n# %s\n' "$L_TOKEN" > "$WORK/message"
 printf 'one\n' > docs/p24.md && "$GIT" add docs/p24.md && "$GIT" commit -q --no-verify -F "$WORK/message"
 verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^# api_key')" "P24 the lever: the comment line is stored"
-verdict refuse "$(run_push "$green")" "P24 a commit past the hooks stored an access value in a comment line"
+verdict "refuse:the message carries an access value" "$(run_push "$green")" "P24 a commit past the hooks stored an access value in a comment line"
 "$GIT" reset -q --hard origin/dev
 
 # P25 to P28: push.sh reads the whole header line, its name too; a name that
@@ -390,7 +401,7 @@ header_push() {
         "$AUTHOR_NAME" "$AUTHOR_MAIL" "$stamp" "$line" | "$GIT" hash-object -t commit -w --stdin)"
     [ -n "$commit" ] || { echo "not measured: the commit of $case cannot be written"; exit 2; }
     "$GIT" reset -q --hard "$commit"
-    verdict refuse "$(run_push "$green")" "$case $what"
+    verdict "refuse:a header carries an access value" "$(run_push "$green")" "$case $what"
     if grep -qF "header 5" "$WORK/err" && ! grep -qF "$VALUE_Q" "$WORK/err"; then got=numbered; else got="not numbered"; fi
     verdict numbered "$got" "$case the refusal gives the header by its number, not the value"
     "$GIT" reset -q --hard origin/dev
@@ -415,7 +426,7 @@ rules_commit() {
 verdict pass "$(rules_commit)" "P29 the lever: with the patterns of muster.txt the commit passes"
 cp werkzeug/haken/muster.txt "$WORK/muster.saved" || { echo "not measured: the patterns cannot be saved"; exit 2; }
 echo "access zz-probe" >> werkzeug/haken/muster.txt
-verdict refuse "$(rules_commit)" "P29 a header name of plain form that meets a pattern"
+verdict "refuse:a header carries an access value" "$(rules_commit)" "P29 a header name of plain form that meets a pattern"
 if grep -qF "header 5" "$WORK/err" && ! grep -qF "zz-probe" "$WORK/err"; then got=numbered; else got="not numbered"; fi
 verdict numbered "$got" "P29 the refusal gives that header by its number, not its name"
 cp "$WORK/muster.saved" werkzeug/haken/muster.txt
@@ -429,13 +440,13 @@ old="$("$GIT" rev-parse HEAD)"
 "$GIT" commit -q --allow-empty -m "A commit after the measurement"
 if printf 'refs/heads/dev %s refs/heads/dev %s\n' "$old" "$("$GIT" rev-parse origin/dev)" \
     | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "P10 the local ref no longer points at the pushed commit"
+verdict "refuse:moved from" "$got" "P10 the local ref no longer points at the pushed commit"
 "$GIT" reset -q --hard origin/dev
 
 # P11: the script pushes the measured commit, not what the branch holds later.
 "$GIT" commit -q --allow-empty -m "The commit the run measures"
 measured="$("$GIT" rev-parse HEAD)"
-if PUSH_RUN="$green" PUSH_AFTER_RUN='git commit -q --allow-empty -m "A late commit" --no-verify' \
+if RUN="$green" PUSH_AFTER_RUN='git commit -q --allow-empty -m "A late commit" --no-verify' \
     "$PUSH" dev >/dev/null 2>"$WORK/err"; then :; fi
 "$GIT" fetch -q origin
 [ "$("$GIT" rev-parse origin/dev)" = "$measured" ] && got=pass || got=refuse
@@ -446,25 +457,25 @@ verdict pass "$got" "P11 the remote holds exactly the measured commit"
 # that are not committed refuses before any run.
 "$GIT" commit -q --allow-empty -m "A commit with a dirty tree behind it"
 printf 'not committed\n' >> docs/base.md
-verdict refuse "$(run_push "$green")" "P13 push from a tree with uncommitted changes"
+verdict "refuse:not committed" "$(run_push "$green")" "P13 push from a tree with uncommitted changes"
 printf 'untracked\n' > docs/untracked.md && "$GIT" checkout -q docs/base.md
-verdict refuse "$(run_push "$green")" "P13 push from a tree with an untracked file"
+verdict "refuse:not committed" "$(run_push "$green")" "P13 push from a tree with an untracked file"
 rm -f docs/untracked.md
 "$GIT" reset -q --hard origin/dev
 
 # P12: the notes only move forward. Without notes on the remote there is
 # nothing to move, and the case counts as not measured.
 if "$GIT" ls-remote --exit-code origin refs/notes/lauf >/dev/null 2>&1; then :; else
-    verdict refuse not-measured "P12 precondition: notes on the remote"
+    verdict measured not-measured "P12 precondition: notes on the remote"
 fi
-verdict refuse "$(LAUF_PUSH=1 plain_push origin :refs/notes/lauf)" "P12 deletion of the notes"
-verdict refuse "$(LAUF_PUSH=1 plain_push --force origin refs/notes/lauf~1:refs/notes/lauf)" "P12 notes moved back"
+verdict "refuse:no deletion" "$(LAUF_PUSH=1 plain_push origin :refs/notes/lauf)" "P12 deletion of the notes"
+verdict "refuse:no fast forward" "$(LAUF_PUSH=1 plain_push --force origin refs/notes/lauf~1:refs/notes/lauf)" "P12 notes moved back"
 
 # P14 to P16: a commit made in a clone without the hooks. The hooks are a
 # setting of the clone and do not travel with it; push.sh is the gate.
 "$GIT" config --unset core.hooksPath
 printf 'one\n' > docs/m.md && "$GIT" add docs/m.md && "$GIT" commit -q -m "A line from a clone without hooks"
-verdict refuse "$(run_push "$green")" "P14 push from a clone without the hooks"
+verdict "refuse:has no hooks" "$(run_push "$green")" "P14 push from a clone without the hooks"
 "$GIT" config core.hooksPath "$HAKEN"
 verdict pass "$(run_push "$green")" "P16 a clean commit made without the hooks passes once they are set"
 "$GIT" fetch -q origin
@@ -472,12 +483,12 @@ verdict pass "$(run_push "$green")" "P16 a clean commit made without the hooks p
 mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/p15.rs && "$GIT" add src/p15.rs
 "$GIT" commit -q -m "A constant in the source"
 "$GIT" config core.hooksPath "$HAKEN"
-verdict refuse "$(run_push "$green")" "P15 a commit with an access value made without the hooks"
+verdict "refuse:an access value" "$(run_push "$green")" "P15 a commit with an access value made without the hooks"
 "$GIT" reset -q --hard origin/dev
 "$GIT" config --unset core.hooksPath
 printf 'one\n' > docs/n.md && "$GIT" add docs/n.md && "$GIT" commit -q -m "A line by someone else" --author "Someone <someone@example.com>"
 "$GIT" config core.hooksPath "$HAKEN"
-verdict refuse "$(run_push "$green")" "P15 a commit by another author made without the hooks"
+verdict "refuse:the author is not" "$(run_push "$green")" "P15 a commit by another author made without the hooks"
 "$GIT" reset -q --hard origin/dev
 
 # P17 to P19: a clone under a throwaway path. Before a commit the hook asks
@@ -498,7 +509,7 @@ verdict pass "$(cat "$WORK/p17")" "P17 a made commit is read the same in a clone
     printf 'one\n' > docs/p18.md && "$GIT" add docs/p18.md
     if "$GIT" commit -q -m "A line in a throwaway clone" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
 ) > "$WORK/p18"
-verdict refuse "$(cat "$WORK/p18")" "P18 a commit in a throwaway clone without .wegwerf"
+verdict "refuse:temporary path" "$(cat "$WORK/p18")" "P18 a commit in a throwaway clone without .wegwerf"
 (
     cd "$WEG" || exit 2
     "$GIT" add .wegwerf
@@ -516,7 +527,7 @@ printf '#!/bin/sh\nexit 0\n' > "$NUR/pre-push" && chmod +x "$NUR/pre-push"
 "$GIT" config core.hooksPath "$NUR"
 mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/p20.rs && "$GIT" add src/p20.rs
 "$GIT" commit -q --no-verify -m "A constant in the source"
-verdict refuse "$(run_push "$green")" "P20 push.sh holds back a commit the push hook lets through"
+verdict "refuse:push.sh: commit" "$(run_push "$green")" "P20 push.sh holds back a commit the push hook lets through"
 "$GIT" reset -q --hard origin/dev
 printf 'one\n' > docs/p22.md && "$GIT" add docs/p22.md && "$GIT" commit -q -m "A clean line past a silent push hook"
 verdict pass "$(run_push "$green")" "P22 a clean commit passes push.sh with a silent push hook"
@@ -527,13 +538,11 @@ hook_alone() {
     local c; c="$("$GIT" rev-parse HEAD)"
     "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=$("$GIT" rev-parse "$c^{tree}")" "$c"
     if printf 'refs/heads/dev %s refs/heads/dev %s\n' "$c" "$("$GIT" rev-parse origin/dev)" \
-        | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then echo pass
-    elif grep -q "rules of the content" "$WORK/err"; then echo refuse
-    else echo "refuse-for-another-reason"; fi
+        | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then echo pass; else echo refuse; fi
 }
 mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/p21.rs && "$GIT" add src/p21.rs
 "$GIT" commit -q --no-verify -m "A constant in the source"
-verdict refuse "$(hook_alone)" "P21 the push hook alone holds back a commit with an access value"
+verdict "refuse:breaks the rules of the content" "$(hook_alone)" "P21 the push hook alone holds back a commit with an access value"
 "$GIT" reset -q --hard origin/dev
 printf 'one\n' > docs/p22b.md && "$GIT" add docs/p22b.md && "$GIT" commit -q -m "A clean line for the push hook alone"
 verdict pass "$(hook_alone)" "P22 a clean commit passes the push hook alone"
@@ -541,15 +550,15 @@ verdict pass "$(hook_alone)" "P22 a clean commit passes the push hook alone"
 
 # --- What the hooks cannot know
 mv tests/role-names.txt "$WORK/role-names.txt"
-expect refuse "N1 the list of names is missing"     docs/j.md "one" "A line without the list"
+expect "refuse:the list of names is missing" "N1 the list of names is missing"     docs/j.md "one" "A line without the list"
 mv "$WORK/role-names.txt" tests/role-names.txt
 printf 'one\n' > docs/k.md && "$GIT" add docs/k.md
 mkdir -p "$WORK/bin" && ln -sf "$GIT" "$WORK/bin/git"
 if env PATH="$WORK/bin:/usr/lib/git-core" "$GIT" commit -q -m "A line without python" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
-verdict refuse "$got" "N2 no python3 for the hooks"
+verdict "refuse:python3" "$got" "N2 no python3 for the hooks"
 "$GIT" reset -q --hard origin/dev
 "$GIT" commit -q --allow-empty -m "A commit with a broken build"
-verdict refuse "$(run_push 'echo build failed; exit 101')" "N3 the run did not build"
+verdict "refuse:the run is not green" "$(run_push 'echo build failed; exit 101')" "N3 the run did not build"
 "$GIT" reset -q --hard origin/dev
 
 echo "cases: $cases, failures: $failures"

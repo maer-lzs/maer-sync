@@ -10,8 +10,8 @@
 # server in this checkout, which
 # has to be exactly that commit, writes the note of the run, and pushes that commit
 # by its hash, so a later commit on the branch cannot ride along.
-# PUSH_RUN replaces the run and PUSH_AFTER_RUN runs a command after it; both
-# exist for the witnesses of the hooks (named limit).
+# PUSH_AFTER_RUN runs a command after the note is written; it exists for the
+# witnesses of the hooks.
 set -u
 branch="${1:-}"
 [ -n "$branch" ] || { echo "usage: werkzeug/push.sh <branch>" >&2; exit 2; }
@@ -44,31 +44,14 @@ done
 log="$(mktemp)"
 trap 'rm -f "$log" "$log.gate"' EXIT
 
-if [ -n "${PUSH_RUN:-}" ]; then
-    bash -c "$PUSH_RUN" > "$log" 2>&1; rc=$?
-    cases="$(sed -n 's/^cases=\([0-9][0-9]*\)$/\1/p' "$log" | tail -1)"
-else
-    run="$root"
-    rc=0
-    # The steps of the run live in werkzeug/tor.sh, which the CI run calls too.
-    ( cd "$run" && werkzeug/tor.sh "$log" ) || rc=1
-    rust="$(grep -E '^test result: ok\.' "$log" | sed -E 's/.* ok\. ([0-9]+) passed.*/\1/' | awk '{s+=$1} END {if (NR) print s}')"
-    grep -qE '^test result: FAILED' "$log" && rc=1
-    fences="$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' "$log" | tail -1)"
-    hook_cases="$(sed -n 's/^cases: \([0-9][0-9]*\), failures: 0$/\1/p' "$log" | tail -1)"
-    # The witnesses of the gate on the server end with a line of the same
-    # form, so they are counted from their own log.
-    cat "$log.gate" >> "$log"
-    gate_cases="$(sed -n 's/^cases: \([0-9][0-9]*\), failures: 0$/\1/p' "$log.gate" | tail -1)"
-    if [ -n "${rust:-}" ] && [ -n "${fences:-}" ] && [ -n "${hook_cases:-}" ] && [ -n "${gate_cases:-}" ]; then
-        cases=$((rust + fences + hook_cases + gate_cases))
-    else
-        cases=""; rc=1
-    fi
-fi
+# The gate counts what each of its steps measured, and names the count of all
+# in its last line only when every step is green.
+rc=0
+werkzeug/tor.sh "$log" || rc=1
+cases="$(sed -n 's/^cases in all: \([0-9][0-9]*\)$/\1/p' "$log" | tail -1)"
 tail -5 "$log"
 if [ "$rc" -ne 0 ] || [ -z "${cases:-}" ] || [ "$cases" -eq 0 ]; then
-    mkdir -p "$root/ziel" && cp "$log" "$root/ziel/push-last-run.log"
+    mkdir -p "$root/ziel" && cat "$log" "$log.gate" > "$root/ziel/push-last-run.log"
     echo "push.sh: the full log of the run is in ziel/push-last-run.log" >&2
     echo "push.sh: the run is not green at $(git rev-parse --short "$sha") (rc $rc, cases ${cases:-none}); nothing is pushed" >&2
     exit 1
