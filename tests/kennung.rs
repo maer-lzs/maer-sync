@@ -389,3 +389,31 @@ fn a_fingerprint_holds_no_letter_that_reads_like_another() {
     // the case would only show that the loop ran.
     assert!(gesehen.len() > 20, "nur {} verschiedene Zeichen gesehen", gesehen.len());
 }
+
+thread_local! {
+    /// Another program that has just made a new key and not yet said so.
+    static NEW_KEY: std::cell::RefCell<Option<(rusqlite::Connection, PathBuf, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+#[test]
+fn adopt_takes_the_key_that_lies_there_when_its_turn_comes() {
+    let w = Wegwerf::neu("adopt-beside");
+    let mut laden = w.laden();
+    open_identity(&mut laden, &w.schluessel()).expect("the first key");
+    let new: [u8; 32] = zufall(32).unwrap().try_into().unwrap();
+    let print = fingerprint(&public_of(&new)).unwrap();
+    let other = rusqlite::Connection::open(w.db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    NEW_KEY.with(|n| *n.borrow_mut() = Some((other, w.schluessel(), maer_sync::wege::base64(&new))));
+    laden.db.busy_handler(Some(|_| NEW_KEY.with(|n| match n.borrow_mut().take() {
+        Some((db, place, key)) => {
+            std::fs::write(place, key).unwrap();
+            db.execute_batch("COMMIT").unwrap();
+            true
+        }
+        None => false,
+    }))).unwrap();
+    assert_eq!(adopt(&mut laden, &w.schluessel()).expect("adopted").0, print);
+    assert_eq!(laden.remembered_key().unwrap(), Some(print));
+    open_identity(&mut laden, &w.schluessel()).expect("the service starts with it");
+}

@@ -204,6 +204,10 @@ fn identity_of(laden: &mut Store, pfad: &Path)
 /// `adopt` that made a key would be the silent replacement this file stands
 /// against.
 pub fn adopt(laden: &mut Store, pfad: &Path) -> Result<(String, Option<String>), RefusedToServe> {
+    alone(laden, |laden| take_over(laden, pfad))
+}
+
+fn take_over(laden: &mut Store, pfad: &Path) -> Result<(String, Option<String>), RefusedToServe> {
     let Some(privat) = read_key(pfad)? else {
         return Err(RefusedToServe(format!(
             "there is no key file at {} to adopt. To make a new identity, which every \

@@ -283,3 +283,19 @@ fn the_newest_versions_stay_when_their_number_gets_another_digit() {
         assert_eq!(s.scopes("anna", "stands").unwrap(), [(String::new(), n.to_string(), 1)]);
     }
 }
+
+#[test]
+fn a_name_somebody_takes_in_the_same_moment_is_said_to_be_taken() {
+    let path = wegwerf("same-name");
+    let _files = common::Files(path.clone().into());
+    let mut s = Store::open(&path, 10, None).unwrap();
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE; INSERT INTO accounts (owner, secret, made_at) VALUES ('anna', 'of the other', 1.0)").unwrap();
+    BESIDE.with(|b| *b.borrow_mut() = Some(other));
+    s.db.busy_handler(Some(|_| ends())).unwrap();
+    let said = s.create_account("anna", SECRET).unwrap_err().to_string();
+    assert!(!ends(), "it waited for the other one");
+    assert_eq!(said, "an account named 'anna' is already here");
+    let held: String = s.db.query_row("SELECT secret FROM accounts", [], |r| r.get(0)).unwrap();
+    assert_eq!(held, "of the other");
+}

@@ -676,17 +676,21 @@ impl Store {
         if owner.is_empty() {
             return Err(StoreError::Refused("an account has an owner".into()));
         }
+        let taken = || StoreError::Refused(format!("an account named '{owner}' is already here"));
         let da: Option<i64> = self.db
             .query_row("SELECT 1 FROM accounts WHERE owner=?1", params![owner], |r| r.get(0))
             .optional()?;
         if da.is_some() {
-            return Err(StoreError::Refused(format!("an account named '{owner}' is already here")));
+            return Err(taken());
         }
         let salz = crate::authorization::zufall(crate::authorization::SALT_BYTES)
             .map_err(StoreError::Refused)?;
         let form = crate::authorization::hash_secret(secret, &salz).map_err(StoreError::Refused)?;
-        self.db.execute("INSERT INTO accounts (owner, secret, made_at) VALUES (?1, ?2, ?3)",
-                        params![owner, form, crate::clock::seconds()])?;
+        // Somebody else may have laid it down since the look above.
+        let made = self.db.execute("INSERT INTO accounts (owner, secret, made_at) VALUES (?1, ?2, ?3) \
+                                    ON CONFLICT(owner) DO NOTHING",
+                                   params![owner, form, crate::clock::seconds()])?;
+        if made == 0 { return Err(taken()); }
         Ok(())
     }
 
