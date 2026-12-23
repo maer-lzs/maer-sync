@@ -75,10 +75,12 @@ Rust-Suiten allein, der Dienst und das Abrufprogramm:
     werkzeug/bau.sh test --offline
     werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
 
-**Ein Übersprung ist kein Bestehen, und der Lauf sagt, was was ist.** Ein Fall
-wird auf einem einfachen Wirt übersprungen und nennt seinen Grund: er liest
-einen Speicher, den der Python-Build angelegt hat, übergeben als
-`MAER_SYNC_PYTHON_DB`. Ohne einen solchen enthält er sich, statt zu bestehen.
+**Ein Übersprung ist kein Bestehen, und der Lauf zählt beide getrennt.** Was er
+als `ignored` zählt, sind Messungen von Hand, die ein einfacher Lauf mit Absicht
+auslässt. Sie stehen in den Tests als `#[ignore]` und laufen, wenn man sie
+verlangt:
+
+    werkzeug/bau.sh test --offline -- --ignored --nocapture
 
 ### 4. Auf den Wirt bringen
 

@@ -35,7 +35,7 @@ RUN set -eu; \
     case "$(uname -m)" in \
       x86_64)  ziel=x86_64-unknown-linux-musl;  schalter=CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS ;; \
       aarch64) ziel=aarch64-unknown-linux-musl; schalter=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS ;; \
-      *) echo "unbekannte Architektur $(uname -m)" >&2; exit 1 ;; \
+      *) echo "unknown architecture $(uname -m)" >&2; exit 1 ;; \
     esac; \
     env "$schalter=-C target-feature=+crt-static" cargo build --release --locked --target "$ziel"; \
     cp "$CARGO_TARGET_DIR/$ziel/release/maer-sync" /maer-sync; \

@@ -70,10 +70,11 @@ what is tracked, so an untracked file would pass unseen. A green run ends in
     werkzeug/bau.sh test --offline
     werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
 
-**A skip is not a pass, and the run says which is which.** One case is skipped
-on a plain host, and it names its reason: it reads a store that the Python
-build laid down, handed in as `MAER_SYNC_PYTHON_DB`. Without one it abstains
-instead of passing.
+**A skip is not a pass, and the run counts both apart.** What it counts as
+`ignored` are measurements by hand that a plain run leaves out on purpose.
+They stand in the tests as `#[ignore]` and run when asked for:
+
+    werkzeug/bau.sh test --offline -- --ignored --nocapture
 
 ### 4. Put it on the host
 
