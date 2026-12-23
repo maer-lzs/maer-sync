@@ -237,6 +237,21 @@ verdict "refused:the author" "$(push_result origin dev refs/notes/lauf)" "S5 ano
 fresh; add_line docs/s6.md "a line" "$(printf 'Add a line\n\nCo-Authored-By: Somebody <somebody@example.org>')"
 note green
 verdict "refused:a trailer" "$(push_result origin dev refs/notes/lauf)" "S6 an attribution trailer in the message"
+# Each form of a trailer, and what begins like one, through both.
+closing() {
+    local want="$1" line="$2" got branch="closing-$cases"
+    fresh; "$GIT" checkout -q -b "$branch"; add_line docs/s6.md "a clean line" "$(printf 'Add a line\n\n%s' "$line")"; note green
+    verdict "$want" "$(push_result origin "$branch" refs/notes/lauf)" "S6 the last line: $line"
+    if python3 -I "$HAKEN/rules.py" commit HEAD > /dev/null 2> "$WORK/out"; then got=accepted
+    elif grep -q "attribution trailer" "$WORK/out"; then got="refused:a trailer"; else got=other; fi
+    verdict "$want" "$got" "S6 rules.py: the last line: $line"
+}
+for line in "co-authored-by: Someone <a@example.org>" "Signed-off-by: Claude <a@example.org>" "Claude-Session: one" \
+    "Generated with [a tool](https://example.org)" "Generated with http://example.org" "generated with https://example.org" \
+    "* Generated with Claude"; do closing "refused:a trailer" "$line"; done
+for line in "Signed-off-by: Someone <a@example.org>" "Generated with care" "The rows are generated with [a tool]" "Name the co-authored-by line"; do
+    closing accepted "$line"
+done
 
 fresh
 verdict "refused:deletes dev" "$(push_result origin :dev)" "S7 the deletion of dev"
@@ -442,6 +457,7 @@ verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^x-note ')" "S30 the lever: 
 verdict 0 "$("$GIT" log -1 --format=%B HEAD | grep -c 'x-note')" "S30 the lever: its message does not"
 verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S30 an access value in a header of a new commit"
 verdict named "$(detail "header x-note")" "S30 the refusal names the header, not the value"
+verdict 1 "$(grep -c "header x-note *$" "$WORK/out")" "S30 the refusal gives the name of the header alone"
 
 fresh
 S31="$(raw_tag s31 "$("$GIT" rev-parse origin/dev)" "A release" "x-note $L_TOKEN")"
@@ -621,6 +637,13 @@ kind=final result=red cases=3 tree=$("$GIT" rev-parse "HEAD^{tree}")" HEAD
 verdict "refused:no note of a green run" "$(push_result origin dev refs/notes/lauf)" "S45 a green line for another tree beside a red one for this"
 note green; "$GIT" notes --ref=lauf append -m "kind=final result=red cases=3 tree=other" HEAD
 verdict accepted "$(push_result origin dev refs/notes/lauf)" "S45 a green line for this tree beside a red one for another"
+
+# With many notes git keeps them in folders named after the first digits.
+fresh; add_line docs/s45.md "a line whose note lies in a folder"; note green; S45="$("$GIT" rev-parse HEAD)"
+inner="$(printf '100644 blob %s\t%s\n' "$("$GIT" notes --ref=lauf list "$S45")" "${S45:2}" | "$GIT" mktree)"
+outer="$(printf '040000 tree %s\t%s\n' "$inner" "${S45:0:2}" | "$GIT" mktree)"
+"$GIT" update-ref refs/notes/lauf "$("$GIT" commit-tree -p refs/notes/lauf -m "Notes in folders" "$outer")"
+verdict accepted "$(push_result origin dev refs/notes/lauf)" "S45 a note in a folder of the notes"
 
 # A note the server already holds counts for a branch that comes after it.
 fresh; add_line docs/s45.md "a line whose note went ahead"; note green
