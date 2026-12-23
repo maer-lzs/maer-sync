@@ -59,18 +59,18 @@ Prüf, was du gebaut hast, denn ein Binary sagt noch nichts über sich selbst
 
 ### 3. Die Tests laufen lassen, bevor du es irgendwohin trägst
 
-    werkzeug/bau.sh fetch --locked --manifest-path abruf/Cargo.toml
     werkzeug/vor-dem-commit.sh
 
-Die erste Zeile holt die Crates des Abrufprogramms, die Schritt 2 nicht
-gebraucht hat; der Lauf selbst ist ohne Netz und hält ohne sie an.
+Das führt `git add -A` aus und dann das ganze Tor, `werkzeug/tor.sh`: die
+Rust-Suiten des Dienstes und des Abrufprogramms, die Zäune des Repositorys, die
+Zeugen der Haken und die des Tors auf dem Server. Ein Push und der CI-Lauf
+nehmen dasselbe Tor. `git add -A` kommt mit Absicht zuerst: der Lizenz-Zaun
+fragt git, was verfolgt wird, also käme eine unverfolgte Datei ungesehen durch.
+Der erste Lauf braucht das Netz, für die Crates des Abrufprogramms.
 
-Die zweite führt `git add -A` aus, dann die Zäune des Repositorys, dann die
-Rust-Suiten des Dienstes und des Abrufprogramms, dann den Zeugen für die
-Weiterleitung der Meldungen, und hält bei Rot an. `git add -A` kommt mit Absicht zuerst: der
-Lizenz-Zaun fragt git, was verfolgt wird, also käme eine unverfolgte Datei
-ungesehen durch. Ein grüner Lauf endet mit `frei zum Committen.` Die
-Rust-Suiten allein, der Dienst und das Abrufprogramm:
+Ein grüner Lauf endet mit `clear to commit`. Ein roter endet mit `HOLD` und
+nennt die Datei, in der der ganze Lauf steht. Die Rust-Suiten allein, der
+Dienst und das Abrufprogramm:
 
     werkzeug/bau.sh test --offline
     werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml

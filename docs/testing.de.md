@@ -4,8 +4,8 @@ Wie du die Suiten laufen lässt, und was gemessen ist und was nicht. Zurück zur
 
 ## Die Tests laufen lassen
 
-    werkzeug/vor-dem-commit.sh          # before a commit: fences, both Rust suites, message forwarding
-    werkzeug/tor.sh <log>               # before a push: fences, both Rust suites, hooks and server gate
+    werkzeug/vor-dem-commit.sh          # adds the tree and runs the whole gate
+    werkzeug/tor.sh <log>               # the gate: both Rust suites, fences, hooks, server gate
     werkzeug/bau.sh test --offline      # the Rust suite of the service alone
     werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml   # the one of the fetch program
 

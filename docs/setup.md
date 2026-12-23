@@ -55,17 +55,18 @@ Check what you built, because a binary says nothing about itself yet (see
 
 ### 3. Run the tests before you carry it anywhere
 
-    werkzeug/bau.sh fetch --locked --manifest-path abruf/Cargo.toml
     werkzeug/vor-dem-commit.sh
 
-The first line fetches the crates of the fetch program, which step 2 did not
-need; the run itself is offline and stops without them.
+This runs `git add -A` and then the whole gate, `werkzeug/tor.sh`: the Rust
+suites of the service and of the fetch program, the repository fences, the
+witnesses of the hooks and those of the gate on the server. A push and the CI
+run take the same gate. `git add -A` comes first on purpose: the license fence
+asks git what is tracked, so an untracked file would pass unseen. The first run
+needs the network, for the crates of the fetch program.
 
-The second runs `git add -A`, then the repository fences, then the Rust suites
-of the service and of the fetch program, then the witness of the message
-forwarding, and stops on red. `git add -A` comes first on purpose: the license fence asks git
-what is tracked, so an untracked file would pass unseen. A green run ends in
-`frei zum Committen.` The Rust suites alone, the service and the fetch program:
+A green run ends in `clear to commit`. A red one ends in `HOLD` and names the
+file that holds the whole run. The Rust suites alone, the service and the fetch
+program:
 
     werkzeug/bau.sh test --offline
     werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
