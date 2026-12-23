@@ -7,6 +7,7 @@
 process. That the hooks ask them at all is witnessed over real commits by
 werkzeug/haken/test-haken.sh."""
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -55,7 +56,8 @@ class Tables(unittest.TestCase):
     def test_the_language_of_a_line(self):
         for text, german in (("Straße Öl", True), ("Mär and Öl", False), ("Öl", False), ('say "und nicht" here', False),
                              ("say „und nicht“ here", False), ("say “und nicht” here", False), ("DES and MIT here", False),
-                             ("UND NICHT", True), ("Und Nicht", True), ("A und nicht", True)):
+                             ("UND NICHT", True), ("Und Nicht", True), ("A und nicht", True), ("Ä und that", True),
+                             ("ZU and ZU here", False)):
             with self.subTest(text=text):
                 self.assertEqual(self.rules.is_german(text), german)
 
@@ -67,17 +69,20 @@ class Tables(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.rules.comments_of(path, "# one\nkey = 1 # two\n"),
                                  {**({1: "# one"} if alone else {}), **({2: "# two"} if behind else {})})
+        self.assertEqual(self.rules.comments_of("a.rs", "# one\n// two"), {2: "// two"})
+        self.assertEqual(self.rules.comments_of("a.py", "a = 1\n'two'\n"), {2: "'two'"})
 
     def test_where_a_hash_begins_a_comment(self):
         for line, comment in (("#!/bin/sh", None), ("  # a  ", "# a"), ("a#b", None), ("a # b", "# b"), ("a\t# b", "# b"), ('"a # b"', None),
                               ("'a # b'", None), ("'a' # b", "# b"), ("it's # b", "# b"), ('say "a # b', "# b"), ('"a\\" # b" # c', "# c"),
-                              ("'a\\' # b", "# b"), ("a \\# b", None), ("nothing", None), ("it's", None)):
+                              ("'a\\' # b", "# b"), ("a \\# b", None), ("nothing", None), ("it's", None),
+                              ("'a\\' b ' # c' # d", "# d"), ('"\\"" \' # a\' # b', "# b")):
             with self.subTest(line=line):
                 self.assertEqual(self.rules.hash_comment(line, True), comment)
 
     def test_the_comments_of_rust(self):
         for text, comments in (
-                ("a // b\nc", {1: "// b"}), ('"// a" // b', {1: "// b"}), ('"a\\"// b" // c', {1: "// c"}), ('r"a\\" // b', {1: "// b"}),
+                ("a // b\nc", {1: "// b"}), ("\n// a", {2: "// a"}), ('r"a"// b', {1: "// b"}), ("'r' // a", {1: "// a"}), ('"// a" // b', {1: "// b"}), ('"a\\"// b" // c', {1: "// c"}), ('r"a\\" // b', {1: "// b"}),
                 ('r#"a" // b"# // c', {1: "// c"}), ('br##"a"# // b"## // c', {1: "// c"}), ("'\"' // a", {1: "// a"}),
                 ("'\\'' // a", {1: "// a"}), ("/* a\nb */ c", {1: "/* a", 2: "b */"}), ("/* a /* b */ c\n*/ d // e", {1: "/* a /* b */ c", 2: "*/ // e"}),
                 ("/* a // b */ c", {1: "/* a // b */"}), ("/* a //* b */ c */ d", {1: "/* a //* b */ c */"}), ("/* a", {1: "/* a"}),
@@ -107,9 +112,50 @@ class Tables(unittest.TestCase):
                 ({"package": {"name": "own"}, "features": {"full": ["a"]}}, set())):
             with self.subTest(data=data):
                 self.assertEqual(self.rules.crates_of_table(data), names)
+        self.assertEqual(self.rules.crates_of_table({"dependencies": {"own-dependencies": "1"}}), {"own-dependencies"})
         with self.assertRaisesRegex(ValueError, "dependencies is no table"):
             self.rules.crates_of_table({"dependencies": 1})
         self.assertEqual(self.rules.OWN_CRATES, {"maer-sync", "maer-sync-abruf"})
+
+    def test_the_crates_of_a_lock_file(self):
+        text = f'name = "a"\nsource = "{self.rules.REGISTRY}"\nname = "b"\nsource = "git+c"\n# name = "d"\n name = "e"\n'
+        self.assertEqual(self.rules.crates_of_lock(text), {"a", "b", "one from git+c"})
+
+    def test_a_list_or_a_file_of_patterns_that_is_not_whole_ends_the_run(self):
+        read = self.rules.read_patterns
+        entries = lambda path: self.rules.read_list(path, "list")
+        for reader, text, says in ((entries, None, "the list is missing"), (entries, "", "the list is empty"), (entries, "# a\n\n", "the list is empty"),
+                                   (read, None, "the list of patterns is missing"), (read, "never a\n", "holds no access pattern"),
+                                   (read, "access a\n", "names no file that is never committed"), (read, "axess a\n", "a line of unknown kind"),
+                                   (read, "access (a\nnever b\n", "cannot be read"), (read, "access a\nnever (b\n", "cannot be read"),
+                                   (read, "access a\nnever b\nexcept c (d\n", "cannot be read")):
+            with self.subTest(text=text, says=says), tempfile.TemporaryDirectory() as work:
+                path = os.path.join(work, "a")
+                if text is not None:
+                    with open(path, "w", encoding="utf-8") as handle:
+                        handle.write(text)
+                with self.assertRaisesRegex(SystemExit, says):
+                    reader(path)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as whole:
+            whole.write("# a\n\n  \nb # a reason\nc d\n")
+            whole.flush()
+            self.assertEqual(entries(whole.name), ["b", "c d"])
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as whole:
+            whole.write("# a\n\naccess a b\nexcept c,d e f\nexempt g h i\nnever j\n")
+            whole.flush()
+            access, exceptions, exempt, never = read(whole.name)
+            self.assertEqual(([p.pattern for p in access], [(paths, p.pattern) for paths, p in exceptions], exempt, [p.pattern for p in never]),
+                             (["a b"], [({"c", "d"}, "e f")], {"g": "h i"}, ["j"]))
+            self.assertTrue(access[0].search("A B") and never[0].search("J") and not exceptions[0][1].search("E F"))
+
+    def test_only_the_head_of_a_file_carries_its_dash(self):
+        head = ["Mär — an audio player for self-hosted open ecosystems", "Copyright (C) 2026 Someone — Else",
+                "SPDX-License-Identifier: A — B", "Additional terms apply — see LICENSE-ADDITIONAL-TERMS"]
+        for mark in ("//", "//!", "#"):
+            for line in head:
+                with self.subTest(mark=mark, line=line):
+                    self.assertTrue(any(known.match(f"{mark} {line}") for known in self.rules.HEADER))
+                    self.assertFalse(any(known.match(f"{mark} so {line}") for known in self.rules.HEADER))
 
     def test_a_path_is_shown_on_one_line(self):
         for path, shown in (("a/ä b.md", "a/ä b.md"), ("a\nb", "'a\\nb'"), ("a\x7fb", "'a\\x7fb'"), ("ä\x1f", "'\\xe4\\x1f'")):
@@ -125,9 +171,10 @@ class Tables(unittest.TestCase):
         find = self.rules.NameFinder(["abc"]).search
         for text, found in (("abc", True), ("an abc.", True), ("xabc", False), ("abcx", False), ("xAbc", True), ("abcX", True), ("XMLAbc", True),
                             ("XABC", False), ("ABCXy", True), ("ABCX", False), ("ABCx", False), ("aBCd", False), ("abc1", True), ("1abc", True),
-                            ("xabc abc", True), ("Abcx", False), ("ÄAbc", True), ("XAbc", True), ("XAB", False), ("ABCXY", False), ("äABC", True)):
+                            ("xabc abc", True), ("Abcx", False), ("ÄAbc", True), ("XAbc", True), ("XAB", False), ("ABCXY", False), ("äABC", True), ("Xabc", False), ("ABCxy", False), ("abCX", False)):
             with self.subTest(text=text):
                 self.assertEqual(find(text), found)
+        self.assertFalse(self.rules.NameFinder(["a"]).search("XA"))
 
     def test_the_message_as_the_editor_leaves_it(self):
         scissors = self.rules.SCISSORS

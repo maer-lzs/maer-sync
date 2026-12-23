@@ -459,7 +459,7 @@ def rust_comments(text):
             if depth == 0:
                 keep(start, pos)
         elif depth:
-            pos = match.start() + (2 if token.startswith("//") and text[match.start() + 1:match.start() + 3] != "/*" else 1)
+            pos = match.start() + 1
         elif token.startswith("//"):
             keep(match.start(), pos)
         elif token.endswith('"') and "r" in token:
