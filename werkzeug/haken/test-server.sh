@@ -103,7 +103,7 @@ for tool in git grep awk sed tr wc cat mv; do
     printf '#!/bin/bash\ncase "%s $*" in $BREAK) exit "${BREAK_WITH:-2}" ;; esac\nexec %s "$@"\n' "$tool" "$(command -v "$tool")" > "$WORK/broken/$tool"
     chmod 755 "$WORK/broken/$tool"
 done
-export BREAK=none
+export BREAK=none BREAK_WITH=2
 
 failures=0
 cases=0
@@ -713,7 +713,7 @@ add_line docs/s50.md "a clean line"; note green
 S50="$old $("$GIT" rev-parse HEAD) refs/heads/dev
 0 $("$GIT" rev-parse refs/notes/lauf) refs/notes/lauf"
 verdict accepted "$(direct "$S50")" "S50 the lever: with whole tools the push goes through"
-BREAK_WITH=0; export BREAK_WITH
+BREAK_WITH=0
 BREAK='awk *header-names*'; verdict "refused:not measurable" "$(direct "$S50")" "S50 a tool that says nothing about the headers and ends well"
 BREAK_WITH=2
 BREAK='awk *"parent"*'
