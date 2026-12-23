@@ -44,7 +44,7 @@ use maer_sync::load::{self, NotRead, Place, Places, Pot};
 use maer_sync::kennung::{key_path, open_identity};
 use maer_sync::protokoll::{jetzt, Access, Art, Zeile};
 use maer_sync::store::{Store, DEFAULT_KEEP};
-use maer_sync::wege::{busy, Anfrage, Ansage, Antwort, App, Step};
+use maer_sync::wege::{busy, read_settings, Anfrage, Ansage, Antwort, App, Step, GRENZE, PLAIN_WAYS};
 
 /// Ein Körper, der in einem Stück dasteht. Von Hand, weil `http-body-util`
 /// eine Aufnahme wäre (Regel 4) und die zwei Fälle hier zwanzig Zeilen sind.
@@ -274,6 +274,14 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
     };
 
     let mut app = App::neu(laden).mit_kennung(privat, &abdruck);
+    let settings = {
+        // A value that is no text at all is as unreadable as a wrong word.
+        let of = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+        read_settings(of(PLAIN_WAYS).as_deref(), of(GRENZE).as_deref())
+    };
+    for sentence in &settings.unread { eprintln!("{sentence}"); }
+    app.plain_ways = settings.plain_ways;
+    app.max_body_bytes = settings.max_body_bytes;
     // The catalog (addition katalog-1 to contract version 6), read only; without the variable the
     // service carries none and answers its paths with 404.
     if let Some(k) = std::env::var("MAER_SYNC_KATALOG").ok().filter(|k| !k.is_empty()) {

@@ -58,28 +58,6 @@ pub const PLAIN_WAYS: &str = "MAER_SYNC_PLAIN_WAYS";
 /// Wie der Wirt seine Koerpergrenze nennt.
 pub const GRENZE: &str = "MAER_SYNC_MAX_BODY_BYTES";
 
-/// Ob die alten Wege offen sind, aus dem Wert der Umgebungsvariablen.
-///
-/// Als eigene Funktion, weil die ENTSCHEIDUNG bezeugt gehoert und nicht die
-/// Tatsache, dass irgendwo `std::env::var` steht. Ein unlesbarer Wert faellt
-/// auf die Vorgabe zurueck, und die Vorgabe ist AN: Geraete, die nur die
-/// einfachen Wege sprechen, gleichen weiter ab, bis sie erneuert sind.
-pub fn alte_wege_aus(wert: Option<String>) -> bool {
-    match wert {
-        None => true,
-        Some(v) => !matches!(v.to_ascii_lowercase().as_str(), "off" | "0" | "no" | "false"),
-    }
-}
-
-/// Die Koerpergrenze aus dem Wert der Umgebungsvariablen.
-///
-/// Ein Wert, der keine Zahl ist, faellt auf die Vorgabe zurueck statt auf
-/// null: eine Grenze von null wiese jeden Schrieb ab, und ein Tippfehler in
-/// einer Umgebungsvariablen darf keinen Dienst stilllegen.
-pub fn grenze_aus(wert: Option<String>) -> usize {
-    wert.and_then(|v| v.trim().parse().ok()).unwrap_or(DEFAULT_MAX_BODY_BYTES)
-}
-
 /// The settings of the environment as the service reads them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -89,12 +67,33 @@ pub struct Settings {
     pub unread: Vec<String>,
 }
 
+/// Reads both settings. An empty value counts as none, because that is what a
+/// compose file hands on for a variable nobody has set.
+///
+/// A value nobody can read leaves the default, and is said: a slip of the pen
+/// must not stop a service that has been running, and it must not look as if
+/// it had worked either. A limit of zero counts among those, since it would
+/// refuse every write.
 pub fn read_settings(plain: Option<&str>, limit: Option<&str>) -> Settings {
-    Settings {
-        plain_ways: alte_wege_aus(plain.map(String::from)),
-        max_body_bytes: grenze_aus(limit.map(String::from)),
-        unread: Vec::new(),
-    }
+    let given = |v: Option<&str>| v.map(|v| v.trim().to_ascii_lowercase()).filter(|v| !v.is_empty());
+    let mut unread = Vec::new();
+    let plain_ways = match given(plain).as_deref() {
+        None | Some("on" | "1" | "yes" | "true") => true,
+        Some("off" | "0" | "no" | "false") => false,
+        Some(other) => {
+            unread.push(format!("{PLAIN_WAYS}: '{}' is neither on nor off; the plain ways stay on", field(other)));
+            true
+        }
+    };
+    let max_body_bytes = match given(limit) {
+        None => DEFAULT_MAX_BODY_BYTES,
+        Some(v) => v.parse().ok().filter(|n| *n > 0).unwrap_or_else(|| {
+            unread.push(format!("{GRENZE}: '{}' is not a number of bytes above zero; the limit stays at {DEFAULT_MAX_BODY_BYTES}",
+                                field(limit.unwrap_or_default().trim())));
+            DEFAULT_MAX_BODY_BYTES
+        }),
+    };
+    Settings { plain_ways, max_body_bytes, unread }
 }
 
 /// Eine Anfrage, von außen oder von innen. `innen` ist die einzige Stelle, an
@@ -332,6 +331,7 @@ fn wanduhr() -> f64 {
 }
 
 impl App {
+    /// With the default settings. Reading the environment is up to `main`.
     pub fn neu(store: Store) -> Self {
         Self {
             store,
@@ -340,8 +340,8 @@ impl App {
             identity: None,
             sessions: SessionStore::new(),
             listeners: Listeners::new(),
-            plain_ways: alte_wege_aus(std::env::var(PLAIN_WAYS).ok()),
-            max_body_bytes: grenze_aus(std::env::var(GRENZE).ok()),
+            plain_ways: true,
+            max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             protokoll: Vec::new(),
             versuche: crate::versuche::Versuche::neu(),
             vertraute_proxys: crate::versuche::vertraute_aus(None)
