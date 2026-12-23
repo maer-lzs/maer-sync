@@ -1,0 +1,152 @@
+# Mär — an audio player for self-hosted open ecosystems
+# Copyright (C) 2026 Laurenz Schröder
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+"""The tables of the hooks (werkzeug/haken/rules.py), entry by entry, asked in
+process. That the hooks ask them at all is witnessed over real commits by
+werkzeug/haken/test-haken.sh."""
+import os
+import unittest
+from unittest import mock
+
+from tests import hookrules
+
+HANDED_ON_NEVER = ("GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE "
+                   "GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS").split()
+WORDS = """und nicht ist ein eine einen einem einer mit für fuer auf von zu dem des wird werden sind noch nur schon
+    auch oder aber wenn weil dass zum zur bei nach aus wie sich mehr kein keine jetzt hier dort immer der das zeile
+    sitzung steht geht bleibt""".split()
+
+
+class Tables(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rules = hookrules.load()
+
+    def test_no_name_that_moves_an_answer_of_git_is_handed_on(self):
+        with mock.patch.dict(os.environ, {**{name: "x" for name in HANDED_ON_NEVER}, "GIT_OF_THE_CALLER": "kept"}):
+            handed = hookrules.load().ENVIRONMENT
+        self.assertEqual([name for name in HANDED_ON_NEVER if name in handed], [])
+        self.assertEqual(handed["GIT_OF_THE_CALLER"], "kept")
+        self.assertEqual((handed["GIT_NO_REPLACE_OBJECTS"], handed["GIT_GRAFT_FILE"]), ("1", "/dev/null/none"))
+
+    def test_every_temporary_place_needs_the_mark(self):
+        rules = self.rules
+        for root, named in (("/private/tmp/a", True), ("/tmp/a", True), ("/private/var/folders/a", True), ("/var/folders/a", True),
+                            ("/var/tmp/a", True), ("/home/a/scratchpad/b", True), ("/home/a/scratchpad", True),
+                            ("/home/a", False), ("/tmpfs/a", False), ("/home/tmp/a", False)):
+            for marked in (False, True):
+                with self.subTest(root=root, marked=marked), mock.patch.object(rules, "ROOT", root), \
+                        mock.patch.object(rules.os.path, "realpath", lambda path: path), \
+                        mock.patch.object(rules, "author_of", lambda _: next(iter(rules.AUTHORS))), \
+                        mock.patch.object(rules, "git", lambda *_, **__: (0 if marked else 1, "")), \
+                        mock.patch.object(rules, "staged_paths", lambda _: []):
+                    found = rules.check_staged()
+                    self.assertEqual(len(found), int(named and not marked), found)
+                    # A commit that is made already has no place of its own.
+                    self.assertEqual(rules.check_staged("a", []), [])
+
+    def test_every_word_counts_and_one_alone_does_not(self):
+        self.assertEqual([word for word in WORDS if not self.rules.is_german(f"{word} {word}")], [])
+        self.assertEqual([word for word in WORDS if self.rules.is_german(f"{word} house")], [])
+        self.assertEqual(self.rules.GERMAN_WORDS, set(WORDS))
+
+    def test_the_language_of_a_line(self):
+        for text, german in (("Straße Öl", True), ("Mär and Öl", False), ("Öl", False), ('say "und nicht" here', False),
+                             ("say „und nicht“ here", False), ("say “und nicht” here", False), ("DES and MIT here", False),
+                             ("UND NICHT", True), ("Und Nicht", True), ("A und nicht", True)):
+            with self.subTest(text=text):
+                self.assertEqual(self.rules.is_german(text), german)
+
+    def test_every_kind_of_file_with_hash_comments(self):
+        for path, alone, behind in (("a.sh", True, True), ("a.toml", True, True), ("a.yml", True, True), ("a.yaml", True, True),
+                                    ("b/Dockerfile", True, True), ("b/pre-commit", True, True), ("b/commit-msg", True, True),
+                                    ("b/pre-push", True, True), ("a.service", True, False), ("a.timer", True, False),
+                                    (".gitignore", True, False), ("a.md", False, False), ("a.txt", False, False)):
+            with self.subTest(path=path):
+                self.assertEqual(self.rules.comments_of(path, "# one\nkey = 1 # two\n"),
+                                 {**({1: "# one"} if alone else {}), **({2: "# two"} if behind else {})})
+
+    def test_where_a_hash_begins_a_comment(self):
+        for line, comment in (("#!/bin/sh", None), ("  # a  ", "# a"), ("a#b", None), ("a # b", "# b"), ("a\t# b", "# b"), ('"a # b"', None),
+                              ("'a # b'", None), ("'a' # b", "# b"), ("it's # b", "# b"), ('say "a # b', "# b"), ('"a\\" # b" # c', "# c"),
+                              ("'a\\' # b", "# b"), ("a \\# b", None), ("nothing", None), ("it's", None)):
+            with self.subTest(line=line):
+                self.assertEqual(self.rules.hash_comment(line, True), comment)
+
+    def test_the_comments_of_rust(self):
+        for text, comments in (
+                ("a // b\nc", {1: "// b"}), ('"// a" // b', {1: "// b"}), ('"a\\"// b" // c', {1: "// c"}), ('r"a\\" // b', {1: "// b"}),
+                ('r#"a" // b"# // c', {1: "// c"}), ('br##"a"# // b"## // c', {1: "// c"}), ("'\"' // a", {1: "// a"}),
+                ("'\\'' // a", {1: "// a"}), ("/* a\nb */ c", {1: "/* a", 2: "b */"}), ("/* a /* b */ c\n*/ d // e", {1: "/* a /* b */ c", 2: "*/ // e"}),
+                ("/* a // b */ c", {1: "/* a // b */"}), ("/* a //* b */ c */ d", {1: "/* a //* b */ c */"}), ("/* a", {1: "/* a"}),
+                ('"open // a', {}), ('r"open // a', {}), ("*/ a // b", {1: "*/ // b"}), ("/* a */ b /* c */", {1: "/* a */ /* c */"}),
+                ("fn a<'b>() {} // c", {1: "// c"}), ('/* "a */ // b', {1: '/* "a */ // b'})):
+            with self.subTest(text=text):
+                self.assertEqual(self.rules.rust_comments(text), comments)
+
+    def test_the_comments_of_python(self):
+        for text, comments in (
+                ("#!/usr/bin/python3\n# a\nb = 1  # c\n", {2: "# a", 3: "# c"}), ('"""a\n  b"""\n', {1: '"""a', 2: 'b"""'}),
+                ('a = "b"\n', {}), ('def a():\n    "b"\n    c("d")\n', {2: '"b"'}), ('a = 1\n"b"\n', {2: '"b"'}),
+                ('# a\n\n"b"\n', {1: "# a", 3: '"b"'}), ('if a:\n    b\n"c"\n', {3: '"c"'}), ('a = (1,\n     "b")\n', {})):
+            with self.subTest(text=text):
+                self.assertEqual(self.rules.python_comments("a.py", text), comments)
+        for text in ("a = (", "  a\n b\n", "'''a"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "cannot be read as Python: b.py"):
+                self.rules.python_comments("b.py", text)
+
+    def test_the_crates_a_table_names(self):
+        for data, names in (
+                ({"dependencies": {"a": "1"}, "dev-dependencies": {"b": {"version": "1"}}}, {"a", "b"}),
+                ({"target": {"x": {"build-dependencies": {"c": "1"}}}, "workspace": {"dependencies": {"d": "1"}}}, {"c", "d"}),
+                ({"dependencies": {"a": {"package": "e"}}}, {"e"}), ({"replace": {"f": {"git": "g"}}}, {"f from elsewhere"}),
+                ({"patch": {"crates-io": {"g": {"registry": "h"}}}}, {"g from elsewhere"}),
+                ({"dependencies": {"h": {"registry-index": "i"}}}, {"h from elsewhere"}),
+                ({"package": {"name": "own"}, "features": {"full": ["a"]}}, set())):
+            with self.subTest(data=data):
+                self.assertEqual(self.rules.crates_of_table(data), names)
+        with self.assertRaisesRegex(ValueError, "dependencies is no table"):
+            self.rules.crates_of_table({"dependencies": 1})
+        self.assertEqual(self.rules.OWN_CRATES, {"maer-sync", "maer-sync-abruf"})
+
+    def test_a_path_is_shown_on_one_line(self):
+        for path, shown in (("a/ä b.md", "a/ä b.md"), ("a\nb", "'a\\nb'"), ("a\x7fb", "'a\\x7fb'"), ("ä\x1f", "'\\xe4\\x1f'")):
+            with self.subTest(path=path):
+                self.assertEqual(self.rules.shown(path), shown)
+
+    def test_the_kind_of_a_file(self):
+        for path, kind in (("a/b.rs", ".rs"), ("a.b/c", ""), ("a/Dockerfile", "Dockerfile"), (".gitignore", ""), ("a.tar.gz", ".gz")):
+            with self.subTest(path=path):
+                self.assertEqual(self.rules.kind_of(path), kind)
+
+    def test_a_name_inside_an_identifier(self):
+        find = self.rules.NameFinder(["abc"]).search
+        for text, found in (("abc", True), ("an abc.", True), ("xabc", False), ("abcx", False), ("xAbc", True), ("abcX", True), ("XMLAbc", True),
+                            ("XABC", False), ("ABCXy", True), ("ABCX", False), ("ABCx", False), ("aBCd", False), ("abc1", True), ("1abc", True),
+                            ("xabc abc", True), ("Abcx", False), ("ÄAbc", True), ("XAbc", True), ("XAB", False), ("ABCXY", False), ("äABC", True)):
+            with self.subTest(text=text):
+                self.assertEqual(find(text), found)
+
+    def test_the_message_as_the_editor_leaves_it(self):
+        scissors = self.rules.SCISSORS
+        text = f"One\n# two\nthree\n{scissors}\nfour"
+        self.assertEqual(self.rules.stored_message(text, True), "One\nthree")
+        self.assertEqual(self.rules.stored_message(text, False), text)
+        self.assertEqual(self.rules.stored_message("One\n# two", True), "One")
+
+    def test_the_label_of_a_header(self):
+        value = 'api_key="' + "q7" * 12 + '"'
+        for name, label in (("x-note", "x-note"), ("X-note", "3"), ("x note", "3"), ("-x", "3"), (value, "3")):
+            with self.subTest(name=name):
+                self.assertEqual(self.rules.header_label(name, 3), label)
+
+    def test_the_headers_of_an_object(self):
+        raw = "tree a\nmergetag object b\n type c\n\n d\nauthor e\n\nmessage\nheader f"
+        self.assertEqual(self.rules.headers_of(raw), [("tree", "tree a"), ("mergetag", "mergetag object b\ntype c")])
+        self.assertEqual(self.rules.headers_of(" a\nb c"), [("", " a"), ("b", "b c")])
+
+
+if __name__ == "__main__":
+    unittest.main()
