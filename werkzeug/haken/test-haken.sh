@@ -50,7 +50,7 @@ echo "base" > docs/base.md
 printf 'ziel/\n' > .gitignore
 # The run of push.sh is werkzeug/tor.sh of the tree it pushes. The one here
 # does what RUN says, and what it prints is the log.
-printf '#!/bin/bash\nbash -c "$RUN" > "$1" 2>&1; rc=$?\n: > "$1.gate"\nexit $rc\n' > werkzeug/tor.sh
+printf '#!/bin/bash\nbash -c "$RUN" > "$1" 2>&1; rc=$?\necho "the word of the gate" > "$1.gate"\nexit $rc\n' > werkzeug/tor.sh
 chmod 755 werkzeug/tor.sh
 "$GIT" add -A && "$GIT" commit -q -m "Base of the witness repository" --no-verify
 "$GIT" push -q origin dev --no-verify
@@ -560,7 +560,13 @@ verdict "refuse:push.sh: origin holds" "$(run_push "$green")" "P7 origin does no
 rm -f "$ORIGIN/hooks/post-receive"; "$GIT" fetch -q origin "+refs/heads/dev:refs/remotes/origin/dev"
 "$GIT" commit -q --allow-empty -m "A further commit to push"
 verdict "refuse:needs the note of a green run" "$(LAUF_PUSH=1 plain_push origin dev)" "P8 push without the note of a run"
-verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 5"; exit 1')" "P8 push after a red run"
+rm -rf ziel; mkdir "$WORK/left"
+RUN='echo "a step that is red"; echo "cases in all: 5"; exit 1' TMPDIR="$WORK/left" "$PUSH" dev >"$WORK/out" 2>"$WORK/err"
+verdict 1 "$(grep -c "the full log of the run is in ziel/push-last-run.log" "$WORK/err")" "P8 a red run names where its log is"
+verdict 2 "$(grep -c "a step that is red\|the word of the gate" ziel/push-last-run.log)" "P8 the log of a red run is kept, with what the gate said"
+verdict 1 "$(grep -c "a step that is red" "$WORK/out")" "P8 the end of the log is shown"
+verdict "" "$(ls -A "$WORK/left")" "P8 a run leaves nothing behind in the temporary folder"
+verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 5"; exit 1')" "P8 push after a red run, with the log of another one in place"
 verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 0"')" "P8 push after a run with no cases"
 verdict "refuse:the run is not green" "$(run_push 'echo done')" "P8 push after a run that names no count"
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=0000000000000000000000000000000000000000" HEAD
@@ -658,6 +664,7 @@ verdict "refuse:moved from" "$got" "P10 the local ref no longer points at the pu
 measured="$("$GIT" rev-parse HEAD)"
 if RUN="$green" PUSH_AFTER_RUN='git commit -q --allow-empty -m "A late commit" --no-verify' \
     "$PUSH" dev >/dev/null 2>"$WORK/err"; then :; fi
+verdict "A late commit" "$("$GIT" log -1 --format=%s dev)" "P11 the lever: the branch moved on after the run"
 "$GIT" fetch -q origin
 [ "$("$GIT" rev-parse origin/dev)" = "$measured" ] && got=pass || got=refuse
 verdict pass "$got" "P11 the remote holds exactly the measured commit"
@@ -891,7 +898,8 @@ digest_line "$ONE"; contract_line "$ONE" dev "a contract that is new"
 "$GIT" fetch -q origin; digest_line "$TWO"; echo "a clean line" > docs/p37.md; "$GIT" add -A; "$GIT" commit -q -m "Add a page"
 contract_line "$TWO" dev "a digest that changed"
 "$GIT" fetch -q origin; "$GIT" commit -q --allow-empty -m "Leave the contract alone"; contract_line "" dev "a digest that stays"
-"$GIT" fetch -q origin; "$GIT" checkout -q -b behind HEAD~3; "$GIT" commit -q --allow-empty -m "Begin at an older dev"
+"$GIT" fetch -q origin; echo "// a clean line" >> src/contract.rs; "$GIT" commit -q -am "Say more beside the digest"; contract_line "" dev "a line beside a digest that stays"
+"$GIT" fetch -q origin; "$GIT" checkout -q -b behind HEAD~4; "$GIT" commit -q --allow-empty -m "Begin at an older dev"
 contract_line "" behind "a branch behind a dev whose digest changed"
 "$GIT" checkout -q dev; "$GIT" branch -q -D behind; "$GIT" push -q --no-verify origin :behind; "$GIT" fetch -q origin
 "$GIT" commit -q --allow-empty -m "Push from a clone that knows no dev"; "$GIT" update-ref -d refs/remotes/origin/dev
@@ -1002,7 +1010,17 @@ verdict "refuse:push.sh: commit" "$(run_push "$green" side)" "P38 push.sh: a com
 if printf 'refs/heads/later %s refs/heads/later %s\n' "$("$GIT" rev-parse HEAD)" 0000000000000000000000000000000000000000 \
     | LAUF_PUSH=1 "$HAKEN/pre-push" origin "$ORIGIN" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi
 verdict pass "$got" "P38 the push hook: a new branch over a commit origin already holds"
+"$GIT" config core.hooksPath "$NUR"
+verdict pass "$(run_push "$green" later)" "P38 push.sh: a new branch over a commit origin already holds"
+"$GIT" config core.hooksPath "$HAKEN"; "$GIT" push -q --no-verify origin :later
 "$GIT" update-ref -d refs/remotes/origin/side; "$GIT" checkout -q dev; "$GIT" branch -q -D side later
+# What origin holds is what origin says, not what this clone remembers of it.
+"$GIT" commit -q --no-verify --allow-empty -m "Die Zeile wird nicht mehr gezeigt"
+"$GIT" update-ref refs/remotes/origin/ahead HEAD
+"$GIT" config core.hooksPath "$NUR"
+verdict "refuse:the message is not English" "$(run_push "$green")" "P38 push.sh: a commit this clone wrongly takes for one origin holds"
+"$GIT" config core.hooksPath "$HAKEN"
+"$GIT" update-ref -d refs/remotes/origin/ahead; "$GIT" reset -q --hard origin/dev
 mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/p21.rs && "$GIT" add src/p21.rs
 "$GIT" commit -q --no-verify -m "A constant in the source"
 verdict "refuse:breaks the rules of the content" "$(hook_alone)" "P21 the push hook alone holds back a commit with an access value"
