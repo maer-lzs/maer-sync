@@ -114,7 +114,7 @@ fn musopen_a_short_category_writes_nothing() {
     let (mut n, _) = net(commons(two(), said));
     let mut k = katalog("mus-short");
     let b = lauf(&mut n, &mut k, "musopen", Art::Voll, &e(3));
-    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { .. })), "{:?}", b.ausgang);
+    assert_eq!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 9, gelesen: 7, eindeutig: 7, toleranz: 0 }));
     assert_eq!(k.version("musopen").unwrap(), 0);
 }
 
@@ -229,7 +229,7 @@ fn radio_a_uuid_on_two_pages_repeats_then_refuses() {
     let (mut n, log) = net(radio_api(st, Rc::new(RefCell::new((6, 0))), vec![]));
     let mut k = katalog("radio-twice");
     let b = lauf(&mut n, &mut k, "radio", Art::Voll, &e(3));
-    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { .. })), "{:?}", b.ausgang);
+    assert_eq!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 6, gelesen: 6, eindeutig: 5, toleranz: 0 }));
     let passes = log.borrow().iter().filter(|a| a.url.contains("offset=0")).count();
     assert_eq!(passes, 2, "the pass was not repeated once");
     assert_eq!(k.version("radio").unwrap(), 0);
@@ -387,7 +387,7 @@ fn musopen_more_seen_than_files_stops() {
     let (mut n, log) = net(braked(h));
     let mut k = katalog("mus-more-seen");
     let b = lauf(&mut n, &mut k, "musopen", Art::Voll, &e(1));
-    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 2, gelesen: 3, .. })), "{}", b.zeile());
+    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 2, gelesen: 3, toleranz: 0, .. })), "{}", b.zeile());
     assert!(log.borrow().len() <= 4, "{} requests", log.borrow().len());
     assert_eq!(k.version("musopen").unwrap(), 0);
 }
@@ -458,7 +458,7 @@ fn musopen_pages_without_end_stop() {
     let b = lauf(&mut n, &mut k, "musopen", Art::Voll, &e(1));
     assert!(matches!(b.ausgang, Err(LaufFehler::Seiten(_))), "{}", b.zeile());
     // One count, then the cap of 2 / 1 + 2 = 4 pages and the one beyond it.
-    assert!(log.borrow().len() <= 6, "{} requests", log.borrow().len());
+    assert_eq!(log.borrow().len(), 6);
     assert_eq!(k.version("musopen").unwrap(), 0);
 }
 

@@ -260,13 +260,13 @@ fn full_pass_counts_first_then_pages() {
 
 #[test]
 fn full_pass_writes_when_the_count_agrees() {
-    let (mut n, _, _) = net(archive_source("netlabels", ids(7, "nl"), 3));
+    let (mut n, _, clock) = net(archive_source("netlabels", ids(7, "nl"), 3));
     let (mut k, _) = katalog("agrees");
     let b = lauf(&mut n, &mut k, "netlabel", Art::Voll, &settings());
     assert_eq!(b.ausgang, Ok(()));
     assert_eq!((b.gelesen, b.version_vorher, b.version_nachher), (7, 0, 1));
     assert_eq!(live(&k, "netlabel").len(), 7);
-    assert!(k.last_run("netlabel", "voll").unwrap().is_some());
+    assert_eq!(k.last_run("netlabel", "voll").unwrap(), Some(clock.jetzt_ms() / 1000), "the time the run ended, in seconds");
 }
 
 #[test]
@@ -665,6 +665,10 @@ fn a_shellac_delta_refuses_when_a_known_row_cannot_be_read() {
     // A read that fails is not a row that was never there: taken as unknown,
     // the record would lose its shelves in the catalog.
     let mut rows = vec![shellac_row("lva:78_a", &["shellac-tango"]), shellac_row("lva:78_b", &["shellac-tango"])];
+    let mut gut = rows.clone();
+    keep_known_shelves(&mut gut, |id| Ok((id == "lva:78_a").then(|| vec!["shellac-jazz".to_string(), "shellac-tango".to_string()]))).unwrap();
+    assert_eq!((&gut[0].reihen[..], &gut[1].reihen[..]),
+               (&["shellac-jazz".to_string(), "shellac-tango".to_string()][..], &["shellac-tango".to_string()][..]), "each once and in order");
     let r = keep_known_shelves(&mut rows, |id| match id {
         "lva:78_a" => Ok(Some(vec!["shellac-jazz".to_string()])),
         _ => Err(KatalogError::Busy),
@@ -798,6 +802,7 @@ fn dates_are_utc_days() {
     assert_eq!(datum(0), "1970-01-01");
     assert_eq!(datum(1_764_000_000), "2025-11-24");
     assert_eq!(datum(951_782_400), "2000-02-29");
+    assert_eq!((datum(951_868_799), datum(951_868_800)), ("2000-02-29".into(), "2000-03-01".into()));
     for (s, t) in [(-1, "1969-12-31"), (86_399, "1970-01-01"), (1_709_251_199, "2024-02-29"), (1_709_251_200, "2024-03-01"),
                    (1_798_761_599, "2026-12-31"), (1_798_761_600, "2027-01-01"), (4_107_542_399, "2100-02-28"), (4_107_542_400, "2100-03-01")] {
         assert_eq!(datum(s), t);
@@ -877,4 +882,22 @@ fn an_empty_run_counts_every_live_row_of_a_large_source() {
     assert_eq!(lauf(&mut a, &mut k, "librivox", Art::Voll, &settings()).ausgang, Ok(()));
     let b = librivox_with(&mut k, vec![]);
     assert!(matches!(b.ausgang, Err(LaufFehler::Gesperrt { lebend, .. }) if lebend == n), "{}", b.zeile());
+}
+
+#[test]
+fn every_answer_is_asked_for_the_fields_the_rows_need() {
+    // archive.org leaves out what is not asked for; this fake does not.
+    let felder = ["identifier", "title", "creator", "date", "year", "licenseurl", "addeddate", "publicdate", "collection",
+                  "language", "subject", "downloads"];
+    let (mut n, log, _) = net(archive_source("oldtimeradio", ids(3, "ot"), 10));
+    let (mut k, _) = katalog("fields");
+    for art in [Art::Voll, Art::Delta] {
+        assert_eq!(lauf(&mut n, &mut k, "otr", art, &settings()).ausgang, Ok(()));
+    }
+    let gefragt: Vec<Vec<String>> = log.borrow().iter().map(|(_, a)| decode_params(&a.url).into_iter()
+        .filter(|(k, _)| k == "fl[]" || k == "fields").flat_map(|(_, v)| v.split(',').map(str::to_string).collect::<Vec<_>>()).collect()).collect();
+    assert_eq!(gefragt.len(), 3, "a count, a scrape page and a page of the delta");
+    assert_eq!(gefragt[0], ["identifier"], "a count needs no more");
+    assert_eq!((&gefragt[1][..], &gefragt[2][..]), (&felder.map(String::from)[..], &felder.map(String::from)[..]));
+    assert!(log.borrow().iter().filter(|(_, a)| a.url.contains("advancedsearch")).all(|(_, a)| a.url.ends_with("identifier") || a.url.contains("&output=json&")));
 }

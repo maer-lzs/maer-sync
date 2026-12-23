@@ -104,7 +104,7 @@ fn z10_an_at_sign_behind_the_host_shows_nothing_of_the_query() {
     // there as a host. Where the two readings part, the line names neither.
     for l in ["http://archive.org/x?mail=a@b.example&signature=abcdef", "http://archive.org/x?mail=a@b.example/abcdef",
               "http://archive.org/x#a@abcdef", "http://archive.org:80/x?mail=a@abcdef", "http://nutzer:geheim@archive.org/x?mail=a@abcdef",
-              "http://archive.org/a@abcdef", "x:y@z?u=http://abcdef"] {
+              "http://archive.org/a@abcdef", "http://nutzer:abcdef@b.example/heim@archive.org/x", "x:y@z?u=http://abcdef"] {
         let z = zeile_nach(l);
         assert!(z.contains("UnsichereWeiterleitung"), "{z}");
         for teil in ["abcdef", "b.example", "geheim"] {
@@ -115,4 +115,12 @@ fn z10_an_at_sign_behind_the_host_shows_nothing_of_the_query() {
     assert!(zeile_nach("http://archive.org:8080/x?a=b").contains("\"http://archive.org:8080/x\""));
     assert!(zeile_nach("http://nutzer:geheim@archive.org/x?a=b").contains("\"http://***@archive.org/x\""));
     assert!(zeile_nach("ftp://archive.org/x").contains("\"ftp://archive.org/x\""));
+}
+
+#[test]
+fn z11_the_line_of_a_run_that_never_began() {
+    let z = Laufbericht::ohne_lauf("otr", Art::Voll, true, LaufFehler::Belegt).zeile();
+    assert_eq!(z, "lauf quelle=otr art=voll gelesen=0 version=-1->-1 dauer_ms=0 \
+                   ausgang=abgewiesen grund=Belegt (another run holds the catalog; nothing fetched or written, later again) \
+                   stufen_gewechselt=0 bestaetigt=ja");
 }

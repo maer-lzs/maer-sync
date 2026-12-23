@@ -171,6 +171,9 @@ fn musopen_composer_as_the_app() {
     for (field, title, want) in table {
         assert_eq!(musopen::composer(field, title).as_deref(), want, "{field:?} | {title}");
     }
+    // A name has four words at most.
+    assert_eq!(musopen::composer(Some("Carl Maria von Weber"), "Oberon").as_deref(), Some("Carl Maria von Weber"));
+    assert_eq!(musopen::composer(Some("Carl Maria Friedrich von Weber"), "Oberon"), None);
     assert_eq!(musopen::composer(None, "La Traviata - Act 1 - Libiamo ne' lieti calici").as_deref(), Some("Giuseppe Verdi"));
 }
 
@@ -477,4 +480,12 @@ fn musopen_artist_text_parts_and_names() {
     // Only a link to a user of Commons goes with its name.
     assert_eq!(a("<a href=\"/wiki/User:M\">M</a> and <a href=\"/wiki/Bach\">Bach</a>").as_deref(), Some("and Bach"));
     assert_eq!((a(""), a(" ; ")), (None, None));
+    // What stands before and between the removed elements stays.
+    assert_eq!(a("Before <a href=\"/wiki/User:M\">M</a>between<span style=\"display:none\">x</span> after").as_deref(), Some("Before between after"));
+    // An element that never closes stays as text, and a later one still goes.
+    assert_eq!(a("<b style='display:none'>x <a href='/wiki/User:M'>M</a>y").as_deref(), Some("x y"));
+    // Signs that open no tag, and a tag that only begins like a break.
+    assert_eq!(a("1 < 2").as_deref(), Some("1 < 2"));
+    assert_eq!(a("a <> b<i>c</i>").as_deref(), Some("a <> bc"));
+    assert_eq!(a("a<brown>b<br>c<br  >d").as_deref(), Some("ab; c; d"));
 }

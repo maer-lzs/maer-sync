@@ -194,6 +194,7 @@ fn the_downloads_of_every_case_match_the_vectors() {
 fn downloads_that_are_no_whole_number_from_zero_are_left_out() {
     let answer = serde_json::json!({"items": [
         {"identifier": "ok", "downloads": 12},
+        {"identifier": "none", "downloads": 0},
         {"identifier": "null", "downloads": null},
         {"identifier": "missing"},
         {"identifier": "negative", "downloads": -3},
@@ -201,13 +202,13 @@ fn downloads_that_are_no_whole_number_from_zero_are_left_out() {
         {"identifier": "float", "downloads": 1.5},
     ]}).to_string();
     let got = maer_sync_abruf::archive::downloads_from_answer(answer.as_bytes());
-    assert_eq!(got, std::collections::BTreeMap::from([("lva:ok".to_string(), 12)]));
+    assert_eq!(got, std::collections::BTreeMap::from([("lva:ok".to_string(), 12), ("lva:none".to_string(), 0)]));
     assert!(maer_sync_abruf::archive::downloads_from_answer(b"not json").is_empty());
 }
 
 #[test]
 fn licence_urls_map_to_one_mark() {
-    let table: [(Option<&str>, &str); 15] = [
+    let table: [(Option<&str>, &str); 18] = [
         (Some("http://creativecommons.org/publicdomain/mark/1.0/"), "pdm"),
         (Some("https://creativecommons.org/publicdomain/mark/1.0"), "pdm"),
         (Some("HTTP://CreativeCommons.org/publicdomain/zero/1.0/"), "cc0"),
@@ -220,6 +221,9 @@ fn licence_urls_map_to_one_mark() {
         (Some("http://creativecommons.org/licenses/by-nc-nd/3.0/us/"), "cc-by-nc-nd"),
         (Some("http://creativecommons.org/licenses/nc/1.0/"), "unbekannt"),
         (Some("http://creativecommons.org/licenses/by-by/3.0/"), "unbekannt"),
+        (Some("http://creativecommons.org/licenses/by-nc-by/3.0/"), "unbekannt"),
+        (Some("http://creativecommons.org/licenses/nc-by/3.0/"), "unbekannt"),
+        (Some("http://example.org/creativecommons.org/licenses/by/3.0/"), "unbekannt"),
         (Some("http://example.org/my-licence"), "unbekannt"),
         (Some(""), "unbekannt"),
         (None, "unbekannt"),

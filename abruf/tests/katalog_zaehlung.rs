@@ -120,7 +120,7 @@ fn c2_fewer_records_than_the_scrape_total_are_refused() {
     // advancedsearch agrees with what was read, the scrape answer does not:
     // the pass counts against the answer it reads.
     let (b, k) = voll("c2", 3, vec![4], ids(3), 1000);
-    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 4, gelesen: 3, .. })), "{}", b.zeile());
+    assert!(matches!(b.ausgang, Err(LaufFehler::Zaehlung { erwartet: 4, gelesen: 3, eindeutig: 3, toleranz: 0 })), "{}", b.zeile());
     assert_eq!(k.version("librivox").unwrap(), 0);
 }
 

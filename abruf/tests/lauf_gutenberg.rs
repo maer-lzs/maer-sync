@@ -322,6 +322,7 @@ fn r14_a_later_at_a_record_ends_the_run_and_reaches_the_plan() {
         assert_eq!(b.ausgang, Err(LaufFehler::Holen(grund)), "{name}: {}", b.zeile());
         assert_eq!(a.gefragt(), 5, "{name}: asked on after a later");
         assert!(b.zeile().contains(" ausgefallen=1/40 "), "{name}: {}", b.zeile());
+        assert!(b.zeile().ends_with(" www=0 spiegel=6"), "{name}: the requests count also when the run fails: {}", b.zeile());
         // An ended run writes nothing: no row changed, none is gone.
         assert_eq!((a.k.version("gutenberg").unwrap(), zeilen(&a.k)), vorher, "{name}");
     }

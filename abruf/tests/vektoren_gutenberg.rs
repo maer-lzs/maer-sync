@@ -126,7 +126,8 @@ fn a_row_of_the_dump_field_by_field() {
 #[test]
 fn a_dump_with_a_broken_number_is_refused_whole() {
     for n in ["", "12a", "-3", "1.5"] {
-        assert!(rows_from_catalog(&dump(&format!("1,Sound,,T,en,A,,M,\n{n},Sound,,T,en,A,,M,"))).is_err(), "{n:?}");
+        assert_eq!(rows_from_catalog(&dump(&format!("1,Sound,,T,en,A,,M,\n{n},Sound,,T,en,A,,M,"))),
+                   Err(maer_sync_abruf::archive::ReadError::Unreadable("a work without a number in record 2".into())), "{n:?}");
     }
     // A text is not read, so its number does not matter; shelves may lack.
     assert_eq!(rows_from_catalog(&dump("x,Text,,T,en,A,,M,\n1,Sound,,T,en,A,,M,")).unwrap().len(), 1);
@@ -150,6 +151,8 @@ fn a_name_is_spoken_with_its_title_and_generation() {
     assert_eq!(c("King, Martin (Martin Luther), Jr., 1929-1968").as_deref(), Some("Martin King Jr."));
     assert_eq!(c("Doe, Jane, active 1900").as_deref(), Some("Jane Doe"));
     assert_eq!(c("Librivox").as_deref(), Some("Librivox"));
+    // A parenthesis that opens nothing is a letter like any other.
+    assert_eq!(c("Doe), Jane").as_deref(), Some("Jane Doe)"));
     // No composer: the first performer leads, a mere writer only when alone.
     assert_eq!(parts(Some("Roe, R. [Translator]; Doe, Jane [Conductor]; Poe, E.")),
                Parts { composer: Some("Jane Doe".into()), performer: Some("E. Poe".into()) });
