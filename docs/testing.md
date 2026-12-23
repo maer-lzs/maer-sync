@@ -4,10 +4,15 @@ How to run the suites, and what is measured and what is not. Back to the [README
 
 ## Running the tests
 
-    werkzeug/vor-dem-commit.sh          # everything, and stops on red
-    werkzeug/bau.sh test --offline      # the Rust suite alone
+    werkzeug/vor-dem-commit.sh          # before a commit: fences, both Rust suites, message forwarding
+    werkzeug/tor.sh <log>               # before a push: fences, both Rust suites, hooks and server gate
+    werkzeug/bau.sh test --offline      # the Rust suite of the service alone
+    werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml   # the one of the fetch program
 
-The Rust suite runs in the pinned build image and prints its counts per file.
+The Rust suites run in the pinned build image and print their counts per file.
+On a fresh clone, fetch the crates of both first (`werkzeug/bau.sh fetch
+--locked`, and once more with `--manifest-path abruf/Cargo.toml`): the runs with
+`--offline` do not.
 The repository fences run on the host, because they ask git. A case that
 cannot put its question on this copy skips with its reason instead of passing.
 

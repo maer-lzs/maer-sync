@@ -24,17 +24,22 @@ Build-Wirt und Ziel müssen zusammenpassen: das Werkzeug weigert sich, quer zu
 kompilieren, also baut ein x86_64-Wirt das x86_64-Ziel und ein aarch64-Wirt
 sein eigenes.
 
-**Eine Sache in diesem Repository ist Python, und das ist nicht der Dienst.**
-Zwei Tests fragen `git`, was das Repository verfolgt (Lizenzköpfe, Hygiene).
-git lebt auf dem Wirt und nicht im Build-Image, also sind sie für den Wirt
-geschrieben, in Python nur mit der Standardbibliothek. Du brauchst `python3`
-und `git`, um sie auszuführen, nie, um den Dienst zu betreiben.
+**Was in diesem Repository Python ist, ist nicht der Dienst.** Die Zäune in
+`tests/test_*.py` halten das Repository selbst: Lizenzköpfe, was `git`
+verfolgt, die Tore, beide Sprachen dieser Seiten. Sie fragen `git`, und das
+lebt auf dem Wirt und nicht im Build-Image, also laufen sie auf dem Wirt, in
+Python nur mit der Standardbibliothek. Du brauchst `python3` und `git`, um sie
+auszuführen, nie, um den Dienst zu betreiben.
 
 ### 2. Holen und das Produkt bauen
 
     git clone https://github.com/maer-lzs/maer-sync.git
     cd maer-sync
     werkzeug/bau.sh build --release
+
+Liegt das festgenagelte Build-Image noch nicht auf dieser Maschine, hält das
+Werkzeug an und nennt das `docker pull`, das es holt; führ diese Zeile aus und
+wiederhol den Bau.
 
 **Der erste Build braucht das Netz**: er holt die Crates, die `Cargo.lock`
 festnagelt, nach `ziel/cargo-home` im Projekt und nicht in dein Home.
@@ -54,13 +59,21 @@ Prüf, was du gebaut hast, denn ein Binary sagt noch nichts über sich selbst
 
 ### 3. Die Tests laufen lassen, bevor du es irgendwohin trägst
 
+    werkzeug/bau.sh fetch --locked --manifest-path abruf/Cargo.toml
     werkzeug/vor-dem-commit.sh
 
-Das führt `git add -A` aus, dann die Zäune des Repositorys, dann die
-Rust-Suite, und hält bei Rot an. `git add -A` kommt mit Absicht zuerst: der
+Die erste Zeile holt die Crates des Abrufprogramms, die Schritt 2 nicht
+gebraucht hat; der Lauf selbst ist ohne Netz und hält ohne sie an.
+
+Die zweite führt `git add -A` aus, dann die Zäune des Repositorys, dann die
+Rust-Suiten des Dienstes und des Abrufprogramms, dann den Zeugen für die
+Weiterleitung der Meldungen, und hält bei Rot an. `git add -A` kommt mit Absicht zuerst: der
 Lizenz-Zaun fragt git, was verfolgt wird, also käme eine unverfolgte Datei
 ungesehen durch. Ein grüner Lauf endet mit `frei zum Committen.` Die
-Rust-Suite allein ist `werkzeug/bau.sh test --offline`.
+Rust-Suiten allein, der Dienst und das Abrufprogramm:
+
+    werkzeug/bau.sh test --offline
+    werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
 
 **Ein Übersprung ist kein Bestehen, und der Lauf sagt, was was ist.** Ein Fall
 wird auf einem einfachen Wirt übersprungen und nennt seinen Grund: er liest

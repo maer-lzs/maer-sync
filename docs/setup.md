@@ -21,17 +21,21 @@ your toolchain differs in.
 Build host and target must match: the tool refuses to cross compile, so an
 x86_64 host builds the x86_64 target and an aarch64 host builds its own.
 
-**One thing in this repository is Python, and it is not the service.** Two
-tests ask `git` what the repository tracks (license headers, hygiene). git
-lives on the host and not in the build image, so they are written for the host,
-in Python with the standard library only. You need `python3` and `git` to run
-them, never to run the service.
+**What is Python in this repository is not the service.** The fences in
+`tests/test_*.py` hold the repository itself: license headers, what `git`
+tracks, the gates, both languages of these pages. They ask `git`, which lives
+on the host and not in the build image, so they run on the host, in Python
+with the standard library only. You need `python3` and `git` to run them,
+never to run the service.
 
 ### 2. Fetch it and build the product
 
     git clone https://github.com/maer-lzs/maer-sync.git
     cd maer-sync
     werkzeug/bau.sh build --release
+
+If the pinned build image is not on this machine yet, the tool stops and
+prints the `docker pull` that fetches it; run that line and repeat.
 
 **The first build needs the network**: it fetches the crates that `Cargo.lock`
 pins, into `ziel/cargo-home` inside the project and not into your home. After
@@ -51,12 +55,20 @@ Check what you built, because a binary says nothing about itself yet (see
 
 ### 3. Run the tests before you carry it anywhere
 
+    werkzeug/bau.sh fetch --locked --manifest-path abruf/Cargo.toml
     werkzeug/vor-dem-commit.sh
 
-This runs `git add -A`, then the repository fences, then the Rust suite, and
-stops on red. `git add -A` comes first on purpose: the license fence asks git
+The first line fetches the crates of the fetch program, which step 2 did not
+need; the run itself is offline and stops without them.
+
+The second runs `git add -A`, then the repository fences, then the Rust suites
+of the service and of the fetch program, then the witness of the message
+forwarding, and stops on red. `git add -A` comes first on purpose: the license fence asks git
 what is tracked, so an untracked file would pass unseen. A green run ends in
-`frei zum Committen.` The Rust suite alone is `werkzeug/bau.sh test --offline`.
+`frei zum Committen.` The Rust suites alone, the service and the fetch program:
+
+    werkzeug/bau.sh test --offline
+    werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
 
 **A skip is not a pass, and the run says which is which.** One case is skipped
 on a plain host, and it names its reason: it reads a store that the Python
