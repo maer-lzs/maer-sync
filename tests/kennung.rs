@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use maer_sync::authorization::zufall;
 use maer_sync::identity::{decide, fingerprint, public_of};
-use maer_sync::kennung::{adopt, make_new, open_identity, read_key, write_key,
+use maer_sync::kennung::{adopt, make_new, open_identity, read_key, standing, write_key,
                          KEY_MODE};
 use maer_sync::store::Store;
 
@@ -416,4 +416,51 @@ fn adopt_takes_the_key_that_lies_there_when_its_turn_comes() {
     assert_eq!(adopt(&mut laden, &w.schluessel()).expect("adopted").0, print);
     assert_eq!(laden.remembered_key().unwrap(), Some(print));
     open_identity(&mut laden, &w.schluessel()).expect("the service starts with it");
+}
+
+#[test]
+fn the_expected_key_is_looked_for_beside_its_place_and_under_its_name() {
+    let w = Wegwerf::neu("beside");
+    let key = ein_schluessel();
+    let expected = fingerprint(&public_of(&key)).unwrap();
+    // It lies in the folder of the key and not in the one the program runs in,
+    // and a file of another name is somebody else's.
+    write_key(&w.ordner.join("a-copy-of-mine"), &key).unwrap();
+    assert!(!standing(None, Some(&expected), &w.schluessel()).reason.contains("lies beside it"));
+    for n in [5, 2, 7, 1, 6, 3, 4] {
+        write_key(&w.ordner.join(format!("identity.key.was-{n}")), &key).unwrap();
+    }
+    let said = standing(None, Some(&expected), &w.schluessel());
+    assert!(!said.may_serve);
+    assert!(said.reason.contains("lies beside it as identity.key.was-1,"), "{}", said.reason);
+}
+
+#[test]
+fn a_key_that_could_not_be_laid_down_or_remembered_starts_no_service() {
+    let w = Wegwerf::neu("not-laid-down");
+    let mut laden = w.laden();
+    for (place, said) in [(PathBuf::from("/proc/no-such-folder/identity.key"), "the directory for "), ("/proc/identity.key".into(), "cannot be written")] {
+        let e = open_identity(&mut laden, &place).expect_err("no key, no service");
+        assert!(e.0.contains(said), "{}", e.0);
+        assert_eq!(laden.remembered_key().unwrap(), None);
+        assert!(laden.db.is_autocommit(), "the store is free for the next one");
+    }
+    laden.db.execute_batch("CREATE TRIGGER t BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'not now'); END").unwrap();
+    let e = open_identity(&mut laden, &w.schluessel()).expect_err("what is not remembered is not served");
+    assert!(e.0.contains("the store cannot be written"), "{}", e.0);
+}
+
+#[test]
+fn a_new_key_waits_for_its_turn_and_changes_nothing_without_it() {
+    let w = Wegwerf::neu("no-turn");
+    let mut laden = w.laden();
+    let (key, print) = open_identity(&mut laden, &w.schluessel()).unwrap();
+    let other = rusqlite::Connection::open(w.db()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    laden.db.busy_timeout(std::time::Duration::ZERO).unwrap();
+    assert!(make_new(&mut laden, &w.schluessel()).is_err());
+    other.execute_batch("COMMIT").unwrap();
+    assert_eq!(read_key(&w.schluessel()).unwrap(), Some(key));
+    assert_eq!(laden.remembered_key().unwrap(), Some(print));
+    assert_eq!(std::fs::read_dir(&w.ordner).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("identity.key")).count(), 1);
 }

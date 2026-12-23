@@ -282,7 +282,8 @@ fn a_removal_beside_the_running_service_keeps_what_a_device_writes_and_ends_its_
     // The device writes when the backup has been made and nothing is removed yet.
     let mut store = maer_sync::store::Store::open(db.to_str().unwrap(), 10, None).unwrap();
     let mut backups = 0;
-    let done = maer_sync::befehle::remove_with_backup(&mut store, "anna", r.dir.join("kept.sqlite").to_str().unwrap(), &mut || {
+    let done = maer_sync::befehle::remove_with_backup(&mut store, "anna", r.dir.join("kept.sqlite").to_str().unwrap(), &mut |at| {
+        if at != maer_sync::befehle::Moment::BackedUp { return; }
         backups += 1;
         if backups == 1 {
             let (status, said) = session.ask("PUT", "/v1/doc/stands?scope=of-the-session", Some(&token), b"{\"b\": 2}");

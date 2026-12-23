@@ -181,6 +181,15 @@ fn name_in_file(owner: &str) -> String {
 /// these is in use.
 pub const REMOVAL_TRIES: usize = 5;
 
+/// Where a removal stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    /// The documents are counted, the copy is not made yet.
+    Counted,
+    /// The copy is made and rehearsed, nothing is removed yet.
+    BackedUp,
+}
+
 /// What became of a removal.
 pub enum Removal {
     /// There is no account of this name, and no document under it.
@@ -206,9 +215,9 @@ pub enum Removal {
 /// none": the account stays. It also stays when the backup did not reach its
 /// place, since the answer names that file.
 ///
-/// `between` happens after the backup and before the removal. For witnesses:
-/// that is where a device writes.
-pub fn remove_with_backup(laden: &mut Store, owner: &str, kopie: &str, between: &mut dyn FnMut()) -> Removal {
+/// `at` is called at each moment of it. For witnesses: that is where a device
+/// writes.
+pub fn remove_with_backup(laden: &mut Store, owner: &str, kopie: &str, at: &mut dyn FnMut(Moment)) -> Removal {
     let mut why = String::new();
     for _ in 0..REMOVAL_TRIES {
         // Asked before the backup: without the account there is nothing to guard.
@@ -220,13 +229,13 @@ pub fn remove_with_backup(laden: &mut Store, owner: &str, kopie: &str, between: 
         if let Err(e) = laden.sizes() {
             return Removal::Refused(format!("the documents could not be read ({e})"));
         }
-        let (urteil, copy) = rehearsed_copy(laden, kopie, &mut || ());
+        let (urteil, copy) = rehearsed_copy(laden, kopie, &mut || at(Moment::Counted));
         let Some(copy) = copy else {
             why = format!("the safety backup did not verify ({})", urteil.reason);
             if urteil.outcome == crate::restore::DIFFERS { continue; }
             return Removal::Refused(why);
         };
-        between();
+        at(Moment::BackedUp);
         match laden.remove_account_held_in(owner, copy) {
             Ok(Some(gone)) => return Removal::Done(gone),
             Ok(None) => why = format!("the account '{owner}' was written to during each of {REMOVAL_TRIES} backups; \
@@ -249,7 +258,7 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
-    let Removed { accounts, documents, backup } = match remove_with_backup(&mut laden, owner, &kopie, &mut || ()) {
+    let Removed { accounts, documents, backup } = match remove_with_backup(&mut laden, owner, &kopie, &mut |_| ()) {
         Removal::Done(gone) => gone,
         Removal::Nobody => { println!("no account named '{owner}', nothing removed"); return 0; }
         Removal::Refused(why) => { eprintln!("refused: {why}; nothing removed"); return 1; }

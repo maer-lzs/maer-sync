@@ -22,6 +22,7 @@ fn a_binding_to_every_address_is_asked_on_the_loopback() {
     assert_eq!(ziel_aus_bindung("[::]:8099").unwrap().to_string(), "[::1]:8099");
     assert_eq!(ziel_aus_bindung("127.0.0.1:8081").unwrap().to_string(), "127.0.0.1:8081");
     assert_eq!(ziel_aus_bindung("10.0.0.5:9000").unwrap().to_string(), "10.0.0.5:9000");
+    assert_eq!(ziel_aus_bindung("[2001:db8::5]:9000").unwrap().to_string(), "[2001:db8::5]:9000");
     // A binding that cannot be read is not a guessed port.
     assert!(ziel_aus_bindung("localhost").is_none());
     assert!(ziel_aus_bindung("").is_none());

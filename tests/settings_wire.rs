@@ -182,7 +182,11 @@ fn health_asks_the_service_at_the_address_it_was_told() {
     let mut r = start("0.0.0.0", "127.0.0.1");
     let ask = |bind: &str| {
         let folder = Folder::new();
-        program(&folder.0, &["health"]).env("MAER_SYNC_BIND", bind).output().unwrap().status.code()
+        let o = program(&folder.0, &["health"]).env("MAER_SYNC_BIND", bind).output().unwrap();
+        // Healthy is said on the one stream, everything else on the other.
+        let (healthy, not) = (String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap());
+        assert_eq!((healthy.starts_with("healthy: "), not.starts_with("not healthy: ")), (o.status.success(), !o.status.success()), "{healthy}{not}");
+        o.status.code()
     };
     let bind = r.at.to_string();
     assert_eq!(ask(&bind), Some(0), "{bind}");
@@ -406,4 +410,21 @@ fn first_starts_at_once_agree_on_one_key() {
     assert_eq!(answers.len(), 1, "{answers:?}");
     let o = program(&folder.0, &["key"]).output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stdout));
+}
+
+#[test]
+fn a_start_says_whether_the_key_is_new_to_the_store() {
+    let folder = Folder::new();
+    let start = || {
+        let mut serve = program(&folder.0, &["serve"]);
+        serve.env("MAER_SYNC_BIND", "127.0.0.1:0");
+        let (said, code) = started(serve);
+        assert_eq!(code, None, "{said}");
+        ["a static key was made: ", "this service now answers as ", "serving as "].map(|what| said.contains(what))
+    };
+    assert_eq!(start(), [true, true, false], "the first start");
+    assert_eq!(start(), [false, false, true], "every other one");
+    rusqlite::Connection::open(folder.0.join("maer-sync.sqlite")).unwrap().execute("DELETE FROM meta WHERE key='static_key'", []).unwrap();
+    assert_eq!(start(), [false, true, false], "a store that remembers none");
+    assert_eq!(start(), [false, false, true]);
 }

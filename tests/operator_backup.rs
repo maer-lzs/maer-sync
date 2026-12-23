@@ -14,7 +14,7 @@
 mod common;
 
 use common::{Tokens, FIRST, SECOND};
-use maer_sync::befehle::{rehearsal_folder, remove_with_backup, Removal};
+use maer_sync::befehle::{rehearsal_folder, remove_with_backup, Moment, Removal, REMOVAL_TRIES};
 use maer_sync::store::{Store, DEFAULT_KEEP};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -276,6 +276,8 @@ fn a_new_identity_says_what_it_costs_and_the_first_one_costs_nothing() {
     assert!(first.contains("a new identity was made") && !first.contains("lose"), "{first}");
     let second = said(&p.run(&["key", "--new"]));
     assert!(names_the_cost(&second), "{second}");
+    let kept = p.holding("identity.key.was-").into_keys().next().unwrap();
+    assert!(second.contains(&format!("the previous key file was kept at {}, not overwritten", p.0.join(kept).display())), "{second}");
 }
 
 #[test]
@@ -284,6 +286,7 @@ fn taking_another_key_says_what_it_costs_and_taking_the_same_one_does_not() {
     assert!(p.run(&["key", "--new"]).status.success());
     let same = p.run(&["key", "--adopt"]);
     assert!(same.status.success() && !said(&same).contains("lose"), "{}", said(&same));
+    assert!(said(&same).starts_with("this service now answers as "), "{}", said(&same));
     let old = std::fs::read(p.0.join("identity.key")).unwrap();
     assert!(p.run(&["key", "--new"]).status.success());
     std::fs::write(p.0.join("identity.key"), old).unwrap();
@@ -314,6 +317,7 @@ fn showing_the_key_records_nothing_and_does_not_say_it_did() {
     assert_eq!(o.status.code(), Some(0), "{}", said(&o));
     assert!(said(&o).contains("this store expects: nothing yet"), "{}", said(&o));
     assert!(!said(&o).contains("recorded now"), "{}", said(&o));
+    assert!(said(&o).contains("the next start of the service records this one"), "{}", said(&o));
     assert_eq!(s.remembered_key().unwrap(), None);
 }
 
@@ -391,12 +395,15 @@ fn a_damaged_store_is_said_in_words_and_not_in_names_of_the_program() {
     std::fs::write(p.0.join("identity.key"), "x").unwrap();
     for words in [vec!["account", "anna"], vec!["account-remove", "anna"], vec!["reset", "anna"], vec!["devices", "anna"],
                   vec!["key"], vec!["key", "--adopt"], vec!["key", "--new"], vec!["backup", "copy.sqlite"], vec!["serve"]] {
+        // The key file is asked first by the one that only shows it.
+        let code = if words == ["key"] { 1 } else { 2 };
         let mut c = p.command(&p.store(), &p.0.join("tmp"), &words);
         let mut child = c.env("MAER_SYNC_BIND", "127.0.0.1:0").stdin(Stdio::piped())
             .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let _ = child.stdin.take().unwrap().write_all(b"a long enough secret\n");
         let o = child.wait_with_output().unwrap();
-        assert!(!o.status.success(), "{words:?}: {}", said(&o));
+        assert_eq!(o.status.code(), Some(code), "{words:?}: {}", said(&o));
+        if words == ["key"] { assert!(said(&o).starts_with("refused: the key file "), "{}", said(&o)); }
         if words != ["key"] { assert!(said(&o).contains("file is not a database"), "{words:?}: {}", said(&o)); }
         assert!(!said(&o).contains("Sql") && !said(&o).contains(" { "), "{words:?}: {}", said(&o));
     }
@@ -405,14 +412,18 @@ fn a_damaged_store_is_said_in_words_and_not_in_names_of_the_program() {
 #[test]
 fn a_store_that_breaks_under_a_command_is_said_in_words_too() {
     // A row in the place of a table column nobody can read, met behind the opening.
-    for (words, broken) in [
-        (vec!["key", "--adopt"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
-        (vec!["key", "--new"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
-        (vec!["serve"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
-        (vec!["account", "bodo"], "CREATE TRIGGER t BEFORE INSERT ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
-        (vec!["account-remove", "anna"], "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) VALUES (x'ff', 'stands', '', 1, 'b', 1, 0.0)"),
-        (vec!["backup", "copy.sqlite"], "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) VALUES (x'ff', 'stands', '', 1, 'b', 1, 0.0)"),
-        (vec!["account-remove", "anna"], "CREATE TRIGGER t BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
+    for (code, words, broken) in [
+        (1, vec!["key", "--adopt"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
+        (1, vec!["key", "--new"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
+        (3, vec!["serve"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
+        (1, vec!["account", "bodo"], "CREATE TRIGGER t BEFORE INSERT ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
+        (1, vec!["account-remove", "anna"], "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) VALUES (x'ff', 'stands', '', 1, 'b', 1, 0.0)"),
+        (1, vec!["backup", "copy.sqlite"], "INSERT INTO documents (owner, kind, scope, version, body, format, written_at) VALUES (x'ff', 'stands', '', 1, 'b', 1, 0.0)"),
+        (1, vec!["account-remove", "anna"], "CREATE TRIGGER t BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
+        (1, vec!["reset", "anna"], "CREATE TRIGGER t BEFORE UPDATE ON accounts BEGIN SELECT RAISE(ABORT, 'not now'); END"),
+        (1, vec!["devices", "anna"], "UPDATE accounts SET form=x'ff'"),
+        (1, vec!["devices", "anna"], "INSERT INTO sign_ins VALUES ('anna', 'phone', x'ff', 1.0)"),
+        (1, vec!["key"], "UPDATE meta SET value=x'ff' WHERE key='static_key'"),
     ] {
         let p = Place::new();
         p.account("anna");
@@ -422,7 +433,8 @@ fn a_store_that_breaks_under_a_command_is_said_in_words_too() {
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let _ = child.stdin.take().unwrap().write_all(b"a long enough secret\n");
         let o = child.wait_with_output().unwrap();
-        assert!(!o.status.success(), "{words:?}: {}", said(&o));
+        assert_eq!(o.status.code(), Some(code), "{words:?}: {}", said(&o));
+        if words != ["backup", "copy.sqlite"] && words != ["serve"] { assert!(said(&o).contains("refused: "), "{words:?}: {}", said(&o)); }
         assert!(!said(&o).contains("Sql") && !said(&o).contains(" { "), "{words:?}: {}", said(&o));
     }
 }
@@ -728,7 +740,8 @@ fn in_use() -> (Place, Store) {
 }
 
 fn remove_anna(p: &Place, s: &mut Store, between: &mut dyn FnMut()) -> Removal {
-    remove_with_backup(s, "anna", p.0.join("store.sqlite.before-remove-anna.sqlite").to_str().unwrap(), between)
+    remove_with_backup(s, "anna", p.0.join("store.sqlite.before-remove-anna.sqlite").to_str().unwrap(),
+                       &mut |at| if at == Moment::BackedUp { between() })
 }
 
 #[test]
@@ -841,4 +854,121 @@ fn a_backup_that_cannot_be_written_names_the_place_it_was_told() {
     assert_eq!(o.status.code(), Some(1), "{}", said(&o));
     assert!(said(&o).contains("unable to put the copy in place"), "{}", said(&o));
     assert_eq!(p.beside_the_copy(), ["copy.sqlite"]);
+}
+
+/// The code and the first words of every end the recorded table does not have.
+#[test]
+fn every_end_of_a_command_has_its_code_and_its_words() {
+    let p = Place::with_two();
+    let ends = |words: &[&str], code: i32, begins: &str| {
+        let o = p.run(words);
+        assert_eq!(o.status.code(), Some(code), "{words:?}: {}", said(&o));
+        assert!(said(&o).starts_with(begins), "{words:?}: {}", said(&o));
+        said(&o)
+    };
+    for word in ["backup", "account", "account-remove", "reset", "devices"] {
+        let usage = format!("usage: maer-sync {word} <");
+        ends(&[word], 2, &usage);
+        ends(&[word, ""], 2, &usage);
+    }
+    ends(&["reset", "nobody"], 1, "no account named 'nobody'");
+    ends(&["devices", "nobody"], 1, "no account named 'nobody'");
+    ends(&["key", "--adopt"], 1, "refused: there is no key file at ");
+    let none = ends(&["devices", "bodo"], 0, "account bodo: form=secret set-by-operator=no moved-at=not yet\n");
+    assert!(none.ends_with("no device has signed in since version 6\n"), "{none}");
+    let once = ends(&["reset", "bodo"], 0, "one-time password for bodo: ");
+    assert!(once.contains("\nit only changes the password; every token of bodo is withdrawn\n"), "{once}");
+    Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap().db.execute_batch(
+        "UPDATE accounts SET moved_at=1234.4 WHERE owner='bodo';
+         INSERT INTO sign_ins VALUES ('bodo', '', 'move', 7.2), ('bodo', 'phone', 'proof', 8.0)").unwrap();
+    assert_eq!(ends(&["devices", "bodo"], 0, ""), "account bodo: form=secret set-by-operator=yes moved-at=1234\n\
+device=- form=move at=7\ndevice=phone form=proof at=8\n");
+
+    // A secret that is no text is none.
+    let mut child = p.command(&p.store(), &p.0.join("tmp"), &["account", "carl"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"a long \xff secret\n").unwrap();
+    let o = child.wait_with_output().unwrap();
+    assert_eq!((o.status.code(), said(&o).as_str()), (Some(2), "no secret given\n"));
+
+    // Nobody listens on a port that was just given back.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    for (bind, begins) in [(free.as_str(), "not healthy: nothing answers on "), ("no address", "not healthy: MAER_SYNC_BIND is not an address: no address")] {
+        let o = p.command(&p.store(), &p.0.join("tmp"), &["health"]).env("MAER_SYNC_BIND", bind).output().unwrap();
+        assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+        assert!(said(&o).starts_with(begins), "{}", said(&o));
+    }
+
+    // Whether there is a store cannot be told: that is not "there is none".
+    assert!(p.run(&["key", "--new"]).status.success());
+    let o = p.command(&p.store().join("below-a-file"), &p.0.join("tmp"), &["key"])
+        .env("MAER_SYNC_KEY", p.0.join("identity.key")).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(said(&o).starts_with("refused: the store cannot be read: "), "{}", said(&o));
+}
+
+#[test]
+fn a_long_name_is_cut_in_the_name_of_its_backup() {
+    let p = Place::with_two();
+    for (length, piece) in [(96, "x".repeat(96) + "-"), (97, "x".repeat(32) + "%~" + &maer_sync::authorization::token_digest(&"x".repeat(97)) + "-")] {
+        let owner = "x".repeat(length);
+        p.account(&owner);
+        let o = p.run(&["account-remove", &owner]);
+        assert_eq!(o.status.code(), Some(0), "{length}: {}", said(&o));
+        assert_eq!(p.holding(&format!(".before-remove-{piece}")).len(), 1, "{length}: {}", said(&o));
+    }
+}
+
+#[test]
+fn a_backup_of_a_store_that_holds_still_is_made_once() {
+    let (p, _) = Place::with_good_backup();
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let mut made = 0;
+    assert!(maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut || made += 1).passed());
+    assert_eq!(made, 1);
+}
+
+/// A write between the counting and the copy makes the two differ, whoever
+/// wrote. That is no broken backup, and one more is made.
+#[test]
+fn a_removal_counts_again_when_somebody_wrote_before_the_copy() {
+    for (times, removed) in [(1, true), (REMOVAL_TRIES - 1, true), (REMOVAL_TRIES, false)] {
+        let (p, mut s) = in_use();
+        let mut device = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        let (mut counted, mut copied) = (0, 0);
+        let end = remove_with_backup(&mut s, "anna", p.0.join("store.sqlite.before-remove-anna.sqlite").to_str().unwrap(), &mut |at| {
+            if at == Moment::BackedUp { copied += 1; return; }
+            counted += 1;
+            if counted <= times {
+                assert!(device.write("bodo", "stands", b"{}", 1, &format!("s{counted}"), None, false).unwrap().0.accepted());
+            }
+        });
+        assert_eq!((counted, copied), if removed { (times + 1, 1) } else { (times, 0) });
+        assert_eq!(accounts_in(&p.store()).len(), if removed { 1 } else { 2 });
+        assert_eq!(p.holding("before-remove").len(), usize::from(removed));
+        match end {
+            Removal::Done(_) => assert!(removed),
+            Removal::Refused(why) => assert!(!removed && why.contains("the safety backup did not verify"), "{why}"),
+            Removal::Nobody => panic!("there is an account"),
+        }
+    }
+    // What cannot be measured is not measured five times.
+    let (_p, mut s) = in_use();
+    let mut counted = 0;
+    let end = remove_with_backup(&mut s, "anna", "/nowhere/copy.sqlite", &mut |_| counted += 1);
+    assert!(matches!(end, Removal::Refused(_)));
+    assert_eq!(counted, 1);
+}
+
+#[test]
+fn a_key_others_may_read_is_named_and_one_of_its_owner_is_not() {
+    let p = Place::new();
+    assert!(p.run(&["key", "--new"]).status.success());
+    for (mode, named) in [(0o600, false), (0o400, false), (0o640, true), (0o604, true), (0o610, true)] {
+        set_rights(&p.0.join("identity.key"), mode);
+        let o = p.run(&["key"]);
+        assert_eq!(o.status.code(), Some(0), "{mode:o}: {}", said(&o));
+        assert_eq!(said(&o).contains(&format!("is readable beyond its owner (mode {mode:o})")), named, "{mode:o}: {}", said(&o));
+        assert_eq!(said(&o).contains("beyond its owner"), named, "{mode:o}: {}", said(&o));
+    }
 }
