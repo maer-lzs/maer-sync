@@ -388,14 +388,13 @@ fällt auf seine Vorgabe `127.0.0.1:8081` zurück, startet sauber, protokolliert
 nichts Ungewöhnliches und antwortet auf einem Port, den niemand fragt. Es gibt
 keinen Fehler zu finden, weil aus Sicht des Dienstes nichts schiefging.
 
-`MAER_SYNC_PLAIN_WAYS` verdient noch einen Satz, weil es ebenfalls leise
-scheitert. Es liest `off`, `0`, `no` und `false`, ohne Rücksicht auf Groß- und
-Kleinschreibung, und **es schneidet keine Leerzeichen ab**. Ein Wert `off `
-mit einem Leerzeichen am Ende fällt auf die Vorgabe zurück, und die ist an.
-Prüf nicht die Unit-Datei, um zu sehen, ob es gewirkt hat, prüf das Verhalten:
-mit abgeschalteten einfachen Wegen antwortet `/v1/doc/...` mit **426** statt
-401, und das sogar mit einem gültigen Token, weil die Sperre vor der
-Token-Prüfung sitzt.
+`MAER_SYNC_PLAIN_WAYS` liest `off`, `0`, `no` und `false` als aus, ohne
+Rücksicht auf Groß- und Kleinschreibung und ohne die Leerzeichen um den Wert.
+Jedes andere Wort lässt die einfachen Wege an, und der Dienst sagt das beim
+Start mit dem Namen der Variable. Ob es gewirkt hat, zeigt das Verhalten: mit
+abgeschalteten einfachen Wegen antwortet `/v1/doc/...` mit **426** statt 401,
+und das sogar mit einem gültigen Token, weil die Sperre vor der Token-Prüfung
+sitzt.
 
 ---
 

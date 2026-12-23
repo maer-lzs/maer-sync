@@ -118,6 +118,14 @@ others. Write them into a file `.env` beside `compose.yaml` and run
 `docker compose up -d`. A value that stands only in the shell is gone with the
 next `up` from another shell.
 
+**A value the service cannot read is said at the start.** For
+`MAER_SYNC_PLAIN_WAYS` and `MAER_SYNC_MAX_BODY_BYTES` the default then holds,
+and a line names the variable; a limit of `0` counts as unreadable, an empty
+value as not set. An unreadable entry in `MAER_SYNC_TRUSTED_PROXIES` stops the
+start instead (exit code 6).
+
+    MAER_SYNC_PLAIN_WAYS: 'of' is neither on nor off; the plain ways stay on
+
 ### The identity of this service
 
 **`/v2/key`, `/v1/session` and `/v2/session` carry no token, and that is the pattern rather
@@ -213,6 +221,13 @@ a body, and a case in the suite reads the log to hold that. Without those
 lines the case the service is built for, a device that writes empty at
 start-up and a client that swallows the 409, would be invisible for as long
 as it lasts.
+
+**What a caller chose stands in the log as one word.** In the path, the scope,
+the device and the owner of a sign-in a space is written `\u{20}`, a line
+break `\u{a}`, any other control character as its number too, and a backslash
+is doubled; after 200 characters a value ends in `...<n>-more`. A filter on an
+account named `anna b` therefore looks for `owner=anna\u{20}b`. Only the lines
+about a refused write name the owner as you laid it down, with its spaces.
 
 **The body limit is host protection, not a data ceiling.** A document
 larger than `MAER_SYNC_MAX_BODY_BYTES` is refused with 413 before it is

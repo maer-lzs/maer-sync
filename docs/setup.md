@@ -367,13 +367,12 @@ default `127.0.0.1:8081`, starts cleanly, logs nothing unusual, and answers on
 a port nobody is asking. There is no error to find, because nothing went wrong
 from the service's point of view.
 
-`MAER_SYNC_PLAIN_WAYS` deserves one more sentence, because it also fails
-quietly. It reads `off`, `0`, `no` and `false`, case insensitive, and **it does
-not trim whitespace**. A value of `off ` with a trailing space falls back to
-the default, which is on. Do not check the unit file to see whether it worked,
-check the behaviour: with plain ways off, `/v1/doc/...` answers **426** instead
-of 401, and it does so even with a valid token, because the gate sits in front
-of the token check.
+`MAER_SYNC_PLAIN_WAYS` reads `off`, `0`, `no` and `false` as off, case
+insensitive and without the spaces around the value. Any other word leaves
+the plain ways on, and the service says so at the start with the name of the
+variable. To see whether it worked, check the behaviour: with plain ways off,
+`/v1/doc/...` answers **426** instead of 401, and it does so even with a valid
+token, because the gate sits in front of the token check.
 
 ---
 

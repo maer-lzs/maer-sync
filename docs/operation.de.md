@@ -116,6 +116,14 @@ fest. Schreib sie in eine Datei `.env` neben `compose.yaml` und führ
 `docker compose up -d` aus. Ein Wert, der nur in der Shell steht, ist mit dem
 nächsten `up` aus einer anderen Shell weg.
 
+**Einen Wert, den der Dienst nicht lesen kann, nennt er beim Start.** Bei
+`MAER_SYNC_PLAIN_WAYS` und `MAER_SYNC_MAX_BODY_BYTES` gilt dann die Vorgabe, und eine
+Zeile nennt die Variable; eine Grenze von `0` gilt als unlesbar, ein leerer Wert als
+nicht gesetzt. Ein unlesbarer Eintrag in `MAER_SYNC_TRUSTED_PROXIES` hält dagegen den
+Start an (Exit-Code 6).
+
+    MAER_SYNC_PLAIN_WAYS: 'of' is neither on nor off; the plain ways stay on
+
 ### Die Identität dieses Dienstes
 
 **`/v2/key`, `/v1/session` und `/v2/session` tragen kein Token, und das ist das Muster,
@@ -210,6 +218,14 @@ einen Body, und ein Fall in der Suite liest das Log, um das zu halten. Ohne dies
 Zeilen wäre der Fall, für den der Dienst gebaut ist, ein Gerät, das beim Start leer
 schreibt, und ein Client, der das 409 verschluckt, unsichtbar, solange er
 dauert.
+
+**Was ein Rufer gewählt hat, steht als ein Wort im Log.** Im Pfad, im Scope, im
+Gerät und im Besitzer einer Anmeldung steht ein Leerzeichen als `\u{20}`, ein
+Zeilenumbruch als `\u{a}`, jedes andere Steuerzeichen ebenso als Zahl, und ein
+Rückstrich ist verdoppelt; nach 200 Zeichen endet ein Wert mit `...<n>-more`. Ein
+Filter auf ein Konto `anna b` sucht also nach `owner=anna\u{20}b`. Nur die Zeilen über
+einen abgewiesenen Schreibvorgang nennen den Besitzer so, wie du ihn angelegt hast, mit
+seinen Leerzeichen.
 
 **Die Grenze für den Body ist Schutz für den Wirt, keine Obergrenze für Daten.** Ein Dokument,
 größer als `MAER_SYNC_MAX_BODY_BYTES`, wird mit 413 abgewiesen, bevor es
