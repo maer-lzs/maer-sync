@@ -297,3 +297,76 @@ VALUES ('anna', 'stands', '', 1, ?1, 1, 0)", [&b"{\"a\": 1}"[..]]).unwrap();
     assert_eq!(program(&folder.0, &["no-command"]).output().unwrap().status.code(), Some(2));
     assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 0, "neither starts the service");
 }
+
+/// `text` and one byte that no UTF-8 holds.
+fn no_text(text: &str) -> std::ffi::OsString {
+    use std::os::unix::ffi::OsStringExt;
+    std::ffi::OsString::from_vec([text.as_bytes(), &[0xff]].concat())
+}
+
+/// Taken as not set, the default would stand in its place unseen: an empty
+/// store in another folder instead of the one that was meant.
+#[test]
+fn a_setting_that_is_no_text_ends_every_command_that_reads_it() {
+    const SERVE: &[&str] = &["DB", "BIND", "KEY", "KATALOG", "TRUSTED_PROXIES"];
+    let commands: [(&[&str], &[&str]); 11] = [
+        (&["serve"], SERVE), (&[], SERVE), (&["health"], &["BIND"]),
+        (&["backup", "copy.sqlite"], &["DB"]), (&["account", "anna"], &["DB"]), (&["account-remove", "anna"], &["DB"]),
+        (&["reset", "anna"], &["DB"]), (&["devices", "anna"], &["DB"]),
+        (&["key"], &["DB", "KEY"]), (&["key", "--new"], &["DB", "KEY"]), (&["key", "--adopt"], &["DB", "KEY"]),
+    ];
+    let mut wrong = vec![];
+    for (words, reads) in commands {
+        for name in reads {
+            let name = format!("MAER_SYNC_{name}");
+            let folder = Folder::new();
+            let mut c = program(&folder.0, words);
+            c.env("MAER_SYNC_BIND", "127.0.0.1:0").env(&name, no_text("/a/b\n"));
+            let (said, code) = if reads.len() == SERVE.len() { started(c) } else {
+                let mut child = c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+                // One that ends at its setting does not wait for the secret.
+                let _ = child.stdin.take().unwrap().write_all(format!("{SECRET}\n").as_bytes());
+                let out = child.wait_with_output().unwrap();
+                (String::from_utf8_lossy(&out.stderr).into_owned(), out.status.code())
+            };
+            let left = std::fs::read_dir(&folder.0).unwrap().count();
+            let sentence = said.lines().count() == 1 && said.starts_with(&format!("{name}: '/a/b\\u{{a}}"));
+            if (code, left, sentence) != (Some(6), 0, true) { wrong.push(format!("{words:?} {name}: {code:?}, {left} files, {said:?}")); }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The limit of a body and the plain ways keep their default and say so, as
+/// for any other value of theirs nobody can read.
+#[test]
+fn a_switch_that_is_no_text_is_said_and_keeps_its_default() {
+    for name in ["MAER_SYNC_PLAIN_WAYS", "MAER_SYNC_MAX_BODY_BYTES"] {
+        let folder = Folder::new();
+        let mut c = program(&folder.0, &["serve"]);
+        c.env("MAER_SYNC_BIND", "127.0.0.1:0").env(name, no_text("off"));
+        let (said, code) = started(c);
+        assert_eq!((code, said.matches(&format!("{name}: '")).count()), (None, 1), "{said}");
+    }
+}
+
+#[test]
+fn an_argument_that_is_no_text_is_refused_and_nothing_is_done() {
+    for words in [vec![no_text("serve")], vec!["account".into(), no_text("anna")], vec!["backup".into(), no_text("copy")],
+                  vec!["key".into(), no_text("--new")]] {
+        let folder = Folder::new();
+        let out = program(&folder.0, &[]).args(&words).stdin(Stdio::null()).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{words:?}: {said}");
+        assert!(said.contains("is not text in UTF-8"), "{words:?}: {said}");
+        assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 0, "{words:?}");
+    }
+}
+
+/// A second place that reads one would forget one of the rules above.
+#[test]
+fn settings_are_read_in_one_place() {
+    let elsewhere: Vec<_> = std::fs::read_dir("src").unwrap().map(|e| e.unwrap().path())
+        .filter(|p| !p.ends_with("settings.rs") && std::fs::read_to_string(p).unwrap().contains("env::var")).collect();
+    assert!(elsewhere.is_empty(), "{elsewhere:?}");
+}
