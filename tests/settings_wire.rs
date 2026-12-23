@@ -370,3 +370,24 @@ fn settings_are_read_in_one_place() {
         .filter(|p| !p.ends_with("settings.rs") && std::fs::read_to_string(p).unwrap().contains("env::var")).collect();
     assert!(elsewhere.is_empty(), "{elsewhere:?}");
 }
+
+/// Two first starts at once make one key: what a device pins at the one is what
+/// the other answers with, and what lies there afterwards.
+#[test]
+fn first_starts_at_once_agree_on_one_key() {
+    let folder = Folder::new();
+    let answers: std::collections::BTreeSet<String> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..6).map(|_| s.spawn(|| {
+            let mut c = program(&folder.0, &["serve"]);
+            c.env("MAER_SYNC_BIND", "127.0.0.1:0");
+            let (said, code) = started(c);
+            assert_eq!(code, None, "{said}");
+            let line = said.lines().find(|l| l.starts_with("serving as ") || l.starts_with("this service now answers as ")).unwrap();
+            line.rsplit(' ').next().unwrap().to_string()
+        })).collect();
+        all.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    let o = program(&folder.0, &["key"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stdout));
+}

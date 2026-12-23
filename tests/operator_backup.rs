@@ -512,3 +512,124 @@ fn an_account_of_any_name_can_be_removed_and_its_backup_stays_in_the_folder() {
         .filter(|n| n.to_string_lossy().contains("outside")).collect();
     assert!(outside.is_empty(), "{outside:?}");
 }
+
+// A copy that keeps something never takes the place of another one.
+
+impl Place {
+    /// The files whose name holds this, with what is in them.
+    fn holding(&self, piece: &str) -> std::collections::BTreeMap<String, Vec<u8>> {
+        std::fs::read_dir(&self.0).unwrap().map(|e| e.unwrap().path())
+            .filter(|p| p.is_file() && p.file_name().unwrap().to_string_lossy().contains(piece))
+            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap())).collect()
+    }
+    /// Two accounts and a document of the one that stays.
+    fn with_two() -> Self {
+        let p = Self::new();
+        for owner in ["bodo", "anna"] { p.account(owner); }
+        p.document("g1", b"abcdefgh");
+        p
+    }
+}
+
+fn accounts_in(file: &Path) -> Vec<String> {
+    let db = rusqlite::Connection::open(file).unwrap();
+    let mut s = db.prepare("SELECT owner FROM accounts ORDER BY owner").unwrap();
+    let all = s.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    all
+}
+
+#[test]
+fn removing_an_account_a_second_time_leaves_the_backup_of_the_first() {
+    let p = Place::with_two();
+    assert_eq!(p.run(&["account-remove", "bodo"]).status.code(), Some(0));
+    let kept = p.holding(".before-remove-");
+    assert_eq!(kept.len(), 1);
+    for _ in 0..3 {
+        let o = p.run(&["account-remove", "bodo"]);
+        assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+        assert_eq!(said(&o).trim(), "no account named 'bodo', nothing removed");
+        assert!(p.holding(".before-remove-") == kept, "a backup came or changed");
+    }
+    assert_eq!(accounts_in(&p.0.join(kept.keys().next().unwrap())), ["anna", "bodo"]);
+}
+
+/// The name holds the second. Every name of the seconds to come is taken here,
+/// so the command meets one whenever it runs.
+#[test]
+fn a_backup_whose_name_is_taken_is_counted_up() {
+    let p = Place::with_two();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    for s in 0..600 {
+        let mark = maer_sync::clock::mark_of(now + std::time::Duration::from_secs(s));
+        std::fs::write(p.0.join(format!("store.sqlite.before-remove-bodo-{mark}.sqlite")), "good").unwrap();
+    }
+    let o = p.run(&["account-remove", "bodo"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    let (old, new): (Vec<_>, Vec<_>) = p.holding(".before-remove-").into_iter().partition(|(_, held)| held == b"good");
+    assert_eq!((old.len(), new.len()), (600, 1), "{}", said(&o));
+    assert!(new[0].0.ends_with("-2.sqlite") && said(&o).contains(&new[0].0), "{}: {}", new[0].0, said(&o));
+    assert_eq!(accounts_in(&p.0.join(&new[0].0)), ["anna", "bodo"]);
+}
+
+#[test]
+fn documents_without_an_account_can_still_be_removed_and_are_named() {
+    let p = Place::with_two();
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    s.db.execute_batch("DELETE FROM accounts WHERE owner='anna'").unwrap();
+    drop(s);
+    let o = p.run(&["account-remove", "anna"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert!(said(&o).contains("no account named 'anna', but documents under that name dropped: 1"), "{}", said(&o));
+    assert_eq!(p.holding(".before-remove-anna-").len(), 1);
+}
+
+#[test]
+fn many_removals_at_once_leave_a_whole_backup_with_the_account() {
+    let p = Place::with_two();
+    std::thread::scope(|s| for _ in 0..8 { s.spawn(|| {
+        let o = p.run(&["account-remove", "bodo"]);
+        assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    }); });
+    let kept = p.holding(".before-remove-");
+    assert!(kept.keys().any(|f| accounts_in(&p.0.join(f)) == ["anna", "bodo"]), "{:?}", kept.keys());
+    for f in kept.keys() { assert!(accounts_in(&p.0.join(f)).contains(&"anna".into()), "{f} is whole"); }
+    assert!(p.holding("im-entstehen").is_empty());
+}
+
+/// In two containers two programs have the same number, as here.
+#[test]
+fn two_copies_to_one_place_do_not_touch_each_other() {
+    let p = Place::with_two();
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let to = p.copy();
+    let (first, second) = (s.copy_beside(to.to_str().unwrap()).unwrap(), s.copy_beside(to.to_str().unwrap()).unwrap());
+    assert!(Path::new(first.path()).exists() && Path::new(second.path()).exists());
+    for copy in [first, second] {
+        copy.put_in_place().unwrap();
+        assert_eq!(accounts_in(&to), ["anna", "bodo"]);
+    }
+}
+
+/// Whoever comes last, the store expects the key that lies there, and every key
+/// that was one lies beside it.
+#[test]
+fn many_new_keys_at_once_lose_none() {
+    let p = Place::with_two();
+    let made: Vec<String> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..8).map(|_| s.spawn(|| {
+            let o = p.run(&["key", "--new"]);
+            assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+            said(&o).lines().find_map(|l| l.strip_prefix("a new identity was made: ")).unwrap().to_string()
+        })).collect();
+        all.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let o = p.run(&["key"]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    let mut held: Vec<String> = p.holding("identity.key").into_keys().map(|f| {
+        let key = maer_sync::kennung::read_key(&p.0.join(&f)).unwrap().unwrap();
+        maer_sync::identity::fingerprint(&maer_sync::identity::public_of(&key)).unwrap()
+    }).collect();
+    let mut made = made;
+    (held.sort(), made.sort());
+    assert_eq!(held, made);
+}
