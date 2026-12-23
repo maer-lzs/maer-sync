@@ -120,6 +120,7 @@ fn the_service_answers_with_the_key_it_was_pointed_at() {
     });
     let said: Value = serde_json::from_slice(&ask(&mut connect(r.at), "GET", "/v2/key", "", b"").unwrap().body).unwrap();
     assert_eq!(said["fingerprint"], print.as_str());
+    assert_eq!(said["key"], maer_sync::wege::base64(&maer_sync::identity::public_of(&key)), "the key itself, not only its name");
 }
 
 #[test]

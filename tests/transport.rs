@@ -630,7 +630,11 @@ fn a_sign_in_whose_caller_left_comes_to_its_end() {
 #[test]
 fn the_first_unknown_name_costs_what_every_other_one_costs() {
     block(async {
-        let s = Service::new();
+        // Opened anew, as the program does: nothing was derived for it yet.
+        let s = Service::with(|app| {
+            let path = app.store.db.path().unwrap().to_string();
+            app.store = maer_sync::store::Store::open(&path, maer_sync::store::DEFAULT_KEEP, None).unwrap();
+        });
         let mut d = s.session("198.51.100.1:1000").await;
         // The derivation of a sign-in runs on a thread of its own. One made while
         // the service is held would run on this one.
