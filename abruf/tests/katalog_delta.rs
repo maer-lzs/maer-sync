@@ -291,6 +291,16 @@ fn m6_a_redirect_with_access_reaches_the_message_without_it() {
 }
 
 #[test]
+fn m7_the_message_carries_no_text_of_a_foreign_echo() {
+    let mut a = aufbau("echo", archive(Echo::Ersetzt(&[("librivoxaudio", "something-else")])));
+    for s in [0, BACKOFF_S[0], BACKOFF_S[1]] { warte(&a, s); runde(&mut a); }
+    let m = a.programm.meldungen();
+    let t = m.iter().find(|m| m.quelle == "librivox").expect("a message for librivox").text();
+    assert!(t.contains("Echo") && t.contains("collection:librivoxaudio"), "{t}");
+    assert!(!t.contains("something-else"), "{t}");
+}
+
+#[test]
 fn m5_a_busy_catalog_counts_no_refusal() {
     let mut a = aufbau("belegt", archive(Echo::WieArchive));
     runde(&mut a);

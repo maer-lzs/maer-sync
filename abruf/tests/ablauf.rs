@@ -257,6 +257,10 @@ fn a_foreign_page_stops_the_pass() {
     let b = lauf(&mut n, &mut k, "netlabel", Art::Voll, &settings());
     assert!(matches!(b.ausgang, Err(LaufFehler::Lesen(_))), "{:?}", b.ausgang);
     assert_eq!(k.version("netlabel").unwrap(), 0);
+    // The line says which record of the page, not what the page said.
+    let z = b.zeile();
+    assert!(z.contains("record 1 of 2 is not in netlabels"), "{z}");
+    assert!(!z.contains("lv-1"), "the line carries a foreign identifier: {z}");
 }
 
 #[test]
@@ -275,6 +279,71 @@ fn a_vanished_record_becomes_a_mark_only_through_a_full_pass() {
     let b = lauf(&mut n, &mut k, "librivox", Art::Voll, &settings());
     assert!(matches!(b.ausgang, Err(LaufFehler::Gesperrt { .. })), "{:?}", b.ausgang);
     assert_eq!(live(&k, "librivox").len(), 99);
+}
+
+// ---------------------------------------------------------------- pages without end
+
+/// LibriVox whose scrape pages carry no record and always a cursor, the one
+/// `cursor` names for the page; `total` is what every page counts. After
+/// `bremse` requests the net fails: a pass without an end of its own ends
+/// there, with the reason of the fake.
+fn leere_seiten(total: u64, bremse: usize, cursor: fn(usize) -> String) -> Handler {
+    let (mut n, mut seite) = (0, 0);
+    Box::new(move |a, p| {
+        n += 1;
+        if n > bremse { return Err(HolFehler::Zeit); }
+        if a.url.starts_with("https://archive.org/advancedsearch.php") {
+            return ok(adv(&p["q"], total as usize, vec![]));
+        }
+        seite += 1;
+        ok(json!({"items": [], "count": 0, "total": total, "cursor": cursor(seite)}))
+    })
+}
+
+fn librivox_ohne_ende(name: &str, h: Handler) -> (maer_sync_abruf::lauf::Laufbericht, usize) {
+    let (mut n, log, _) = net(h);
+    let (mut k, _) = katalog(name);
+    let b = lauf(&mut n, &mut k, "librivox", Art::Voll, &settings());
+    assert!(matches!(b.ausgang, Err(LaufFehler::Seiten(_))), "{}", b.zeile());
+    assert_eq!(k.version("librivox").unwrap(), 0);
+    let anfragen = log.borrow().len();
+    (b, anfragen)
+}
+
+#[test]
+fn a_scrape_cursor_that_comes_back_ends_the_pass() {
+    let (b, anfragen) = librivox_ohne_ende("cursor-again", leere_seiten(22_000, 200, |_| "cursor-text".into()));
+    assert_eq!(anfragen, 3, "the count and two pages");
+    assert!(!b.zeile().contains("cursor-text"), "the line carries the cursor: {}", b.zeile());
+    // Two cursors in turn are a circle as well.
+    let (_, anfragen) = librivox_ohne_ende("cursor-turn", leere_seiten(22_000, 200, |n| (n % 2).to_string()));
+    assert_eq!(anfragen, 4);
+}
+
+#[test]
+fn scrape_pages_without_end_stop_at_a_cap() {
+    // 22 000 records are three pages of 10 000. Pages may come shorter than
+    // asked, so the cap is ten times that and ten more.
+    let (_, anfragen) = librivox_ohne_ende("cursor-new", leere_seiten(22_000, 200, |n| n.to_string()));
+    assert_eq!(anfragen, 1 + 41);
+    // A count the source makes up does not lift the cap without bound.
+    let (_, anfragen) = librivox_ohne_ende("cursor-huge", leere_seiten(1 << 62, 3_000, |n| n.to_string()));
+    assert_eq!(anfragen, 1 + 1_001);
+}
+
+#[test]
+fn short_scrape_pages_and_an_empty_one_between_still_pass() {
+    let mut inner = archive_source("librivoxaudio", ids(5, "lv"), 1);
+    let handler: Handler = Box::new(move |a, p| match p.get("cursor").map(String::as_str) {
+        // After the second record an empty page, then on as before.
+        Some("2") => ok(json!({"items": [], "count": 0, "total": 3, "cursor": "02"})),
+        _ => inner(a, p),
+    });
+    let (mut n, _, _) = net(handler);
+    let (mut k, _) = katalog("short-pages");
+    let b = lauf(&mut n, &mut k, "librivox", Art::Voll, &settings());
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert_eq!(live(&k, "librivox").len(), 5);
 }
 
 // ---------------------------------------------------------------- delta (13 to 16)

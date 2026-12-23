@@ -104,6 +104,13 @@ fn an_error_status_is_an_answer_with_its_wait() {
     let (url, _) = serve_once(answer("429 Too Many Requests", &["Retry-After: 120"], b"slow down"));
     let a = UreqHoler::plain_http_for_witnesses().hole(&ask(&url, 1024, 5)).unwrap();
     assert_eq!((a.status, a.retry_after_s), (429, Some(120)));
+    // A number no counter holds is still a wait; a date is one too.
+    for (kopf, s, am) in [("99999999999999999999999", Some(u64::MAX), None), ("Wed, 21 Oct 2026 07:28:00 GMT", None, Some(1_792_567_680)),
+                          ("soon", None, None)] {
+        let (url, _) = serve_once(answer("503 Service Unavailable", &[&format!("Retry-After: {kopf}")], b""));
+        let a = UreqHoler::plain_http_for_witnesses().hole(&ask(&url, 1024, 5)).unwrap();
+        assert_eq!((a.status, a.retry_after_s, a.retry_after_am), (503, s, am), "{kopf}");
+    }
     let (url, _) = serve_once(answer("500 Internal Server Error", &[], b""));
     assert_eq!(UreqHoler::plain_http_for_witnesses().hole(&ask(&url, 1024, 5)).unwrap().status, 500);
 }

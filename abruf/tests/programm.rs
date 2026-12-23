@@ -202,6 +202,39 @@ fn retry_after_postpones_the_source() {
 }
 
 #[test]
+fn a_wait_without_measure_does_not_hold_a_source_for_good() {
+    // A year, and the largest number a header can carry: the source waits a
+    // week, no longer, and not shorter either.
+    for (name, s) in [("year", 365 * 86_400), ("huge", u64::MAX)] {
+        let mut a = aufbau(&format!("wait-{name}"), Box::new(move |_, _| Ok(Antwort { status: 429, retry_after_s: Some(s), ..Default::default() })), T0_MS);
+        for _ in 0..8 { a.programm.schritt(); }
+        *a.handler.borrow_mut() = archive(2, 1920);
+        *a.clock.0.borrow_mut() += 6 * 86_400 * 1000;
+        assert!(a.programm.schritt().0.is_none(), "{name}: asked again before the wait was over");
+        *a.clock.0.borrow_mut() += 86_400 * 1000;
+        assert_eq!(a.programm.schritt().0.expect("the source is due after a week").ausgang, Ok(()), "{name}");
+    }
+}
+
+#[test]
+fn a_wait_named_at_a_gutenberg_record_reaches_the_plan() {
+    let mut a = aufbau("record-later", Box::new({
+        let mut inner = archive(2, 1920);
+        move |a, p| {
+            if a.url == maer_sync_abruf::lauf::gutenberg_rdf_url("1") {
+                return Ok(Antwort { status: 503, retry_after_s: Some(7_200), ..Default::default() });
+            }
+            inner(a, p)
+        }
+    }), T0_MS);
+    for _ in 0..8 { a.programm.schritt(); }
+    *a.clock.0.borrow_mut() += BACKOFF_S[0] * 1000 + 1000;
+    assert!(a.programm.schritt().0.is_none(), "asked again before Retry-After");
+    *a.clock.0.borrow_mut() += 7_200 * 1000;
+    assert_eq!(a.programm.schritt().0.expect("due after the wait").quelle, "gutenberg");
+}
+
+#[test]
 fn run_times_come_back_from_the_catalog() {
     let mut a = aufbau("times", archive(2, 1920), T0_MS);
     for _ in 0..8 { a.programm.schritt(); }

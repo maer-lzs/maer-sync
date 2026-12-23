@@ -45,6 +45,12 @@ use crate::plan::{Art, DELTA_S};
 /// query above it is refused rather than read short.
 pub const ADV_GRENZE: usize = 10_000;
 
+/// The longest a run may take, whatever the source: it holds the catalog
+/// file, and no other source runs beside it. The longest pass is the one of
+/// Gutenberg, a dump of up to half an hour and at most 2000 records; four
+/// hours leave more than six seconds for each of them.
+pub const LAUF_GRENZE_S: i64 = 4 * 3_600;
+
 /// Sources without a delta: a due delta runs as a full pass.
 pub const OHNE_DELTA: [&str; 2] = ["musopen", "radio"];
 
@@ -120,6 +126,14 @@ pub struct Laufbericht {
 }
 
 impl Laufbericht {
+    /// The report of a run that ended before it could ask or write anything.
+    pub fn ohne_lauf(quelle: &str, art: Art, bestaetigt: bool, grund: LaufFehler) -> Self {
+        Laufbericht {
+            quelle: quelle.into(), art, gelesen: 0, version_vorher: -1, version_nachher: -1, dauer_ms: 0,
+            ausgang: Err(grund), bestaetigt, stufen_gewechselt: 0, wege: None, gegenprobe: None,
+        }
+    }
+
     /// One line for the log: source, kind, records read, versions, time and
     /// outcome with its reason. Never any text of an answer.
     pub fn zeile(&self) -> String {

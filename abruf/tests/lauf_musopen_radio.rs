@@ -247,6 +247,35 @@ fn radio_falls_back_to_the_next_server_of_the_list() {
 }
 
 #[test]
+fn radio_the_line_names_the_server_a_run_went_past() {
+    let st = Rc::new(RefCell::new((0..2).map(station).collect::<Vec<_>>()));
+    let stats = Rc::new(RefCell::new((2, 0)));
+    let (mut n, _) = net(radio_api(st.clone(), stats.clone(), vec!["de1."]));
+    let b = lauf(&mut n, &mut katalog("radio-past"), "radio", Art::Voll, &e(3));
+    assert_eq!(b.ausgang, Ok(()));
+    assert!(b.zeile().contains(" uebergangen=de1.api.radio-browser.info:Verbindung"), "{}", b.zeile());
+    // None left out, none named; all of them failed, all named.
+    let (mut n, _) = net(radio_api(st.clone(), stats.clone(), vec![]));
+    let b = lauf(&mut n, &mut katalog("radio-past-none"), "radio", Art::Voll, &e(3));
+    assert!(!b.zeile().contains("uebergangen"), "{}", b.zeile());
+    let (mut n, _) = net(radio_api(st, stats, vec!["de1.", "all."]));
+    let b = lauf(&mut n, &mut katalog("radio-past-all"), "radio", Art::Voll, &e(3));
+    assert!(b.zeile().contains(" uebergangen=de1.api.radio-browser.info:Verbindung,all.api.radio-browser.info:Verbindung"), "{}", b.zeile());
+}
+
+#[test]
+fn radio_a_later_is_not_carried_to_the_next_name_of_the_machine() {
+    for (name, status, s, grund) in [("429-s", 429, Some(600), HolFehler::SpaeterWieder(600)),
+                                     ("503-s", 503, Some(600), HolFehler::SpaeterWieder(600)),
+                                     ("429", 429, None, HolFehler::Status(429))] {
+        let (mut n, log) = net(Box::new(move |_, _| Ok(Antwort { status, retry_after_s: s, ..Default::default() })));
+        let b = lauf(&mut n, &mut katalog(&format!("radio-{name}")), "radio", Art::Voll, &e(3));
+        assert_eq!(b.ausgang, Err(LaufFehler::Holen(grund)), "{name}: {}", b.zeile());
+        assert_eq!(log.borrow().len(), 1, "{name}: asked again under another name");
+    }
+}
+
+#[test]
 fn radio_servers_as_the_app() {
     // iOS dev 4887e253, `RadioBrowserClient.mirrors`.
     assert_eq!(&maer_sync_abruf::radio::SERVER[..], &["https://de1.api.radio-browser.info", "https://all.api.radio-browser.info"][..]);
@@ -321,11 +350,13 @@ fn a_delta_of_radio_is_a_full_pass() {
 /// Hands each request to `h` until 200 were made, then times them all out:
 /// a loop without a cap ends here, with the fake's time-out instead of a
 /// reason of its own.
-fn braked(mut h: Handler) -> Handler {
+fn braked(h: Handler) -> Handler { braked_after(200, h) }
+
+fn braked_after(requests: usize, mut h: Handler) -> Handler {
     let mut n = 0;
     Box::new(move |a, p| {
         n += 1;
-        if n > 200 { return Err(HolFehler::Zeit); }
+        if n > requests { return Err(HolFehler::Zeit); }
         h(a, p)
     })
 }
@@ -434,6 +465,51 @@ fn musopen_pages_without_end_stop() {
     // One count, then the cap of 2 / 1 + 2 = 4 pages and the one beyond it.
     assert!(log.borrow().len() <= 6, "{} requests", log.borrow().len());
     assert_eq!(k.version("musopen").unwrap(), 0);
+}
+
+#[test]
+fn a_count_the_source_makes_up_does_not_lift_the_cap() {
+    let riesig = 1usize << 62;
+    let h: Handler = Box::new(move |_, p| {
+        if let Some(a) = category(p, riesig) { return a; }
+        let c: i64 = p.get("gcmcontinue").map(|c| c.parse().unwrap()).unwrap_or(0);
+        ok(json!({"query": {"pages": []}, "continue": {"gcmcontinue": (c + 1).to_string()}}))
+    });
+    let (mut n, log) = net(braked_after(3_000, h));
+    let b = lauf(&mut n, &mut katalog("mus-huge"), "musopen", Art::Voll, &e(1));
+    assert!(matches!(b.ausgang, Err(LaufFehler::Seiten(_))), "{}", b.zeile());
+    assert_eq!(log.borrow().len(), 1 + 1_001);
+    let h: Handler = Box::new(move |a, p| {
+        if a.url.contains("/json/stats") { return ok(json!({"stations": riesig, "stations_broken": 0, "status": "OK"})); }
+        ok(json!([station(p["offset"].parse().unwrap())]))
+    });
+    let (mut n, log) = net(braked_after(3_000, h));
+    let b = lauf(&mut n, &mut katalog("radio-huge"), "radio", Art::Voll, &e(1));
+    assert!(matches!(b.ausgang, Err(LaufFehler::Seiten(_))), "{}", b.zeile());
+    assert_eq!(log.borrow().len(), 1 + 1_001);
+}
+
+#[test]
+fn musopen_a_page_cut_short_is_refused_and_deletes_nothing() {
+    // Commons may end an answer before the files of the page have their
+    // `videoinfo`; it then names where to go on, but no next page. A file
+    // without it looks like one that is no sound.
+    let mut k = katalog("mus-cut");
+    let (mut n, _) = net(commons(two(), BTreeMap::new()));
+    assert_eq!(lauf(&mut n, &mut k, "musopen", Art::Voll, &e(50)).ausgang, Ok(()));
+    let mut inner = commons(two(), BTreeMap::new());
+    let (mut n, _) = net(Box::new(move |a, p| {
+        let r = inner(a, p)?;
+        if p.get("gcmtitle").map(String::as_str) != Some("Category:Musopen") { return Ok(r); }
+        let mut v: Value = serde_json::from_slice(&r.koerper).unwrap();
+        v["query"]["pages"][6].as_object_mut().unwrap().remove("videoinfo");
+        v["query"]["pages"][5].as_object_mut().unwrap().remove("videoinfo");
+        v["continue"] = json!({"vicontinue": "6|x", "continue": "||"});
+        ok(v)
+    }));
+    let b = lauf(&mut n, &mut k, "musopen", Art::Voll, &e(50));
+    assert!(matches!(b.ausgang, Err(LaufFehler::Lesen(_))), "{}", b.zeile());
+    assert_eq!(live(&k, "musopen").len(), 8, "a file the answer had not finished is gone");
 }
 
 #[test]

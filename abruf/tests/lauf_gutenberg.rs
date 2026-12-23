@@ -16,7 +16,9 @@ use std::rc::Rc;
 
 use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::gutenberg::{rdf_lesen, Rdf, Rechte};
-use maer_sync_abruf::lauf::{gutenberg_rdf_url, lauf, Einstellungen, LaufFehler, OHNE_DELTA, GUTENBERG_KATALOG, GUTENBERG_RDF_DECKEL};
+use maer_sync_abruf::lauf::{
+    gutenberg_rdf_url, lauf, Einstellungen, Laufbericht, LaufFehler, OHNE_DELTA, GUTENBERG_KATALOG, GUTENBERG_RDF_DECKEL, LAUF_GRENZE_S,
+};
 use maer_sync_abruf::netz::{Anfrage, Antwort, HolFehler, Holer, Netz, Uhr};
 use maer_sync_abruf::plan::Art;
 use maer_sync_abruf::programm::QUELLEN;
@@ -32,28 +34,53 @@ impl Uhr for Clock {
     fn schlafe_ms(&mut self, ms: i64) { *self.0.borrow_mut() += ms.max(0); }
 }
 
+/// What the mirror does instead of answering the record of a work.
+#[derive(Clone, Copy)]
+enum Stoerung {
+    /// A status, with or without the seconds to come back after.
+    Status(u16, Option<u64>),
+    /// No answer: the request ends at its own time limit.
+    Haengt,
+    /// The record of another work.
+    Fremd,
+}
+
 /// The mirror: the dump of `werke` (number, type) and a record per number,
-/// `None` for a 404. Every request is kept with the time it came.
+/// `None` for a 404. Every request is kept with the time it came; an answer
+/// takes `dauer_ms`.
 struct Spiegel {
     clock: Clock,
     log: Rc<RefCell<Vec<(String, i64)>>>,
     csv: Vec<u8>,
     rdf: Rc<RefCell<BTreeMap<String, Option<(String, i64)>>>>,
+    stoerung: Rc<RefCell<BTreeMap<String, Stoerung>>>,
+    dauer_ms: Rc<RefCell<i64>>,
 }
 
 impl Holer for Spiegel {
     fn hole(&mut self, a: &Anfrage) -> Result<Antwort, HolFehler> {
         let now = *self.clock.0.borrow();
         self.log.borrow_mut().push((a.url.clone(), now));
-        *self.clock.0.borrow_mut() += 50;
+        *self.clock.0.borrow_mut() += *self.dauer_ms.borrow();
         if a.url == GUTENBERG_KATALOG {
             return Ok(Antwort { status: 200, koerper: self.csv.clone(), ..Default::default() });
         }
         let n = a.url.rsplit("/pg").next().unwrap().trim_end_matches(".rdf").to_string();
         assert_eq!(a.url, gutenberg_rdf_url(&n), "an address off the mirror");
+        match self.stoerung.borrow().get(&n) {
+            Some(Stoerung::Status(status, retry_after_s)) =>
+                return Ok(Antwort { status: *status, retry_after_s: *retry_after_s, ..Default::default() }),
+            Some(Stoerung::Haengt) => {
+                *self.clock.0.borrow_mut() += a.timeout_s as i64 * 1000;
+                return Err(HolFehler::Zeit);
+            }
+            Some(Stoerung::Fremd) =>
+                return Ok(Antwort { status: 200, koerper: record("999999", PD, 1).into_bytes(), ..Default::default() }),
+            None => {}
+        }
         match self.rdf.borrow().get(&n) {
             Some(Some((rights, d))) => Ok(Antwort { status: 200, koerper: record(&n, rights, *d).into_bytes(), ..Default::default() }),
-            _ => Err(HolFehler::Status(404)),
+            _ => Ok(Antwort { status: 404, ..Default::default() }),
         }
     }
 }
@@ -84,6 +111,9 @@ struct Aufbau {
     netz: Netz<Spiegel, Clock>,
     log: Rc<RefCell<Vec<(String, i64)>>>,
     rdf: Rc<RefCell<BTreeMap<String, Option<(String, i64)>>>>,
+    stoerung: Rc<RefCell<BTreeMap<String, Stoerung>>>,
+    dauer_ms: Rc<RefCell<i64>>,
+    clock: Clock,
     k: Katalog,
 }
 
@@ -91,10 +121,13 @@ fn aufbau(name: &str, werke: &[(u32, &str)], rdf: &[(u32, Option<(&str, i64)>)])
     let clock = Clock(Rc::new(RefCell::new(1_764_000_000_000)));
     let log = Rc::new(RefCell::new(vec![]));
     let rdf = Rc::new(RefCell::new(rdf.iter().map(|(n, r)| (n.to_string(), r.map(|(a, d)| (a.to_string(), d)))).collect()));
-    let netz = Netz::new(Spiegel { clock: clock.clone(), log: log.clone(), csv: dump(werke), rdf: rdf.clone() }, clock);
+    let stoerung = Rc::new(RefCell::new(BTreeMap::new()));
+    let dauer_ms = Rc::new(RefCell::new(50));
+    let netz = Netz::new(Spiegel { clock: clock.clone(), log: log.clone(), csv: dump(werke), rdf: rdf.clone(),
+                                   stoerung: stoerung.clone(), dauer_ms: dauer_ms.clone() }, clock.clone());
     let p = std::env::temp_dir().join(format!("maer-sync-gut-{name}-{}", std::process::id()));
     for s in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(format!("{}{s}", p.display())); }
-    Aufbau { netz, log, rdf, k: Katalog::open(p.to_str().unwrap()).unwrap() }
+    Aufbau { netz, log, rdf, stoerung, dauer_ms, clock, k: Katalog::open(p.to_str().unwrap()).unwrap() }
 }
 
 fn e() -> Einstellungen { Einstellungen { scrape_count: 10_000, adv_rows: 10_000, kalenderjahr: 2026 } }
@@ -224,4 +257,128 @@ fn r12_a_living_work_whose_record_fails_keeps_the_last_run() {
     let b = lauf(&mut a.netz, &mut a.k, "gutenberg", Art::Voll, &e());
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!(zeilen(&a.k)["gut:3"], vorher, "a living work lost its rights or step");
+}
+
+// ---------------------------------------------------------------- records that fail
+
+/// `n` works in the public domain, each with its record.
+fn viele(name: &str, n: u32) -> Aufbau {
+    let werke: Vec<(u32, &str)> = (1..=n).map(|i| (i, "Sound")).collect();
+    let rdf: Vec<(u32, Option<(&str, i64)>)> = (1..=n).map(|i| (i, Some((PD, 10_000 - i as i64)))).collect();
+    aufbau(name, &werke, &rdf)
+}
+
+impl Aufbau {
+    fn stoere(&self, werke: impl IntoIterator<Item = u32>, s: Stoerung) {
+        for n in werke {
+            self.stoerung.borrow_mut().insert(n.to_string(), s);
+        }
+    }
+
+    fn voll(&mut self) -> Laufbericht {
+        self.log.borrow_mut().clear();
+        lauf(&mut self.netz, &mut self.k, "gutenberg", Art::Voll, &e())
+    }
+
+    /// The records asked in the last run.
+    fn gefragt(&self) -> usize { self.log.borrow().len() - 1 }
+}
+
+#[test]
+fn r13_the_line_counts_the_failed_records_and_names_why() {
+    let mut a = viele("r13", 40);
+    let b = a.voll();
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert!(b.zeile().contains(" ausgefallen=0/40") && !b.zeile().contains("ausfallgrund="), "{}", b.zeile());
+    a.stoere([3, 9], Stoerung::Status(500, None));
+    a.stoere([20], Stoerung::Haengt);
+    a.stoere([30], Stoerung::Fremd);
+    let b = a.voll();
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert!(b.zeile().contains(" ausgefallen=4/40 ausfallgrund=ForeignAnswer:1,Status(500):2,Zeit:1"), "{}", b.zeile());
+}
+
+#[test]
+fn r14_a_later_at_a_record_ends_the_run_and_reaches_the_plan() {
+    // With and without the seconds to wait: a source that says "too many"
+    // is not asked for the next record.
+    for (name, s, grund) in [("429-s", Stoerung::Status(429, Some(7_200)), HolFehler::SpaeterWieder(7_200)),
+                             ("503-s", Stoerung::Status(503, Some(60)), HolFehler::SpaeterWieder(60)),
+                             ("429", Stoerung::Status(429, None), HolFehler::Status(429))] {
+        let mut a = viele(&format!("r14-{name}"), 40);
+        assert_eq!(a.voll().ausgang, Ok(()));
+        let vorher = (a.k.version("gutenberg").unwrap(), zeilen(&a.k));
+        a.stoere([2], Stoerung::Status(404, None));
+        a.stoere([5], s);
+        let b = a.voll();
+        assert_eq!(b.ausgang, Err(LaufFehler::Holen(grund)), "{name}: {}", b.zeile());
+        assert_eq!(a.gefragt(), 5, "{name}: asked on after a later");
+        assert!(b.zeile().contains(" ausgefallen=1/40 "), "{name}: {}", b.zeile());
+        // An ended run writes nothing: no row changed, none is gone.
+        assert_eq!((a.k.version("gutenberg").unwrap(), zeilen(&a.k)), vorher, "{name}");
+    }
+}
+
+#[test]
+fn r15_a_mirror_that_hangs_ends_the_run_after_ten_records() {
+    let mut a = viele("r15", 400);
+    assert_eq!(a.voll().ausgang, Ok(()));
+    let vorher = (a.k.version("gutenberg").unwrap(), zeilen(&a.k));
+    a.stoere(50..=400, Stoerung::Haengt);
+    let b = a.voll();
+    assert_eq!(b.ausgang, Err(LaufFehler::Holen(HolFehler::Zeit)), "{}", b.zeile());
+    assert_eq!(a.gefragt(), 49 + 10);
+    assert!(b.zeile().contains(" ausgefallen=10/400 ausfallgrund=Zeit:10"), "{}", b.zeile());
+    assert_eq!((a.k.version("gutenberg").unwrap(), zeilen(&a.k)), vorher);
+}
+
+#[test]
+fn r16_more_than_a_tenth_ends_the_run_where_it_is_reached() {
+    let mut a = viele("r16", 100);
+    a.stoere(1..=30, Stoerung::Status(404, None));
+    let b = a.voll();
+    assert_eq!(b.ausgang, Err(LaufFehler::Ausfall { ausgefallen: 11, gesamt: 100 }), "{}", b.zeile());
+    assert_eq!(a.gefragt(), 11, "the run asked on when it was lost");
+}
+
+#[test]
+fn r17_failures_within_the_bounds_still_pass() {
+    // Exactly a tenth: nine without an answer, one that is answered, and
+    // nine more without one, never ten in a row. Statuses in a row are answers.
+    let mut a = viele("r17", 400);
+    a.stoere(100..=118, Stoerung::Haengt);
+    a.stoere([109], Stoerung::Status(404, None));
+    a.stoere(200..=220, Stoerung::Status(500, None));
+    let b = a.voll();
+    assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
+    assert!(b.zeile().contains(" ausgefallen=40/400 "), "{}", b.zeile());
+    assert_eq!(a.gefragt(), 400);
+    assert_eq!(zeilen(&a.k).len(), 360);
+}
+
+#[test]
+fn r18_a_run_ends_at_its_time_limit() {
+    // Every record comes, each just within its own limit: no failure to
+    // count, and 400 of them would hold the catalog for thirteen hours.
+    let mut a = viele("r18", 400);
+    *a.dauer_ms.borrow_mut() = 119_000;
+    let start = a.clock.jetzt_ms();
+    let b = a.voll();
+    assert_eq!(b.ausgang, Err(LaufFehler::Holen(HolFehler::Frist)), "{}", b.zeile());
+    let s = (a.clock.jetzt_ms() - start) / 1000;
+    assert!((LAUF_GRENZE_S..LAUF_GRENZE_S + 120).contains(&s), "ended after {s} s");
+    assert!(b.zeile().contains(" ausgefallen=0/400"), "the end of the run is no failure of a record: {}", b.zeile());
+    assert_eq!(a.k.version("gutenberg").unwrap(), 0);
+    // The next run has its own time.
+    *a.dauer_ms.borrow_mut() = 50;
+    assert_eq!(a.voll().ausgang, Ok(()));
+}
+
+#[test]
+fn r19_a_dump_with_a_foreign_number_is_refused_without_its_text() {
+    let mut a = aufbau("r19", &[], &[]);
+    a.netz.holer.csv = b"Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves\nfrom-the-dump,Sound,,T,en,A,,PR,\n".to_vec();
+    let b = lauf(&mut a.netz, &mut a.k, "gutenberg", Art::Voll, &e());
+    assert!(matches!(b.ausgang, Err(LaufFehler::Lesen(_))), "{}", b.zeile());
+    assert!(b.zeile().contains("a work without a number") && !b.zeile().contains("from-the-dump"), "{}", b.zeile());
 }

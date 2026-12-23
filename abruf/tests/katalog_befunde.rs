@@ -157,6 +157,19 @@ fn e4_a_foreign_echo_stays_refused() {
 }
 
 #[test]
+fn e6_the_line_of_a_foreign_echo_carries_no_text_of_it() {
+    let (mut n, _, _) = net(archive(Echo::Ersetzt(&[("oldtimeradio", "something-else")])));
+    let mut k = katalog("e6");
+    let b = lauf(&mut n, &mut k, "otr", Art::Voll, &e(10));
+    let z = b.zeile();
+    assert!(matches!(b.ausgang, Err(LaufFehler::Echo { .. })), "{z}");
+    assert!(!z.contains("something-else"), "{z}");
+    // What was asked, and where the echo leaves it: after `collection:`.
+    assert!(z.contains(base_query("otr").unwrap()), "{z}");
+    assert!(z.contains("45 characters, as asked for the first 11"), "{z}");
+}
+
+#[test]
 fn e5_a_missing_echo_stays_refused() {
     let h: Handler = Box::new(|a, _| {
         assert!(a.url.starts_with("https://archive.org/advancedsearch.php"), "{}", a.url);

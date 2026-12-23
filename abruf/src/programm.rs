@@ -177,10 +177,7 @@ impl<H: Holer, U: Uhr> Programm<H, U> {
     /// One run under the run lock: take it, open the catalog, run, close
     /// cleanly, and only then let the lock go.
     pub fn ein_lauf(&mut self, quelle: &str, art: Art, bestaetigt: bool) -> Laufbericht {
-        let ohne = |ausgang| Laufbericht {
-            quelle: quelle.into(), art, gelesen: 0, version_vorher: -1, version_nachher: -1, dauer_ms: 0,
-            ausgang: Err(ausgang), bestaetigt, stufen_gewechselt: 0, wege: None, gegenprobe: None,
-        };
+        let ohne = |grund| Laufbericht::ohne_lauf(quelle, art, bestaetigt, grund);
         let _sperre = match Katalog::laufsperre(&self.path) {
             Ok(s) => s,
             Err(KatalogError::Busy) => return ohne(LaufFehler::Belegt),

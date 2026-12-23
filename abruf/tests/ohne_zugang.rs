@@ -38,17 +38,18 @@ fn z4_an_address_without_a_path() {
     assert_eq!(ohne_zugang("\"https://a:b@x.org\")"), "\"https://***@x.org\")");
 }
 
+/// The line of a run that a `Location` ended.
+fn zeile_nach(location: &str) -> String {
+    Laufbericht::ohne_lauf("librivox", Art::Delta, false,
+                           LaufFehler::Holen(HolFehler::UnsichereWeiterleitung(location.into()))).zeile()
+}
+
 #[test]
 fn z6_the_line_of_a_run_carries_no_access_of_a_location() {
     // Only a Location the server hands over can bring an address with
     // access into a reason; the holer refuses it to plain http as
     // UnsichereWeiterleitung(<the address>).
-    let b = Laufbericht {
-        quelle: "librivox".into(), art: Art::Delta, gelesen: 0, version_vorher: 1, version_nachher: 1, dauer_ms: 5,
-        ausgang: Err(LaufFehler::Holen(HolFehler::UnsichereWeiterleitung("http://nutzer:geheim@archive.org/x".into()))),
-        bestaetigt: false, stufen_gewechselt: 0, wege: None, gegenprobe: None,
-    };
-    let z = b.zeile();
+    let z = zeile_nach("http://nutzer:geheim@archive.org/x");
     assert!(z.contains("UnsichereWeiterleitung") && z.contains("archive.org/x"), "{z}");
     assert!(!z.contains("geheim") && !z.contains("nutzer"), "an address with access in the line: {z}");
 }
@@ -61,4 +62,38 @@ fn z5_an_at_sign_in_the_query_is_no_access() {
         assert_eq!(ohne_zugang(t), t);
     }
     assert_eq!(ohne_zugang("https://a:b@x.org?mail=c@d.e"), "https://***@x.org?mail=c@d.e");
+}
+
+#[test]
+fn z7_an_apostrophe_belongs_to_the_access() {
+    // RFC 3986 allows it in user and password.
+    for t in ["http://nutzer:ge'heim@archive.org/x", "http://nut'zer:geheim@archive.org/x", "http://'n':'g'@archive.org/x"] {
+        assert_eq!(ohne_zugang(t), "http://***@archive.org/x", "{t}");
+        assert_eq!(ohne_zugang(&format!("Verbindung({t:?})")), "Verbindung(\"http://***@archive.org/x\")", "{t}");
+    }
+    // An address in apostrophes, and one without access before them, stay.
+    for t in ["'https://archive.org/x'", "'https://archive.org' refused"] {
+        assert_eq!(ohne_zugang(t), t);
+    }
+}
+
+#[test]
+fn z8_a_location_with_signs_no_address_may_carry_loses_its_access_too() {
+    // A foreign server writes the Location: nothing holds it to RFC 3986.
+    for l in ["http://nutzer:ge\"heim@archive.org/x", "http://nutzer:ge heim@archive.org/x", "http://nutzer:ge/heim@archive.org/x",
+              "http://nutzer:ge?heim@archive.org/x", "http://nutzer:ge#heim@archive.org/x", "http://nutzer:ge@heim@archive.org/x"] {
+        let z = zeile_nach(l);
+        assert!(z.contains("UnsichereWeiterleitung") && z.contains("archive.org/x"), "{z}");
+        for teil in ["nutzer", "ge", "heim"] {
+            assert!(!z.replace("abgewiesen", "").replace("gelesen", "").replace("gewechselt", "").contains(teil), "{l}: {z}");
+        }
+    }
+}
+
+#[test]
+fn z9_the_line_names_where_a_location_leads_and_not_what_it_carries() {
+    let z = zeile_nach("http://archive.org/x?signature=abcdef#part");
+    assert!(z.contains("archive.org/x") && !z.contains("abcdef") && !z.contains("part"), "{z}");
+    let z = zeile_nach(&format!("http://archive.org/{}", "x".repeat(20_000)));
+    assert!(z.len() < 1_000, "the line grows with the answer: {} bytes", z.len());
 }

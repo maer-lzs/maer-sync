@@ -21,6 +21,9 @@ use std::collections::BTreeMap;
 pub const DELTA_S: i64 = 86_400;
 pub const VOLL_S: i64 = 7 * 86_400;
 pub const BACKOFF_S: [i64; 3] = [900, 3_600, 21_600];
+/// The longest wait a source is granted (`Retry-After`): the time between
+/// two full passes. A source that names more is asked again after it.
+pub const MAX_WARTEN_S: i64 = VOLL_S;
 pub const MIN_SCHLAF_S: i64 = 60;
 pub const MAX_SCHLAF_S: i64 = 3_600;
 

@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use ureq::Agent;
 
-use crate::netz::{Anfrage, Antwort, HolFehler, Holer};
+use crate::netz::{wartezeit, Anfrage, Antwort, HolFehler, Holer};
 
 pub struct UreqHoler {
     agent: Agent,
@@ -94,13 +94,13 @@ impl Holer for UreqHoler {
             .map_err(|e| mapped(e, a.max_bytes))?;
         let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
         let location = header("location");
-        let retry_after_s = header("retry-after").and_then(|v| v.trim().parse().ok());
+        let (retry_after_s, retry_after_am) = header("retry-after").map(|v| wartezeit(&v)).unwrap_or_default();
         let status = resp.status().as_u16();
         let koerper = resp.body_mut()
             .with_config()
             .limit(a.max_bytes as u64)
             .read_to_vec()
             .map_err(|e| mapped(e, a.max_bytes))?;
-        Ok(Antwort { status, koerper, location, retry_after_s })
+        Ok(Antwort { status, koerper, location, retry_after_s, retry_after_am })
     }
 }

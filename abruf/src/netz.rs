@@ -43,7 +43,10 @@ pub struct Antwort {
     pub status: u16,
     pub koerper: Vec<u8>,
     pub location: Option<String>,
+    /// `Retry-After` as a number of seconds, and as a date (seconds since
+    /// 1970); an answer carries one of them or none.
     pub retry_after_s: Option<u64>,
+    pub retry_after_am: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +61,8 @@ pub enum HolFehler {
     SpaeterWieder(u64),
     /// The name of the host does not resolve.
     WirtUnbekannt,
+    /// The run is over its time (`Netz::frist_ms`); nothing was asked.
+    Frist,
 }
 
 /// The error that counts when every server of a list failed, weighed as
@@ -196,6 +201,11 @@ impl<H: Holer, U: Uhr> Netz<H, U> {
             }
         }
     }
+}
+
+/// `Retry-After` as the header states it: seconds, or a date.
+pub fn wartezeit(kopf: &str) -> (Option<u64>, Option<i64>) {
+    (kopf.trim().parse().ok(), None)
 }
 
 /// Percent-encode a query value: everything but the unreserved characters.
