@@ -907,6 +907,7 @@ contract_line "" behind "a branch behind a dev whose digest changed"
 verdict pass "$(RUN="$green" "$PUSH" dev >"$WORK/out" 2>"$WORK/err" && echo pass)" "P37 pushed: a clone that knows no dev"
 verdict 1 "$(grep -c "whether the contract changed is not known" "$WORK/out")" "P37 a clone that knows no dev says it cannot tell"
 verdict 0 "$(grep -c "every app that keeps a copy" "$WORK/out")" "P37 a clone that knows no dev claims no change"
+verdict 1 "$(grep -c "^pushed $("$GIT" rev-parse --short dev) to dev with 5 cases$" "$WORK/out")" "P37 the last line says what was pushed"
 }
 
 part_clones() {
