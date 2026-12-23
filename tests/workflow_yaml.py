@@ -28,6 +28,8 @@ ESCAPES = {"0": "\0", "a": "\a", "b": "\b", "t": "\t", "n": "\n", "v": "\v", "f"
 FORMS = {"&": "anchor", "*": "alias", "!": "tag", "|": "block text", ">": "block text"}
 BLOCK_HEAD = re.compile(r"[|>](?:[-+]?([1-9])?|([1-9])[-+])(?:[ \t]+#.*|[ \t]*)$")
 KEY_END = re.compile(r":(?=[ \t]|$)")
+LONE_DASH = re.compile(r"-[ \t\n,\[\]{}]")
+INDENTATION = re.compile(r"[ \t]*")
 COMMENT = re.compile(r"(?:^|[ \t])#")
 
 
@@ -166,9 +168,10 @@ class _Reader:
                     depth = indent
                     if any(len(blank) > depth for blank in out):
                         self.fail("a block text that starts with a deeper blank line")
+                    out = [""] * len(out)
                 if depth is None or indent < depth:
                     break
-            out.append(line[depth:] if depth else line)
+            out.append(line[depth:])
             self.i += 1
         body = "\n".join(out).rstrip("\n")
         return body + "\n" if body else ""
@@ -200,13 +203,12 @@ class _Reader:
             stream += "\n" + line
         self.starts, self.stream, self.start = starts, stream, start
         node, end = self.flow_node(0)
-        last = max(k for k, s in enumerate(starts) if s <= max(end - 1, 0))
+        last = max(k for k, s in enumerate(starts) if s < end)
         for k in range(1, last + 1):
             line = self.lines[start + k]
             if line.strip() and len(line) - len(line.lstrip(" ")) <= parent:
                 self.fail("a line that is not deep enough", start + k)
-        stop = stream.find("\n", end)
-        rest = stream[end:stop if stop >= 0 else len(stream)]
+        rest = stream[end:].split("\n", 1)[0]
         self.i = start + last
         if rest.strip() and not COMMENT.match(rest):
             self.fail("text behind a quoted text or a flow collection")
@@ -222,9 +224,8 @@ class _Reader:
         while pos < len(s):
             if s[pos] in " \t\n":
                 pos += 1
-            elif s[pos] == "#" and (pos == 0 or s[pos - 1] in " \t\n"):
-                end = s.find("\n", pos)
-                pos = end if end >= 0 else len(s)
+            elif s[pos] == "#" and s[pos - 1] in " \t\n":
+                pos += len(s[pos:].split("\n", 1)[0])
             else:
                 return pos
         self.flow_fail(len(s), "a flow collection without its end")
@@ -244,9 +245,9 @@ class _Reader:
             return self.flow_list(pos + 1)
         if c in FORMS:
             self.flow_fail(pos, FORMS[c])
-        if re.match(r"\?[ \t\n,\[\]{}]", s[pos:pos + 2]):
+        if c == "?":
             self.flow_fail(pos, "explicit key")
-        if c in ",]}%@`#" or re.match(r"-[ \t\n,\[\]{}]", s[pos:pos + 2]):
+        if c in ",]}%@`#" or LONE_DASH.match(s, pos):
             self.flow_fail(pos, "a value that starts with an indicator")
         end = re.compile(r"[,\[\]{}]|:(?=[ \t\n,\[\]{}]|$)|(?<=[ \t\n])#").search(s, pos)
         if not end:
@@ -261,9 +262,8 @@ class _Reader:
     def pair(self, pos):
         """A node, and the value behind it when a colon follows, else None."""
         key, end = self.flow_node(pos)
-        quoted = self.stream[end - 1] in "\"'"
         pos = self.blank(end)
-        if self.stream[pos] != ":" or not (quoted or re.match(r":([ \t\n,\[\]{}]|$)", self.stream[pos:pos + 2])):
+        if self.stream[pos] != ":":
             return key, None, pos
         if not isinstance(key, str):
             self.flow_fail(pos, "a collection as a key")
@@ -324,7 +324,7 @@ class _Reader:
                     out.append(chr(int(digits, 16)))
                     pos += 2 + size
                 elif kind == "\n":
-                    pos = pos + 2 + len(s[pos + 2:]) - len(s[pos + 2:].lstrip(" \t"))
+                    pos = INDENTATION.match(s, pos + 2).end()
                 elif kind in ESCAPES:
                     out.append(ESCAPES[kind])
                     pos += 2

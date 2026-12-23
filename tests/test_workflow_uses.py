@@ -92,7 +92,99 @@ class NoForeignBuildingBlock(unittest.TestCase):
                 self.assertEqual(["1: no jobs"], workflows.foreign(text))
 
 
+#: The edges of what the reader takes: the shortest text for each, and the value
+#: YAML gives it.
+EDGES = [
+    ('"\\0\\a\\b\\t\\n\\v\\f\\r\\e\\ \\"\\/\\\\\\\t"', '\x00\x07\x08\t\n\x0b\x0c\r\x1b "/\\\t'),
+    ('\n---', ''),
+    ('# c\n---\n- a\n', ['a']),
+    ('-', ['']),
+    ('-\n - ', [['']]),
+    ('a:  # ?\n -\n', {'a': ['']}),
+    ('b:', {'b': ''}),
+    ("'': ", {'': ''}),
+    ('>', ''),
+    ('a: |2\n ', {'a': ''}),
+    ('a: |2-\n\n  ', {'a': ''}),
+    ('a: |2\n   b\n', {'a': ' b\n'}),
+    ('a: |+\n \n  b\n', {'a': '\nb\n'}),
+    ('a: |\n \n  b\n', {'a': '\nb\n'}),
+    ('- "a\n\n  b"', ['a\nb']),
+    ("''#", ''),
+    ('{"a":b}', {'a': 'b'}),
+    ('{a}', {'a': ''}),
+    ('"\\x61"', 'a'),
+    ('"\\U0001F600"', '\U0001f600'),
+    ('"\\U0010FFFF"', '\U0010ffff'),
+    ('a: "a\\\n  b"', {'a': 'ab'}),
+    ('"a\n  b"', 'a b'),
+    ('"a \t\n  b"', 'a b'),
+    ('a\nb', 'a b'),
+    ('- a:\n- b\n', [{'a': ''}, 'b']),
+    ('"a\'\'b"', "a''b"),
+    ('[a # c\n  , b]', ['a', 'b']),
+    ('{a: b # c\n  }', {'a': 'b'}),
+    ('a: [b] # c\nd: e\n', {'a': ['b'], 'd': 'e'}),
+    ('a: [b]#c\n', {'a': ['b']}),
+    ('a: {b: [c, d], e: }\n', {'a': {'b': ['c', 'd'], 'e': ''}}),
+    ('a: [b, c,]\n', {'a': ['b', 'c']}),
+    ('a: [-b]\n', {'a': ['-b']}),
+    ('- a\n -b\n', ['a -b']),
+    ('a : b\n', {'a': 'b'}),
+    ('- \n', ['']),
+]
+#: The edges of what it turns down: the text, the line and the form it names.
+REFUSED_EDGES = [
+    ('[ |', 1, 'block text'),
+    ('[>', 1, 'block text'),
+    ('...\n', 1, 'a directive or a second document'),
+    ('-\n? ', 2, 'a line that belongs nowhere'),
+    ('a:\n@', 2, 'a line that belongs nowhere'),
+    ("'", 1, 'a quoted text without its end'),
+    ('[b:', 1, 'a flow collection without its end'),
+    ('@ #b:', 1, 'a value that starts with an indicator'),
+    (': ', 1, 'a key that starts with an indicator'),
+    ('a: |\r\n\n|', 3, 'a line that belongs nowhere'),
+    ("''a:", 1, 'text behind a quoted text or a flow collection'),
+    ("...a\n#\n''a:", 1, 'a directive or a second document'),
+    ('"`\n"a":b"', 2, 'text behind a quoted text or a flow collection'),
+    ("'']", 1, 'text behind a quoted text or a flow collection'),
+    ('{ #', 1, 'a flow collection without its end'),
+    ('[#- - ', 1, 'a value that starts with an indicator'),
+    ('{- ', 1, 'a value that starts with an indicator'),
+    ('{a{- ', 1, 'a comma is missing'),
+    ('[-', 1, 'a flow collection without its end'),
+    ('["a":b', 1, 'a flow collection without its end'),
+    ('{a: ]', 1, 'a comma is missing'),
+    ("['a': ,a>b", 1, 'a flow collection without its end'),
+    ('\'"a\\\n  b"a:', 1, 'a quoted text without its end'),
+    ('"\\U00110000"', 1, 'an escape this reader does not know'),
+    ('{"a\\\n  b"', 2, 'a flow collection without its end'),
+    ('"\n', 1, 'a quoted text without its end'),
+    ('a: \'b\'\n"\\q": 1\n', 2, 'an escape this reader does not know'),
+    (" ...\n#\n''a:", 3, 'plain text that goes on after a comment'),
+    ('a: [? b]\n', 1, 'explicit key'),
+    ('a: [?b]\n', 1, 'explicit key'),
+    ('a: - \n', 1, 'a list on the line of its key'),
+    ('a: b\n # c\n  d\n', 3, 'plain text that goes on after a comment'),
+    ('a: "b"\n "c"\n', 2, 'a line that belongs nowhere'),
+    ('a: {b: c,\n    "\\q": 1}\n', 2, 'an escape this reader does not know'),
+]
+
+
 class TheReader(unittest.TestCase):
+    def test_the_edges_of_the_reader_stay_where_they_are(self):
+        for text, value in EDGES:
+            with self.subTest(text=text):
+                self.assertEqual(value, read(text))
+        for text, line, form in REFUSED_EDGES:
+            with self.subTest(text=text), self.assertRaises(Unreadable) as refused:
+                read(text)
+            self.assertEqual((line, form), (refused.exception.line, refused.exception.form), text)
+
+    def test_a_tab_behind_a_dash_parts_as_a_space_does(self):
+        self.assertEqual([[""], [""], ["a"]], [read("-\t"), read("-\t# c"), read("-\n  a")])
+
     def test_what_it_cannot_read_is_refused_with_line_and_form(self):
         for text, line, form in (("a: &x 1\n", 1, "anchor"), ("a: 1\nb: *x\n", 2, "alias"), ("a:\n  - &x\n    b: 1\n", 2, "anchor"),
                                  ("a:\n  <<: b\n", 2, "merge key"), ("a: {<<: b}\n", 1, "merge key"),
