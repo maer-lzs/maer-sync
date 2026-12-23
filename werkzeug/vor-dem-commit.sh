@@ -15,6 +15,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 git add -A
+measured="$(git write-tree)"
 mkdir -p ziel
 log=ziel/gate-last-run.log
 if ! werkzeug/tor.sh "$log"; then
@@ -30,13 +31,11 @@ if ! werkzeug/tor.sh "$log"; then
 fi
 tail -n 6 "$log"
 
-# The second column says what differs from the index; an untracked file has
-# question marks in both.
-changed="$(git status --porcelain --untracked-files=all | grep -v '^[^ ?] ' || true)"
-if [ -n "$changed" ]; then
-    echo "HOLD: the tree changed during the run, so something else was measured:" >&2
-    echo "$changed" >&2
-    exit 1
-fi
+# The files and the index still have to be what the run began with.
+changed="$(python3 -I werkzeug/haken/rules.py checkout "$measured" 2>&1)" \
+    || { printf 'HOLD: the tree changed during the run, so something else was measured:\n%s\n' "$changed" >&2; exit 1; }
+now="$(git write-tree)"
+[ "$now" = "$measured" ] \
+    || { printf 'HOLD: the tree changed during the run, so something else was measured:\nthe index is another one\n' >&2; exit 1; }
 git diff --cached --stat -- Cargo.toml Cargo.lock abruf/Cargo.toml abruf/Cargo.lock
 echo "clear to commit"

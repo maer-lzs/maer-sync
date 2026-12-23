@@ -10,9 +10,28 @@
 # server in this checkout, which
 # has to be exactly that commit, writes the note of the run, and pushes that commit
 # by its hash, so a later commit on the branch cannot ride along.
+# Each question to origin has ORIGIN_LIMIT seconds (120), the push itself, which
+# the gate on the server reads through, five times as long.
 # PUSH_AFTER_RUN runs a command after the note is written; it exists for the
 # witnesses of the hooks.
 set -u
+# git shows each object as it is stored and as the push sends it; rules.py and
+# the gate on the server do the same.
+unset GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE \
+    GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/none
+limit="${ORIGIN_LIMIT:-120}"
+# origin <seconds> <git arguments>...: git against origin, with an end.
+origin() {
+    local seconds="$1" rc=0
+    shift
+    timeout --foreground "$seconds" git "$@" || rc=$?
+    [ "$rc" -ne 124 ] || echo "push.sh: origin did not answer within $seconds s" >&2
+    return "$rc"
+}
+# asked <exit code> <reason>: ends the script after a question that failed.
+# A limit that ran out has been named already.
+asked() { [ "$1" -eq 124 ] || echo "push.sh: $2" >&2; exit 1; }
 branch="${1:-}"
 [ -n "$branch" ] || { echo "usage: werkzeug/push.sh <branch>" >&2; exit 2; }
 [ "$branch" != main ] || { echo "push.sh: main moves only through a release" >&2; exit 1; }
@@ -24,12 +43,8 @@ tree="$(git rev-parse "$sha^{tree}")"
 # at the branch, nothing changed, nothing untracked. Ignored build output
 # under ziel/ stays as a cache.
 [ "$(git rev-parse HEAD)" = "$sha" ] || { echo "push.sh: HEAD is not $branch; switch to it first" >&2; exit 1; }
-changes() {
-    git status --porcelain --untracked-files=all || { echo "push.sh: git cannot be asked what changed" >&2; exit 1; }
-}
-changed="$(changes)" || exit 1
-[ -z "$changed" ] \
-    || { echo "push.sh: the tree has changes that are not committed; nothing is run or pushed" >&2; exit 1; }
+[ "$(git rev-parse --is-shallow-repository)" = false ] \
+    || { echo "push.sh: the history of this clone is cut short; get the rest: git fetch --unshallow origin" >&2; exit 1; }
 # The hooks are a setting of the clone and do not travel with it: a clone
 # without them pushes nothing, and every commit the push carries meets the
 # rules of the hooks here, also one made where they were not set.
@@ -38,7 +53,10 @@ hooks="$(git config --get core.hooksPath)"
 case "$hooks" in /*) ;; *) hooks="$root/$hooks";; esac
 [ -x "$hooks/pre-commit" ] && [ -x "$hooks/pre-push" ] && [ -f "$hooks/rules.py" ] \
     || { echo "push.sh: the hooks at $hooks are not whole" >&2; exit 1; }
-at="$(git ls-remote origin "refs/heads/$branch")" || { echo "push.sh: origin does not answer" >&2; exit 1; }
+# Byte for byte, since git can be told to look away from a file.
+same_as_commit() { why="$(python3 -I "$hooks/rules.py" checkout "$sha" 2>&1)"; }
+same_as_commit || { echo "push.sh: the tree has changes that are not committed; nothing is run or pushed: $why" >&2; exit 1; }
+at="$(origin "$limit" ls-remote origin "refs/heads/$branch")" || asked $? "origin does not answer"
 at="${at%%[!0-9a-f]*}"
 if [ -n "$at" ] && git cat-file -e "$at^{commit}" 2>/dev/null; then range=("$at..$sha"); else range=("$sha" --not --remotes=origin); fi
 commits="$(git rev-list "${range[@]}")" || { echo "push.sh: the commits of the push cannot be listed" >&2; exit 1; }
@@ -63,23 +81,23 @@ if [ "$rc" -ne 0 ] || [ -z "${cases:-}" ] || [ "$cases" -eq 0 ]; then
 fi
 # The run measured what lay in this checkout while it ran. The note is for the
 # commit, so both still have to be the same.
-changed="$(changes)" || exit 1
-if [ "$(git rev-parse HEAD)" != "$sha" ] || [ -n "$changed" ]; then
-    echo "push.sh: the checkout changed during the run, so something else was measured; nothing is noted or pushed" >&2
+if [ "$(git rev-parse HEAD)" != "$sha" ] || ! same_as_commit; then
+    echo "push.sh: the checkout changed during the run, so something else was measured; nothing is noted or pushed: ${why:-}" >&2
     exit 1
 fi
 # The notes of the runs are one history for every clone: what origin holds
 # comes in first, and a note this clone made for a commit another one noted
 # too gives way. Without that the push of the notes is no fast forward.
-there="$(git ls-remote origin refs/notes/lauf)" || { echo "push.sh: origin does not answer" >&2; exit 1; }
+there="$(origin "$limit" ls-remote origin refs/notes/lauf)" || asked $? "origin does not answer"
 if [ -n "$there" ]; then
-    git fetch -q origin "+refs/notes/lauf:refs/notes/lauf-origin" \
-        && git notes --ref=lauf merge -q -s theirs refs/notes/lauf-origin \
+    origin "$limit" fetch -q origin "+refs/notes/lauf:refs/notes/lauf-origin" || asked $? "the notes of origin cannot be fetched"
+    git notes --ref=lauf merge -q -s theirs refs/notes/lauf-origin \
         || { echo "push.sh: the notes of origin cannot be taken in" >&2; exit 1; }
 fi
 git notes --ref=lauf add -f -m "kind=final result=green cases=$cases tree=$tree" "$sha" || exit 1
 [ -n "${PUSH_AFTER_RUN:-}" ] && bash -c "$PUSH_AFTER_RUN"
-LAUF_PUSH=1 git push origin "$sha:refs/heads/$branch" refs/notes/lauf || exit 1
-remote="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
+LAUF_PUSH=1 origin $((limit * 5)) push origin "$sha:refs/heads/$branch" refs/notes/lauf || exit 1
+remote="$(origin "$limit" ls-remote origin "refs/heads/$branch")" || asked $? "origin does not answer, so what it holds is not known"
+remote="${remote%%[!0-9a-f]*}"
 [ "$remote" = "$sha" ] || { echo "push.sh: origin holds $remote for $branch, not $sha" >&2; exit 1; }
 echo "pushed $(git rev-parse --short "$sha") to $branch with $cases cases"
