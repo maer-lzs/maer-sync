@@ -118,7 +118,7 @@ does not say why would be the failure the gates are built to prevent.
   **`src/sitzungsladen.rs`**: the encrypted session, from the handshake to
   the frame inside it to the rule for which session ends when.
 - **`src/befehle.rs`**: the operator commands (`account`, `account-remove`,
-  `reset`, `devices`, `backup`, `key`, `health`); **`src/protokoll.rs`**: what the operator sees
+  `reset`, `devices`, `backup`, `after-restore`, `key`, `health`); **`src/protokoll.rs`**: what the operator sees
   in the log; **`src/kennung.rs`**: the key as a file.
 
 ### The interface

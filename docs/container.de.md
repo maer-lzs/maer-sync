@@ -198,6 +198,15 @@ Dienstes**; ohne es kann der Dienst seinen Speicher nicht schreiben. In
 `after-update` liegt auch der private Schlüssel des Dienstes: halt den Ordner
 privat und lösch ihn, wenn du ihn nicht mehr brauchst.
 
+**Kam der Speicher nicht aus `backup`**, sondern aus einer Kopie des Volumes, oder
+stammt die Sicherung von einem Build, der den Befehl nicht kennt, führ einmal vor dem
+letzten `up` das hier aus (warum, steht in
+[Einen laufenden Wirt betreiben](operation.de.md#einen-laufenden-wirt-aktualisieren-und-der-rückweg)):
+
+    docker compose run --rm maer-sync after-restore
+
+    from here on every document gets versions no device has seen; nothing else was changed
+
 **Ein älterer Tag baut womöglich nicht mehr, also verlass dich nicht darauf,
 ihn neu zu bauen.** Gemessen in der Probe vom 28.11.2026: `v0.3.0` pinnt das Baupaket
 auf seine Revision (`musl-dev=1.2.5-r11`), Alpine führt inzwischen nur noch

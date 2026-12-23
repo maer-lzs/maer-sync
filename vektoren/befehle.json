@@ -239,6 +239,42 @@
       },
       "lauf": 8,
       "gemessen_an": "maer-sync, Rust"
+    },
+    {
+      "name": "after-restore ohne Speicher",
+      "befehl": [
+        "after-restore"
+      ],
+      "erwartet": {
+        "ausgang": 2,
+        "fehlerausgabe": "the store cannot be opened: there is no store at <pfad>/a.sqlite"
+      },
+      "lauf": 0,
+      "gemessen_an": "maer-sync, Rust"
+    },
+    {
+      "name": "after-restore auf einem Speicher mit Dokumenten",
+      "befehl": [
+        "after-restore"
+      ],
+      "erwartet": {
+        "ausgang": 0,
+        "ausgabe": "from here on every document gets versions no device has seen; nothing else was changed"
+      },
+      "lauf": 5,
+      "gemessen_an": "maer-sync, Rust"
+    },
+    {
+      "name": "after-restore ein zweites Mal",
+      "befehl": [
+        "after-restore"
+      ],
+      "erwartet": {
+        "ausgang": 0,
+        "ausgabe": "from here on every document gets versions no device has seen; nothing else was changed"
+      },
+      "lauf": 5,
+      "gemessen_an": "maer-sync, Rust"
     }
   ]
 }

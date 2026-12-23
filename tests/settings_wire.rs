@@ -329,10 +329,10 @@ fn an_empty_address_ends_every_command_that_reads_it() {
 /// makes anything.
 fn each_command_ends_at(settings: &[&str], value: &std::ffi::OsStr, begins: &str) {
     const SERVE: &[&str] = &["DB", "BIND", "KEY", "KATALOG", "TRUSTED_PROXIES"];
-    let commands: [(&[&str], &[&str]); 11] = [
+    let commands: [(&[&str], &[&str]); 12] = [
         (&["serve"], SERVE), (&[], SERVE), (&["health"], &["BIND"]),
         (&["backup", "copy.sqlite"], &["DB"]), (&["account", "anna"], &["DB"]), (&["account-remove", "anna"], &["DB"]),
-        (&["reset", "anna"], &["DB"]), (&["devices", "anna"], &["DB"]),
+        (&["reset", "anna"], &["DB"]), (&["devices", "anna"], &["DB"]), (&["after-restore"], &["DB"]),
         (&["key"], &["DB", "KEY"]), (&["key", "--new"], &["DB", "KEY"]), (&["key", "--adopt"], &["DB", "KEY"]),
     ];
     let mut wrong = vec![];

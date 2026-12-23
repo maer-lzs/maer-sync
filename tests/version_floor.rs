@@ -257,3 +257,59 @@ fn the_numbers_end_with_a_refusal_and_never_begin_anew() {
     assert!(e.to_string().contains("no version left"), "{e}");
     assert_eq!(remembers(&r), marked);
 }
+
+#[test]
+fn a_copy_of_the_disk_is_told_that_it_is_one() {
+    let files = Files::new("floor-command");
+    let mut s = with_accounts(&files, "s");
+    put(&mut s, "", "\"both\"", None).unwrap();
+    s.settle().unwrap();
+    let back = put_back(&files, &files.path("s"), "r");
+    assert_eq!(put(&mut s, "", "\"phone\"", Some(1)), Ok(2));
+    // A service that has the store open sees it with its next write.
+    let mut r = open(&back);
+    let o = command(&back, &["after-restore"]);
+    assert_eq!(o.status.code(), Some(0), "{o:?}");
+    assert_eq!(body(&r, ""), "\"both\"");
+    let tablet = put(&mut r, "", "\"tablet\"", Some(1)).unwrap();
+    assert!(tablet > 1 << 40, "{tablet}");
+    // Once: the write that follows does not leap again.
+    assert_eq!(put(&mut r, "", "\"tablet 2\"", Some(tablet)), Ok(tablet + 1));
+}
+
+#[test]
+fn a_backup_the_command_was_run_on_leaps_once() {
+    let files = Files::new("floor-command-mark");
+    let mut s = with_accounts(&files, "s");
+    put(&mut s, "", "1", None).unwrap();
+    let mut r = open(&put_back(&files, &copy_of(&s, &files, "b"), "r"));
+    r.raise_versions().unwrap();
+    assert!(put(&mut r, "", "2", Some(1)).unwrap() <= 1 << 41);
+}
+
+#[test]
+fn the_numbers_carry_thousands_of_returns() {
+    let mut s = Store::open(":memory:", DEFAULT_KEEP, None).unwrap();
+    s.create_account("anna", SECRET).unwrap();
+    for n in 0..4095 { s.raise_versions().unwrap_or_else(|e| panic!("return {n}: {e}")); }
+    let version = put(&mut s, "", "1", None).unwrap();
+    assert!(version < MOST, "{version}");
+    // The end is a refusal, and it leaves the floor where it was.
+    let refused = (0..4096).find_map(|_| s.raise_versions().err()).expect("the numbers end");
+    assert!(refused.to_string().contains("no version left"), "{refused}");
+    assert_eq!(put(&mut s, "", "2", Some(version)).map(|v| v > version && v <= MOST), Ok(true));
+}
+
+#[test]
+fn a_floor_nobody_can_read_gives_no_version() {
+    let files = Files::new("floor-unreadable");
+    let mut s = with_accounts(&files, "s");
+    for floor in ["", "many", "-1", "9007199254740992", "9223372036854775808"] {
+        s.db.execute("INSERT INTO meta VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     [maer_sync::store::FLOOR_ROW, floor]).unwrap();
+        let e = s.write("anna", "stands", b"1", 1, "", None, false).unwrap_err();
+        assert!(e.to_string().contains("cannot be read"), "{floor:?}: {e}");
+        assert!(s.raise_versions().is_err() && s.remove_account("anna").is_err(), "{floor:?}");
+        assert!(s.knows("anna").unwrap());
+    }
+}

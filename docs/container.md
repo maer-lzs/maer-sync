@@ -193,6 +193,14 @@ gives the files to the user of the service**; without it the service cannot
 write its store. `after-update` also holds the private key of the service:
 keep it private, and delete it when you no longer need it.
 
+**When the store did not come from `backup`** but from a copy of the volume, or
+the backup was made by a build that does not know the command, run this once
+before the last `up` (why stands in [Operating a running host](operation.md#updating-a-running-host-and-the-way-back)):
+
+    docker compose run --rm maer-sync after-restore
+
+    from here on every document gets versions no device has seen; nothing else was changed
+
 **An older tag may no longer build, so do not count on rebuilding it.**
 Measured in the probe of 28.11.2026: `v0.3.0` pins the build package to its revision
 (`musl-dev=1.2.5-r11`), Alpine now carries only `r12`, and the build stops

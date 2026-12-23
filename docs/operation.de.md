@@ -65,6 +65,32 @@ Build, der das Schema angehoben hatte: der ältere Build wies ab, solange die `-
 dalag, und lieferte nach diesen Zeilen jedes Dokument der Sicherung aus. Der
 Container hat für denselben Weg [eigene Befehle](container.de.md#den-container-aktualisieren-und-der-rückweg).
 
+**Nach einem Rückweg wird keine Fassung zweimal vergeben.** Ein Gerät nennt beim
+Schreiben die Fassung, die es zuletzt gelesen hat, und nach der Sicherung kann der
+Speicher Fassungen vergeben haben, von denen sie nichts weiß. Darum sagt eine
+Sicherung, dass sie eine ist, und das erste Schreiben nach ihrer Rückkehr hebt die
+Fassungen des ganzen Speichers über alle diese. Zu tun ist dafür nichts. **Drei
+Fälle brauchen eine Hand,** einmal, bei gestopptem Dienst, wenn der Speicher an
+seinem Platz liegt und bevor der Dienst startet:
+
+    sudo -u <serviceuser> env \
+      MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
+      /srv/maer-sync/maer-sync after-restore
+
+- ein Speicher, der aus einer Kopie des Datenträgers, einem Schnappschuss oder einem
+  beiseitegelegten Ordner zurückkam und nicht aus `backup`,
+- eine Sicherung von einem Build, der diesen Befehl nicht kennt (er sagt `no such
+  command`),
+- beides auch nach dem Update auf einen Build, der ihn kennt, wenn zuerst der ältere
+  Build den zurückgelegten Speicher bedient hat.
+
+Ein älterer Build liest das Zeichen einer Sicherung nicht und zählt von der Zahl
+weiter, die er findet. Das Zeichen bleibt, und das erste Schreiben eines neueren
+Builds hebt die Fassungen. Im Zweifel führ ihn aus: ein zweites Mal kostet nur Zahlen,
+und die reichen für mindestens 4096 Rückwege. Wären sie je aufgebraucht, wiese der
+Dienst das Schreiben ab (`there is no version left to give in this store`) und finge
+nie von vorn an.
+
 **Der Umstieg auf Version 6 hat zwei Bedingungen, die keine Probe auf dem Wirt
 zeigt.** Version 6 hebt das Schema des Speichers auf 3, also weist ein älterer Build den
 Speicher danach ab, und der Rückweg ist die Sicherung. Und `/v1/key` antwortet in Version 6

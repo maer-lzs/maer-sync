@@ -329,7 +329,7 @@ bewahr sie dort auf, wo keine Datenbanksicherung hingeht. Siehe
 die Kopie behält es, also kann der ältere Build beide öffnen. **Bis `v0.4.1`
 gilt das nicht:** diese Builds heben ein älteres Schema beim Öffnen an, auch für
 eine Sicherung. Nimm bei ihnen das Binary, das gerade läuft. Die übrigen Befehle
-(`account`, `account-remove`, `reset`, `key --new`, `key --adopt`) heben es in
+(`account`, `account-remove`, `reset`, `after-restore`, `key --new`, `key --adopt`) heben es in
 jeder Version an, sie gehören also zu dem Binary, das gerade läuft.
 
 ### 10. Beweisen, dass das Richtige läuft

@@ -67,6 +67,31 @@ in place and served every document of the backup after these lines. The
 container has [its own commands](container.md#updating-the-container-and-the-way-back)
 for the same way.
 
+**No version is given twice after a return.** A device names the version it read
+last when it writes, and after the backup the store may have given versions the
+backup knows nothing of. So a backup says that it is one, and the first write
+after its return raises the versions of the whole store above all of them.
+There is nothing to do. **Three returns need a hand,** once, with the service
+stopped, after the store lies in its place and before the start:
+
+    sudo -u <serviceuser> env \
+      MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
+      /srv/maer-sync/maer-sync after-restore
+
+- a store that came back from a copy of the disk, a snapshot or a folder put
+  aside, and not from `backup`,
+- a backup made by a build that does not know this command (it says `no such
+  command`),
+- both of these also after an update to a build that knows it, when the older
+  build served the returned store first.
+
+An older build does not read the mark of a backup and counts on from the number
+it finds. The mark stays, and the first write of a newer build raises the
+versions. Run it when in doubt: a second time costs nothing but numbers, of
+which there are enough for 4096 returns at the least. Were they ever used up, the
+service would refuse to write (`there is no version left to give in this
+store`) and never begin anew.
+
 **Moving to version 6 has two conditions that no rehearsal on the host
 shows.** Version 6 raises the store schema to 3, so an older build refuses the
 store afterwards, and the way back is the backup. And `/v1/key` answers `404`

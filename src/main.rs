@@ -53,6 +53,8 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(befehle::befehl_reset(wort(1)) as u8),
         Some("devices") =>
             return std::process::ExitCode::from(befehle::befehl_devices(wort(1)) as u8),
+        Some("after-restore") =>
+            return std::process::ExitCode::from(befehle::befehl_after_restore() as u8),
         Some("key") => {
             let hat = |f: &str| args.iter().any(|a| a == f);
             return std::process::ExitCode::from(
@@ -61,7 +63,7 @@ fn main() -> std::process::ExitCode {
         Some("--help") | Some("-h") | Some("help") => {
             // Name the form and leave with 0. It must never start the service.
             println!("usage: maer-sync [serve|backup <copy.sqlite>|account <owner>|\
-account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]");
+account-remove <owner>|reset <owner>|devices <owner>|after-restore|health|key [--adopt|--new]]");
             println!();
             println!("The Mar sync service and its operator commands.");
             println!("  serve            run the service (the default with no command)");
@@ -71,6 +73,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
             println!("  health           ask the running service, exit 0 when it answers well");
             println!("  reset OWNER      a one-time password that only changes the password");
             println!("  devices OWNER    how each device of an account signed in last");
+            println!("  after-restore    once, after a store came back from a copy that `backup` did not make");
             println!("  key [--adopt|--new]");
             return std::process::ExitCode::SUCCESS;
         }
@@ -78,7 +81,7 @@ account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]
         Some(anderes) => {
             eprintln!("no such command: {anderes}");
             eprintln!("usage: maer-sync [serve|backup <copy.sqlite>|account <owner>|\
-account-remove <owner>|reset <owner>|devices <owner>|health|key [--adopt|--new]]");
+account-remove <owner>|reset <owner>|devices <owner>|after-restore|health|key [--adopt|--new]]");
             return std::process::ExitCode::from(2);
         }
     }

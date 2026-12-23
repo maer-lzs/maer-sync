@@ -382,6 +382,22 @@ pub fn befehl_reset(owner: Option<&str>) -> i32 {
     }
 }
 
+/// `after-restore`: once, after a store came back from a copy of the disk.
+///
+/// A copy that `backup` made says so itself, and its first write needs no
+/// command. It happens under the lock every write takes, so it holds beside a
+/// running service; run twice, it costs numbers and nothing else.
+pub fn befehl_after_restore() -> i32 {
+    let mut laden = match Store::open_existing(&set!(settings::store()), crate::store::DEFAULT_KEEP, None) {
+        Ok(l) => l,
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
+    };
+    match laden.raise_versions() {
+        Err(e) => { eprintln!("refused: {e}"); 1 }
+        Ok(()) => { println!("from here on every document gets versions no device has seen; nothing else was changed"); 0 }
+    }
+}
+
 /// `devices <owner>`: for every device the form of its last sign-in.
 ///
 /// An account may take the key of its feed credentials from the password only

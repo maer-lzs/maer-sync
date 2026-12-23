@@ -310,7 +310,7 @@ database backup does not go. See [The identity of this service](operation.md#the
 copy keeps it, so the older build can open both. **Up to `v0.4.1` this does not
 hold:** those builds raise an older schema when they open a store, also for a
 backup. With one of them, use the binary that is serving. The other commands
-(`account`, `account-remove`, `reset`, `key --new`, `key --adopt`) raise it
+(`account`, `account-remove`, `reset`, `after-restore`, `key --new`, `key --adopt`) raise it
 in every version, so they belong to the binary that is serving.
 
 ### 10. Prove that the right thing is running

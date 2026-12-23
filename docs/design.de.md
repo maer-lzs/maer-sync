@@ -118,7 +118,7 @@ nicht sagt, warum, wäre genau das Versagen, gegen das die Tore gebaut sind.
   **`src/sitzungsladen.rs`**: die verschlüsselte Sitzung, vom Handshake über
   den Rahmen darin bis zur Regel, welche Sitzung wann endet.
 - **`src/befehle.rs`**: die Befehle für den Betrieb (`account`, `account-remove`,
-  `reset`, `devices`, `backup`, `key`, `health`); **`src/protokoll.rs`**: was man im Betrieb
+  `reset`, `devices`, `backup`, `after-restore`, `key`, `health`); **`src/protokoll.rs`**: was man im Betrieb
   im Log sieht; **`src/kennung.rs`**: der Schlüssel als Datei.
 
 ### Die Schnittstelle
