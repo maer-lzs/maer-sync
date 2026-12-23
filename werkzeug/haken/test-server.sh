@@ -626,6 +626,12 @@ verdict refused "$(rules_verdict)" "S43 the lever: the page about to go holds a 
 "$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" HEAD:refs/heads/with-nul
 "$GIT" rm -q docs/gone.txt; "$GIT" commit -q -m "Drop the page"; note green
 verdict accepted "$(push_result origin HEAD:refs/heads/with-nul refs/notes/lauf)" "S43 the commit that drops such a page"
+# Only what a commit adds is read, not what it takes away.
+fresh; printf 'one\n%s\ntwo\n' "$L_TOKEN" > docs/value.txt; "$GIT" add -A; "$GIT" commit -q -m "Add a page"
+"$GIT" --git-dir="$ORIGIN" fetch -q "$REPO" HEAD:refs/heads/with-value
+printf 'one\ntwo\n' > docs/value.txt; "$GIT" commit -q -a -m "Take the line out"; note green
+verdict accepted "$(push_result origin HEAD:refs/heads/with-value refs/notes/lauf)" "S43 the commit that takes a value out"
+verdict accepted "$(rules_verdict)" "S43 rules.py: the commit that takes a value out"
 "$GIT" checkout -q -f dev
 }
 
