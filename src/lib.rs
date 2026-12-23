@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! The Mär sync service as a library: everything it decides, apart from the
-//! wire in `main.rs`.
+//! The Mär sync service as a library: everything it decides, and the wire
+//! that carries it (`wire.rs`).
 //!
 //! Rules without a file, a socket or a clock: `admission`, `formats`, `frames`,
 //! `handshake`, `identity`, `listeners`, `paths`, `restore`, `sessions`,
@@ -37,4 +37,5 @@ pub mod store;
 pub mod versions;
 pub mod versuche;
 pub mod wege;
+pub mod wire;
 pub mod writes;

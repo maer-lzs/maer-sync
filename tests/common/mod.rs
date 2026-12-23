@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 
 pub const SECRET: &str = "a long enough secret";
 pub const HERE: &str = "203.0.113.7:40000";
+/// Longer than anything waits, on a clock that stands still.
+pub const FOREVER: std::time::Duration = std::time::Duration::from_secs(1_000_000);
 
 /// The tables as the first two versions of the store laid them down, word for
 /// word. The first one had documents and no accounts.
@@ -56,7 +58,11 @@ pub struct Host {
     pub app: App,
     pub key: [u8; 32],
     pub path: std::path::PathBuf,
+    pub files: Files,
 }
+
+/// The files of a store, which go away with this.
+pub struct Files(std::path::PathBuf);
 
 pub struct Session {
     pub name: String,
@@ -93,7 +99,7 @@ impl Host {
         let mut key = [0u8; 32];
         key.copy_from_slice(&zufall(32).unwrap());
         let print = fingerprint(&public_of(&key)).unwrap();
-        Host { app: App::neu(store).mit_kennung(key, &print), key, path }
+        Host { app: App::neu(store).mit_kennung(key, &print), key, files: Files(path.clone()), path }
     }
 
     pub fn session(&mut self) -> Session {
@@ -195,10 +201,10 @@ impl Host {
     }
 }
 
-impl Drop for Host {
+impl Drop for Files {
     fn drop(&mut self) {
         for end in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{end}", self.path.display()));
+            let _ = std::fs::remove_file(format!("{}{end}", self.0.display()));
         }
     }
 }
