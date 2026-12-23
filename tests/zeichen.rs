@@ -69,42 +69,39 @@ fn die_gespeicherte_form_wird_zerlegt_wie_sie_geschrieben_wurde() {
     }
 }
 
-#[test]
-fn eine_unlesbare_form_wird_abgewiesen_auch_wenn_die_ableitung_ja_sagt() {
-    // DER Zeuge dieser Scheibe. Die Ableitung liefert hier IMMER den
-    // gespeicherten Schluessel; was trotzdem abgewiesen wird, wird von der
-    // Zerlegung abgewiesen. Ohne diesen Kniff koennte eine Abweisung auch vom
-    // Vergleich kommen, und die Zusicherung "unbekanntes Verfahren ist nie
-    // ein Rueckfall" waere ungemessen.
-    let v = lese();
-    for f in v["unlesbare_formen"].as_array().unwrap() {
-        let stored = f["stored"].as_str().unwrap();
-        // Die Ableitung gibt den Schluessel zurueck, der in DIESER Form steht,
-        // sofern sich einer herauslesen laesst. Der erste Anlauf gab Nullen,
-        // und damit bewies der Fall nichts: eine Abweisung konnte auch vom
-        // Vergleich kommen. Die Rot-Probe "unbekanntes Verfahren wird gelesen"
-        // blieb deshalb gruen, und genau daran ist es aufgefallen.
-        let aus_der_form: Vec<u8> = stored.rsplit('$').next()
-            .and_then(|h| (0..h.len()).step_by(2)
-                .map(|i| u8::from_str_radix(h.get(i..i + 2).unwrap_or("zz"), 16).ok())
-                .collect::<Option<Vec<u8>>>())
-            .unwrap_or_default();
-        let gibt_den_gespeicherten = |_: &str, _: &[u8], _: u64, _: u32, _: u32, _: usize| {
-            Some(aus_der_form.clone())
-        };
-        assert!(!az::secret_matches_with(stored, "egal", gibt_den_gespeicherten),
-                "unlesbare Form durchgelassen: {stored:?}");
-        assert_eq!(f["matches"].as_bool().unwrap(), false, "die Python-Seite sagt auch nein");
-    }
+/// A derivation that always gives this key: what is refused all the same is
+/// refused before the comparison.
+fn always(key: Vec<u8>) -> impl Fn(&str, &[u8], u64, u32, u32, usize) -> Option<Vec<u8>> {
+    move |_, _, _, _, _, _| Some(key.clone())
 }
 
 #[test]
-fn ein_leeres_angebot_und_eine_leere_form_sind_nein() {
+fn an_unreadable_form_is_refused_whatever_the_derivation_says() {
+    // Every field that reads as a key is offered as one, so the refusal cannot
+    // come from a comparison with the wrong field.
+    let v = lese();
+    let forms = v["unlesbare_formen"].as_array().unwrap();
+    let mut offered = 0;
+    for f in forms {
+        let stored = f["stored"].as_str().unwrap();
+        for key in stored.split('$').filter_map(az::hex_lesen) {
+            offered += usize::from(!key.is_empty());
+            assert!(!az::secret_matches_with(stored, "anything", always(key)), "let through: {stored:?}");
+        }
+        assert!(!az::secret_matches_with(stored, "anything", always(vec![])), "let through: {stored:?}");
+        assert!(!f["matches"].as_bool().unwrap());
+    }
+    assert!(offered >= forms.len(), "only {offered} keys were read out of the forms");
+}
+
+#[test]
+fn an_empty_offer_is_refused_even_when_the_key_would_fit() {
     let v = lese();
     let stored = v["gespeicherte_formen"][0]["stored"].as_str().unwrap();
-    let immer_ja = |_: &str, _: &[u8], _: u64, _: u32, _: u32, l: usize| Some(vec![0u8; l]);
-    assert!(!az::secret_matches_with(stored, "", immer_ja));
-    assert!(!az::secret_matches_with("", "etwas", immer_ja));
+    let key = az::parse_stored(stored).unwrap().key;
+    assert!(az::secret_matches_with(stored, "something", always(key.clone())), "the lever holds: this key fits");
+    assert!(!az::secret_matches_with(stored, "", always(key.clone())));
+    assert!(!az::secret_matches_with("", "something", always(vec![])));
 }
 
 #[test]

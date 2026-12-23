@@ -6,110 +6,16 @@
 //! One caller does not hold up the others, and a stranger takes little of the
 //! host. Decided without a wire; `under_load_wire.rs` runs the binary.
 
-use maer_sync::authorization::{derivations, zufall};
-use maer_sync::frames::{pack, unpack};
-use maer_sync::handshake::{CipherState, HandshakeState};
-use maer_sync::identity::{fingerprint, public_of};
+mod common;
+
+use common::*;
+use maer_sync::authorization::derivations;
 use maer_sync::load::{read, NotRead, Pace, Places, Pot, PIECE, SIGN_IN_BODY, SMALL_BODY};
 use maer_sync::signin::Offer;
-use maer_sync::store::{Store, DEFAULT_KEEP};
 use maer_sync::versuche::{adresse_aus, Entry, Versuche, GRENZE, PER_ADDRESS};
-use maer_sync::wege::{Anfrage, Antwort, App, Parked, Step};
-use serde_json::{json, Value};
+use maer_sync::wege::{Anfrage, Step};
+use serde_json::json;
 use std::time::Duration;
-
-const SECRET: &str = "a long enough secret";
-const HERE: &str = "203.0.113.7:40000";
-
-struct Host {
-    app: App,
-    key: [u8; 32],
-}
-
-struct Session {
-    name: String,
-    send: CipherState,
-    receive: CipherState,
-}
-
-impl Host {
-    fn new() -> Self {
-        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!("under-load-{}-{}.sqlite", std::process::id(),
-            N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
-        let _ = std::fs::remove_file(&path);
-        let mut store = Store::open(path.to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
-        store.create_account("anna", SECRET).unwrap();
-        store.decoy().unwrap();
-        let mut key = [0u8; 32];
-        key.copy_from_slice(&zufall(32).unwrap());
-        let print = fingerprint(&public_of(&key)).unwrap();
-        Host { app: App::neu(store).mit_kennung(key, &print), key }
-    }
-
-    fn session(&mut self) -> Session {
-        let mut device = HandshakeState::new(true, b"", None, Some(public_of(&self.key)), None).unwrap();
-        let first = device.write_message(b"").unwrap();
-        let Step::Done(answer) = self.app.begin(outer(&first, None)) else { panic!("a handshake derives nothing") };
-        assert_eq!(answer.status, 200);
-        device.read_message(&answer.body).unwrap();
-        let (send, receive) = device.split();
-        Session { name: answer.kopf("x-maer-session").unwrap().to_string(), send, receive }
-    }
-
-    fn step(&mut self, s: &mut Session, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> Step {
-        let mut headers = json!({ "x-maer-format": "1" });
-        if let Some(t) = token {
-            headers["authorization"] = json!(format!("Bearer {t}"));
-        }
-        let frame = pack(&json!({ "method": method, "target": target, "headers": headers }), body).unwrap();
-        let sealed = s.send.encrypt_with_ad(b"", &frame).unwrap();
-        self.app.begin(outer(&sealed, Some(&s.name)))
-    }
-
-    /// A request inside a session that is answered at once.
-    fn ask(&mut self, s: &mut Session, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> (u16, Value) {
-        match self.step(s, method, target, token, body) {
-            Step::Done(a) => open(s, &a),
-            Step::Derive(p) => { let a = self.derive(p); open(s, &a) }
-        }
-    }
-
-    fn park(&mut self, s: &mut Session, body: Value) -> Box<Parked> {
-        match self.step(s, "POST", "/v1/token", None, body.to_string().as_bytes()) {
-            Step::Derive(p) => p,
-            Step::Done(a) => panic!("answered at once: {:?}", open(s, &a)),
-        }
-    }
-
-    fn derive(&mut self, mut p: Box<Parked>) -> Antwort {
-        let checked = p.check.take().unwrap().derive();
-        self.app.finish(*p, Some(checked))
-    }
-
-    fn token(&mut self) -> String {
-        let mut s = self.session();
-        let (status, said) = self.ask(&mut s, "POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
-        assert_eq!(status, 200, "{said}");
-        said["token"].as_str().unwrap().to_string()
-    }
-}
-
-fn outer(body: &[u8], session: Option<&str>) -> Anfrage {
-    let mut a = Anfrage::neu("POST", "/v1/session").mit_koerper(body);
-    a.client = Some(HERE.into());
-    match session { Some(n) => a.mit_kopf("x-maer-session", n), None => a }
-}
-
-fn open(s: &mut Session, a: &Antwort) -> (u16, Value) {
-    if a.status != 200 {
-        return (a.status, a.als_json().unwrap_or(Value::Null));
-    }
-    let (head, body) = unpack(&s.receive.decrypt_with_ad(b"", &a.body).expect("the answer opens")).unwrap();
-    (head["status"].as_u64().unwrap() as u16, serde_json::from_slice(&body).unwrap_or(Value::Null))
-}
-
-fn sign_in(owner: &str, secret: &str) -> Value { json!({ "owner": owner, "secret": secret, "device": "d" }) }
 
 // ------------------------------------------------ The derivation holds nobody
 

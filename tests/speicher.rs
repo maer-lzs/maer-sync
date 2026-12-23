@@ -5,13 +5,11 @@
 
 //! Scheibe 2, zweite Haelfte: der Speicher.
 //!
-//! Der wichtigste Zeuge hier liest eine Datei, die die PYTHON-Seite angelegt
-//! hat. Er wird UEBERSPRUNGEN MIT GRUND, wenn sie nicht da ist (Regel 7:
-//! Nichtwissen gilt nicht als Wissen), und er ist rot, wenn sie da ist und
-//! nicht passt. Eine leere Liste waere die dritte Moeglichkeit, und die gibt
-//! es hier nicht.
+//! The stores of the two older forms are made here from their own tables, so a
+//! service that no longer opens or completes one of them is red.
 
-use maer_sync::store::{Store, StoreError, SCHEMA};
+use maer_sync::signin::{NewPassword, Offer};
+use maer_sync::store::{Anmeldung, Store, StoreError, SCHEMA};
 use maer_sync::writes;
 
 fn wegwerf(name: &str) -> String {
@@ -128,37 +126,86 @@ fn bereiche_geben_namen_und_fassungen_ohne_koerper() {
     let _ = std::fs::remove_file(&pfad);
 }
 
-// ------------------------------------------------- Invariante 4
+// ------------------------------------------------- Stores of older versions
+
+/// The tables as the first two versions of the store laid them down, word for
+/// word. The first one had documents and no accounts.
+const FIRST: &str = "
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE documents (
+        owner      TEXT    NOT NULL,
+        kind       TEXT    NOT NULL,
+        scope      TEXT    NOT NULL DEFAULT '',
+        version    INTEGER NOT NULL,
+        body       BLOB    NOT NULL,
+        format     INTEGER NOT NULL,
+        written_at REAL    NOT NULL,
+        PRIMARY KEY (owner, kind, scope, version)
+    );
+    INSERT INTO documents VALUES ('anna', 'stands', '', 1, x'7b7d', 1, 5.0);
+    INSERT INTO documents VALUES ('anna', 'stands', '', 2, x'7b2261223a317d', 1, 6.0);
+    INSERT INTO meta VALUES ('schema', '1');";
+const SECOND: &str = "
+    CREATE TABLE accounts (
+        owner  TEXT PRIMARY KEY,
+        secret TEXT NOT NULL,
+        made_at REAL NOT NULL
+    );
+    CREATE TABLE tokens (
+        digest  TEXT PRIMARY KEY,
+        owner   TEXT NOT NULL,
+        device  TEXT NOT NULL DEFAULT '',
+        made_at REAL NOT NULL,
+        FOREIGN KEY (owner) REFERENCES accounts(owner) ON DELETE CASCADE
+    );
+    UPDATE meta SET value='2' WHERE key='schema';";
+
+const SECRET: &str = "a long enough secret";
+
+fn holds_its_documents(s: &Store) {
+    let held = s.current("anna", "stands", "").unwrap().expect("the document is there");
+    assert_eq!((held.body.as_slice(), held.format, held.etag.as_str()), (&b"{\"a\":1}"[..], 1, "2"));
+    assert_eq!(s.versions("anna", "stands", "").unwrap(), [1, 2]);
+    let schema: String = s.db.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).unwrap();
+    assert_eq!(schema, SCHEMA.to_string(), "an older service now knows that it must not open it");
+}
 
 #[test]
-#[ignore = "braucht MAER_SYNC_PYTHON_DB, eine von der Python-Seite angelegte Datei"]
-fn eine_von_python_angelegte_datei_ist_lesbar() {
-    // Regel 7, und der erste Versuch hier war selbst der Fehler: ein `return`
-    // im Nichtwissen macht den Fall GRUEN, weil Rusts Zeugen-Werk kein
-    // "uebersprungen" kennt. Das ist der gruene Lauf ohne Messung, gegen den
-    // die Regel gebaut ist.
-    //
-    // Deshalb `#[ignore]`: der Fall erscheint als UEBERSPRUNGEN und nicht als
-    // bestanden, und wer ihn mit `--ignored` ruft, bekommt einen Fehler, wenn
-    // die Datei fehlt. Beide Richtungen sind damit ehrlich.
-    let pfad = std::env::var("MAER_SYNC_PYTHON_DB").expect(
-        "dieser Fall wurde ausdruecklich gerufen, aber MAER_SYNC_PYTHON_DB ist nicht gesetzt: \
-ohne die Datei der Python-Seite ist Invariante 4 nicht gemessen");
-    assert!(std::path::Path::new(&pfad).exists(),
-            "MAER_SYNC_PYTHON_DB zeigt auf nichts: {pfad}");
+fn a_store_from_before_the_accounts_opens_and_takes_one() {
+    let path = wegwerf("schema-1");
+    rusqlite::Connection::open(&path).unwrap().execute_batch(FIRST).unwrap();
+    let mut s = Store::open(&path, 10, None).expect("the first form opens");
+    holds_its_documents(&s);
+    s.create_account("anna", SECRET).unwrap();
+    assert!(s.issue_token("anna", SECRET, "d").unwrap().is_some());
+    let _ = std::fs::remove_file(&path);
+}
 
-    let s = Store::open(&pfad, 10, None).expect("die Python-Datei muss sich oeffnen lassen");
-    let gestalt: String = s.db
-        .query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0))
-        .expect("Gestalt");
-    assert_eq!(gestalt, SCHEMA.to_string(), "dieselbe Gestalt");
+#[test]
+fn an_account_from_before_the_proof_signs_in_keeps_its_devices_and_moves() {
+    use maer_sync::authorization::{hash_secret, token_digest};
+    let path = wegwerf("schema-2");
+    {
+        let old = rusqlite::Connection::open(&path).unwrap();
+        old.execute_batch(&format!("{FIRST}{SECOND}")).unwrap();
+        old.execute("INSERT INTO accounts VALUES ('anna', ?1, 1.0)", [hash_secret(SECRET, &[3; 16]).unwrap()]).unwrap();
+        old.execute("INSERT INTO tokens VALUES (?1, 'anna', 'phone', 2.0)", [token_digest("handed out long ago")]).unwrap();
+    }
+    // Twice: what was added is not added again.
+    drop(Store::open(&path, 10, None).expect("the second form opens"));
+    let mut s = Store::open(&path, 10, None).unwrap();
+    holds_its_documents(&s);
+    assert_eq!(s.owner_of_token(&token_digest("handed out long ago")).unwrap().as_deref(), Some("anna"));
+    let account = s.konto("anna").unwrap().unwrap();
+    assert_eq!((account.form.as_str(), account.betreiber, account.umgezogen), ("secret", false, None));
+    assert_eq!(s.salz_fuer("anna").unwrap().form, "secret");
+    assert!(s.geraete("anna").unwrap().is_empty());
+    assert!(s.issue_token("anna", SECRET, "tablet").unwrap().is_some(), "the old password signs in");
 
-    let held = s.current("lzs", "stands", "").expect("lesen")
-        .expect("die Python-Seite hat ein Dokument geschrieben");
-    assert_eq!(held.body, b"von der Python-Seite geschrieben", "derselbe Koerper");
-    assert_eq!(held.format, 1);
-    assert_eq!(held.etag, "2", "zwei Fassungen, das Etikett ist die zweite");
-    assert_eq!(s.versions("lzs", "stands", "").unwrap(), vec![1, 2]);
-    let b = s.scopes("lzs", "stands").unwrap();
-    assert_eq!(b, vec![("".to_string(), "2".to_string(), 1)]);
+    let new = NewPassword { salt: vec![7; 16], rounds: 600_000, proof: vec![9; 32] };
+    let check = s.sign_in_check("anna", "phone", Offer::Secret(SECRET.into()), Some(new)).unwrap();
+    assert!(matches!(s.sign_in_finish(check.derive()).unwrap(), Anmeldung::Zeichen(_)));
+    assert_eq!(s.owner_of_token(&token_digest("handed out long ago")).unwrap(), None, "withdrawn with the move");
+    assert_eq!(s.konto("anna").unwrap().unwrap().form, "proof");
+    let _ = std::fs::remove_file(&path);
 }

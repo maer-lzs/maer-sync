@@ -83,6 +83,59 @@ fn ein_vertrag_ohne_block_faellt_auf() {
 // sieht er nicht alles, und sein Schweigen ueber Ungenanntes bedeutet nichts.
 // Deshalb faellt er dann um, statt still zu bleiben.
 
+/// The code without its comments: what a comment names, nobody answers and
+/// nobody reads.
+fn code_of(text: &str) -> String {
+    let mut out = String::new();
+    let (mut quoted, mut chars) = (false, text.chars().peekable());
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quoted => { out.push(c); out.extend(chars.next()); continue; }
+            // The character literal of a quote opens no text.
+            '\'' if !quoted && chars.peek() == Some(&'"') => { out.push(c); out.extend(chars.next()); continue; }
+            '"' => quoted = !quoted,
+            '/' if !quoted && chars.peek() == Some(&'/') => {
+                while chars.peek().is_some_and(|c| *c != '\n') { chars.next(); }
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Every whole path literal, whatever version it begins with.
+fn paths_in(text: &str) -> std::collections::BTreeSet<String> {
+    text.match_indices("\"/v").filter_map(|(i, _)| {
+        let rest = &text[i + 1..];
+        let path = &rest[..rest.find('"')?];
+        let after = path[2..].trim_start_matches(|c: char| c.is_ascii_digit());
+        (after.starts_with('/') && after.len() < path.len() - 2).then(|| path.to_string())
+    }).collect()
+}
+
+#[test]
+fn the_scans_see_what_the_service_says_and_not_what_it_talks_about() {
+    let code = code_of(r#"
+        // "/v2/spoken-of", grund(418, "x"), "if-spoken"
+        let u = "http://x"; let q = '"'; // "/v1/also-spoken-of"
+        if a.path == "/v2/new" || a.path == "/v1/old" { return einfach(451, satz) }
+        a.headers.get("if-read"); "a \" // still text""#);
+    assert_eq!(paths_in(&code).into_iter().collect::<Vec<_>>(), ["/v1/old", "/v2/new"]);
+    assert_eq!(zahlen_hinter(&code, ANSWERS).into_iter().collect::<Vec<_>>(), ["451"]);
+    assert!(names_header(&code, "If-Read") && !names_header(&code, "If-Spoken") && !names_header(&code, "If"));
+    assert!(code.contains("http://x") && code.contains("// still text"), "{code}");
+}
+
+/// Whether this header stands in the code as a literal of its own.
+fn names_header(code: &str, name: &str) -> bool {
+    code.to_lowercase().contains(&format!("\"{}\"", name.to_lowercase()))
+}
+
+/// The doors through which a status leaves the service.
+const ANSWERS: &[&str] = &["grund", "als_json", "als_bytes", "leer", "einfach", ".status"];
+
 /// Der ganze Rust-Quelltext als Text. Nicht `tests/`: gefragt ist, was der
 /// DIENST tut, nicht was seine Zeugen erwaehnen.
 fn quelltext() -> String {
@@ -95,7 +148,7 @@ fn quelltext() -> String {
     dateien.sort();
     assert!(dateien.len() >= 10, "src/ ist zu klein, hier wird nichts gemessen");
     for p in dateien {
-        aus.push_str(&std::fs::read_to_string(&p).expect("lesbar"));
+        aus.push_str(&code_of(&std::fs::read_to_string(&p).expect("lesbar")));
         aus.push('\n');
     }
     aus
@@ -145,7 +198,7 @@ fn zahlen_als_konstante(text: &str) -> std::collections::BTreeSet<String> {
 /// an der Antworttuer und als benannte Konstante.
 fn beantwortete_status() -> std::collections::BTreeSet<String> {
     let text = quelltext();
-    let mut aus = zahlen_hinter(&text, &["grund", "als_json", "als_bytes", "leer", ".status"]);
+    let mut aus = zahlen_hinter(&text, ANSWERS);
     aus.extend(zahlen_als_konstante(&text));
     aus
 }
@@ -205,15 +258,7 @@ fn jeder_weg_den_diese_umsetzung_beantwortet_steht_im_vertrag() {
     let alle_wege = samt_ergaenzungen(&block, "paths");
     let genannt: std::collections::BTreeSet<&String> = alle_wege.iter().collect();
 
-    // Alle ganzen `/v1/…`-Literale aus dem Quelltext.
-    let mut gefunden = std::collections::BTreeSet::new();
-    let mut i = 0;
-    while let Some(pos) = text[i..].find("\"/v1/") {
-        let start = i + pos + 1;
-        let ende = start + text[start..].find('"').expect("ein Literal endet");
-        gefunden.insert(text[start..ende].to_string());
-        i = ende;
-    }
+    let gefunden = paths_in(&text);
     // Der Loch-Melder: sieht der Scan die genannten Pfade nicht, sagt sein
     // Schweigen ueber ungenannte nichts.
     let ganz_genannte: Vec<&&String> = genannt.iter()
@@ -297,13 +342,13 @@ antwortet gar nicht damit");
 
 #[test]
 fn jede_genannte_kopfzeile_wird_hier_gelesen() {
-    let text = quelltext().to_lowercase();
+    let text = quelltext();
     let vertragstext = String::from_utf8(vertrag()).expect("UTF-8");
     let block = declared(&vertragstext).expect("Block");
     let kopfzeilen = &samt_ergaenzungen(&block, "headers");
     assert!(kopfzeilen.len() >= 6, "nur {} Kopfzeilen genannt", kopfzeilen.len());
     for k in kopfzeilen {
-        assert!(text.contains(&k.to_lowercase()),
+        assert!(names_header(&text, k),
                 "der Vertrag verspricht die Kopfzeile {k} und hier liest sie niemand");
     }
 }

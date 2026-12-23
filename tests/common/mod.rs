@@ -1,0 +1,170 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+//! A service without a wire, and a device that speaks with it.
+#![allow(dead_code)]
+
+use maer_sync::authorization::zufall;
+use maer_sync::frames::{pack, unpack};
+use maer_sync::handshake::{CipherState, HandshakeState};
+use maer_sync::horcher::{Horcher, Tat, Wort};
+use maer_sync::identity::{fingerprint, public_of};
+use maer_sync::protokoll::{Art, Zeile};
+use maer_sync::store::{Store, DEFAULT_KEEP};
+use maer_sync::wege::{Anfrage, Antwort, App, Parked, Step};
+use serde_json::{json, Value};
+
+pub const SECRET: &str = "a long enough secret";
+pub const HERE: &str = "203.0.113.7:40000";
+
+pub struct Host {
+    pub app: App,
+    pub key: [u8; 32],
+    pub path: std::path::PathBuf,
+}
+
+pub struct Session {
+    pub name: String,
+    pub send: CipherState,
+    pub receive: CipherState,
+}
+
+impl Host {
+    pub fn new() -> Self {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!("under-load-{}-{}.sqlite", std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::SeqCst)));
+        let _ = std::fs::remove_file(&path);
+        let mut store = Store::open(path.to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        store.create_account("anna", SECRET).unwrap();
+        store.decoy().unwrap();
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&zufall(32).unwrap());
+        let print = fingerprint(&public_of(&key)).unwrap();
+        Host { app: App::neu(store).mit_kennung(key, &print), key, path }
+    }
+
+    pub fn session(&mut self) -> Session {
+        let mut device = HandshakeState::new(true, b"", None, Some(public_of(&self.key)), None).unwrap();
+        let first = device.write_message(b"").unwrap();
+        let Step::Done(answer) = self.app.begin(outer(&first, None)) else { panic!("a handshake derives nothing") };
+        assert_eq!(answer.status, 200);
+        device.read_message(&answer.body).unwrap();
+        let (send, receive) = device.split();
+        Session { name: answer.kopf("x-maer-session").unwrap().to_string(), send, receive }
+    }
+
+    pub fn step(&mut self, s: &mut Session, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> Step {
+        let mut headers = json!({ "x-maer-format": "1" });
+        if let Some(t) = token {
+            headers["authorization"] = json!(format!("Bearer {t}"));
+        }
+        let frame = pack(&json!({ "method": method, "target": target, "headers": headers }), body).unwrap();
+        let sealed = s.send.encrypt_with_ad(b"", &frame).unwrap();
+        self.app.begin(outer(&sealed, Some(&s.name)))
+    }
+
+    /// The same store as another process opens it: an operator command.
+    pub fn beside(&self) -> Store { Store::open(self.path.to_str().unwrap(), DEFAULT_KEEP, None).unwrap() }
+
+    /// From here on every step at this table fails, as on a damaged file.
+    pub fn break_table(&self, table: &str) {
+        self.app.store.db.execute_batch(&format!("ALTER TABLE {table} RENAME TO {table}_gone")).unwrap();
+    }
+
+    /// A request in the clear.
+    pub fn plain(&mut self, method: &str, path: &str, query: &str, token: &str, body: &[u8]) -> Antwort {
+        let mut a = Anfrage::neu(method, path).mit_frage(query).mit_kopf("x-maer-format", "1")
+            .mit_kopf("authorization", &format!("Bearer {token}")).mit_koerper(body);
+        a.client = Some(HERE.into());
+        self.app.http(&a)
+    }
+
+    /// The lines of the log since the last time, the accesses and the others.
+    pub fn lines(&mut self) -> (Vec<String>, Vec<String>) {
+        let (access, other): (Vec<Zeile>, Vec<Zeile>) =
+            self.app.protokoll.drain(..).partition(|z| z.art == Art::Zugriff);
+        (access.into_iter().map(|z| z.satz).collect(), other.into_iter().map(|z| z.satz).collect())
+    }
+
+    /// A request inside a session that is answered at once.
+    pub fn ask(&mut self, s: &mut Session, method: &str, target: &str, token: Option<&str>, body: &[u8]) -> (u16, Value) {
+        match self.step(s, method, target, token, body) {
+            Step::Done(a) => open(s, &a),
+            Step::Derive(p) => { let a = self.derive(p); open(s, &a) }
+        }
+    }
+
+    pub fn park(&mut self, s: &mut Session, body: Value) -> Box<Parked> {
+        match self.step(s, "POST", "/v1/token", None, body.to_string().as_bytes()) {
+            Step::Derive(p) => p,
+            Step::Done(a) => panic!("answered at once: {:?}", open(s, &a)),
+        }
+    }
+
+    pub fn derive(&mut self, mut p: Box<Parked>) -> Antwort {
+        let checked = p.check.take().unwrap().derive();
+        self.app.finish(*p, Some(checked))
+    }
+
+    pub fn token(&mut self) -> String {
+        let mut s = self.session();
+        let (status, said) = self.ask(&mut s, "POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
+        assert_eq!(status, 200, "{said}");
+        said["token"].as_str().unwrap().to_string()
+    }
+}
+
+impl Host {
+    /// An open listener in the clear.
+    pub fn listener(&mut self, token: &str) -> (Horcher, Vec<Tat>) {
+        let headers = [("authorization".to_string(), format!("Bearer {token}"))].into();
+        let (mut l, mut out) = self.app.horcher_oeffnen("/v1/changes", &headers, Some(HERE));
+        out.extend(self.app.horcher_wort(&mut l, Wort::Verbunden));
+        assert!(l.ist_offen(), "{out:?}");
+        (l, out)
+    }
+
+    /// A listener in a session of its own that has not said its first line.
+    pub fn sealed_listener(&mut self) -> (Horcher, Session) {
+        let s = self.session();
+        let headers = [("x-maer-session".to_string(), s.name.clone())].into();
+        let (mut l, out) = self.app.horcher_oeffnen("/v1/changes", &headers, Some(HERE));
+        assert!(out.is_empty(), "{out:?}");
+        assert_eq!(self.app.horcher_wort(&mut l, Wort::Verbunden), [Tat::Annehmen]);
+        (l, s)
+    }
+
+    /// The first line of a sealed listener, with this token or without one.
+    pub fn first_line(&self, s: &mut Session, token: Option<&str>) -> Vec<u8> {
+        let mut head = json!({ "method": "GET", "target": "/v1/changes" });
+        if let Some(t) = token { head["headers"] = json!({ "authorization": format!("Bearer {t}") }); }
+        s.send.encrypt_with_ad(b"", &pack(&head, b"").unwrap()).unwrap()
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        for end in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{end}", self.path.display()));
+        }
+    }
+}
+
+pub fn outer(body: &[u8], session: Option<&str>) -> Anfrage {
+    let mut a = Anfrage::neu("POST", "/v1/session").mit_koerper(body);
+    a.client = Some(HERE.into());
+    match session { Some(n) => a.mit_kopf("x-maer-session", n), None => a }
+}
+
+pub fn open(s: &mut Session, a: &Antwort) -> (u16, Value) {
+    if a.status != 200 {
+        return (a.status, a.als_json().unwrap_or(Value::Null));
+    }
+    let (head, body) = unpack(&s.receive.decrypt_with_ad(b"", &a.body).expect("the answer opens")).unwrap();
+    (head["status"].as_u64().unwrap() as u16, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+pub fn sign_in(owner: &str, secret: &str) -> Value { json!({ "owner": owner, "secret": secret, "device": "d" }) }

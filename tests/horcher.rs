@@ -34,7 +34,6 @@ struct Stand {
 }
 
 fn aufbauen() -> Stand {
-    #[allow(dead_code)]
     static ZAEHLER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nr = ZAEHLER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let wo = std::env::temp_dir().join(format!("horcher-{}-{nr}.sqlite", std::process::id()));
@@ -119,9 +118,7 @@ fn jeder_gemessene_fall_des_horchers_antwortet_genauso() {
                 "rahmen" => {
                     let mut kopf = serde_json::json!({ "method": "GET", "target": "/v1/changes" });
                     if let Some(hh) = an["erster_rahmen"].get("headers") {
-                        kopf["headers"] = serde_json::json!({
-                            "authorization": format!("Bearer {}", st.zeichen) });
-                        let _ = hh;
+                        kopf["headers"] = serde_json::json!(kopfzeilen(hh, &st.zeichen, &st.fremdes, &sname));
                     }
                     Wort::Bytes(hin.encrypt_with_ad(b"", &pack(&kopf, b"").unwrap()).unwrap())
                 }
