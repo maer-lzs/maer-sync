@@ -28,6 +28,7 @@ case "$*" in *--locked*) ;; *) echo moved >> "$lock" ;; esac
 case "$r" in
   ok*) echo "test result: ok. ${r#ok } passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"; exit 0 ;;
   broken) echo "error[E0425]: cannot find value"; exit 101 ;;
+  away) echo "error: failed to download from https://static.crates.io/crates/x"; exit 101 ;;
   touches) echo "test result: ok. 1 passed; 0 failed"; echo changed >> Cargo.toml; exit 0 ;;
 esac
 exit 0
@@ -93,6 +94,11 @@ class BeforeTheCommit(unittest.TestCase):
         _, out = self.gate(SERVICE="broken")
         self.assertIn("ziel/gate-last-run.log", out)
         self.assertIn("cannot find value", (self.tree / "ziel" / "gate-last-run.log").read_text(encoding="utf-8"))
+
+    def test_a_run_without_its_crates_names_the_command_that_gets_them(self):
+        command = "werkzeug/bau.sh fetch --locked --manifest-path abruf/Cargo.toml"
+        self.assertIn(command, self.gate(FETCH="away")[1])
+        self.assertNotIn(command, self.gate(FETCH="broken")[1])
 
 
 if __name__ == "__main__":
