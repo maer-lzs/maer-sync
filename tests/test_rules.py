@@ -183,6 +183,20 @@ class Tables(unittest.TestCase):
         self.assertEqual(self.rules.stored_message(text, False), text)
         self.assertEqual(self.rules.stored_message("One\n# two", True), "One")
 
+    def test_a_commit_that_cannot_be_read_whole_is_refused(self):
+        clean = b"tree a\nauthor b\n\nOne\n\ntwo\n"
+        for answer, says in (((1, b""), "cannot be read"), ((0, clean + b"\0"), "NUL byte"), ((0, clean + b"\xfc"), "no UTF-8"),
+                             ((0, b"encoding c\n" + clean), "an encoding of its own")):
+            with self.subTest(says=says), mock.patch.object(self.rules, "git_bytes", lambda *_: answer), \
+                    self.assertRaisesRegex(SystemExit, says):
+                self.rules.commit_of("a")
+        with mock.patch.object(self.rules, "git_bytes", lambda *_: (0, clean)):
+            self.assertEqual(self.rules.commit_of("a"), ([("tree", "tree a"), ("author", "author b")], "One\n\ntwo\n"))
+
+    def test_the_files_other_rules_hold_for(self):
+        self.assertEqual([path for path in ("werkzeug/haken/test-haken.sh", "Cargo.lock", "src/contract.rs", "docs/a.md")
+                          if self.rules.read_apart(path)], ["werkzeug/haken/test-haken.sh", "Cargo.lock", "src/contract.rs"])
+
     def test_the_label_of_a_header(self):
         value = 'api_key="' + "q7" * 12 + '"'
         for name, label in (("x-note", "x-note"), ("X-note", "3"), ("x note", "3"), ("-x", "3"), (value, "3")):

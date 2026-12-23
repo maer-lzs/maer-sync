@@ -906,6 +906,7 @@ fresh; "$GIT" checkout -q -b exempt-moves
 verdict accepted "$(push_result origin exempt-moves refs/notes/lauf)" "S55 the lever: the exempt file may hold the line"
 "$GIT" mv werkzeug/haken/test-haken.sh docs/moved.txt; "$GIT" commit -q -m "Move the file"; note green
 verdict "refused:an access value" "$(push_result origin exempt-moves refs/notes/lauf)" "S55 an exempt file under another name"
+verdict refused "$(rules_verdict)" "S55 rules.py: an exempt file under another name"
 "$GIT" reset -q --hard HEAD~; "$GIT" push -q --no-verify origin :exempt-moves
 fresh; "$GIT" checkout -q -b lock-moves
 { printf '%s\n' "$L_LOCK"; seq 20; } > Cargo.lock; "$GIT" add -A; "$GIT" commit -q -m "Pin the crates"; note green

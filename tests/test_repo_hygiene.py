@@ -55,6 +55,8 @@ class RepoHygieneTests(unittest.TestCase):
         for path, blob in APP_TEST_FIXTURES.items():
             got = blob_id(ROOT / path)
             self.assertTrue(got.startswith(blob), f"{path} is {got[:12]}, the app holds {blob}")
+        folder = ROOT / "vektoren" / "katalog" / "gutenberg"
+        self.assertEqual({str(path.relative_to(ROOT)) for path in folder.iterdir() if path.is_file()}, set(APP_TEST_FIXTURES))
 
     def test_every_crate_in_the_lock_files_is_approved(self):
         # The hook checks a change of a lock file; this checks the stock, so a

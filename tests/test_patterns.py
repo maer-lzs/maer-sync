@@ -78,7 +78,9 @@ def written(node):
 
 
 def without_one(text):
-    """(what is gone, the pattern without it) for every part of a pattern."""
+    """(what is gone, the pattern without it) for every part of a pattern. A
+    character a class leaves out is not among them: without it the pattern
+    only refuses more."""
     parts, found = Parts(text), []
     whole = lambda: written(parts.tree)[1:-1]
 
@@ -119,6 +121,17 @@ def read(text):
         if kind in found:
             found[kind].append((number, rest))
     return found
+
+
+class TheParts(unittest.TestCase):
+    def test_every_part_is_taken_away_once(self):
+        for pattern, parts in (
+                ("a(b|c?)", ["a(c?)", "a(b)", "a(b|c)", "a(b|c{0})"]), ("[^de]f", []), ("[a]", []),
+                ("[]e-fg-]{2,}", ["[e-fg-]{2,}", "[]g-]{2,}", "[]e-f-]{2,}", "[]e-fg]{2,}", "[]e-fg-]{3,}"]),
+                ("[e-fg]", ["[g]", "[e-f]"]), ("h+i*j{3}", ["hi*j{3}", "h+i{0}j{3}", "h+i*j{4}"]),
+                ("(a|(b|c))", ["((b|c))", "(a)", "(a|(c))", "(a|(b))"]), ("(a?b)+", ["(ab)+", "(a{0}b)+", "(a?b)"])):
+            with self.subTest(pattern=pattern):
+                self.assertEqual([text for _, text in without_one(pattern)], parts)
 
 
 class Table(unittest.TestCase):
