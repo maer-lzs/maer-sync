@@ -200,9 +200,9 @@ fn beantwortete_status() -> std::collections::BTreeSet<String> {
 /// answers with is as wrong as a missing one.
 const AUSSERHALB_DER_LISTE: &[(&str, &str)] = &[
     ("403", "the contract tells of 403 in its text about `/v1/changes` and not in \
-its list: before a listener is accepted, a 403 is its refusal"),
-    ("500", "the contract does not name 500: it is what a device sees when the \
-store fails, with an empty body"),
+its list: a socket that may not open is refused with it before the upgrade"),
+    ("500", "the contract tells of 500 in its text and not in its list: any path \
+that needs the store answers it when the store fails"),
 ];
 
 /// Paths the service answers and the contract does not name, each with its

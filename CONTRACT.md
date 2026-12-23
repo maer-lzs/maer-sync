@@ -26,7 +26,10 @@ status. It stands in the lines `additions` (its name), `additions-paths`,
 `additions-headers` and `additions-status`, never in the lines of the version
 itself, and the service keeps speaking the version (`X-Maer-Contract` stays).
 A device learns about an addition from its path: 404 means this service does
-not carry it. A change to an existing answer is a new version, as before.
+not carry it. Where a request names neither a token nor a session, 401 and 426
+say the same (below, the fallback of `session-pq-1`); inside a session a 401 is
+about the token and says nothing about an addition. A change to an existing
+answer is a new version, as before.
 
 <!-- maer-sync-contract
 version: 6
@@ -80,7 +83,7 @@ four it touches, with its witness.
 
 | path | what it is |
 | --- | --- |
-| `/v1/health` | is anything there. Answers a status and nothing else |
+| `/v1/health` | is anything there. Answers 200 with `{"ok":true}`, so a check can tell this service from another one on the port. Needs no token and says nothing else |
 | `/v1/token` | trades owner and a sign-in proof for a bearer token (below, version 6) |
 | `/v1/doc/<kind>?scope=<scope>` | one document: `GET` reads, `PUT` writes |
 | `/v1/docs/<kind>` | the listing of a kind: which scopes exist, at which version |
@@ -253,7 +256,8 @@ every row whose version is greater than `v`: a live row with all its fields and
 `{"id": "<id>", "geloescht": true}`, nothing more. A `v` below the oldest
 version the service still answers a delta for is 410 with
 `{"reason": "<text>", "voll": "/v1/katalog/<source>"}`; a `v` above the version
-is 400.
+is 400. A service that keeps every deletion mark never answers this 410; a
+device has to be ready for it all the same.
 
 **`beliebt_stufe`** is the tenth of its source a row stands in by the number
 the source states for it (archive.org `downloads`, Radio Browser `votes`), from
@@ -322,24 +326,38 @@ interleaved with the replies of a request session would race its counter. On
 that socket the upgrade request carries `X-Maer-Session` instead of
 `Authorization`, the FIRST frame the device sends is a sealed request head
 carrying its `Authorization`, and every announcement afterwards comes back as
-sealed bytes of the same JSON text. Close codes: `4410` no such session,
-`4401` the first frame carried no valid token, `4400` the first frame was not
-sealed, `4426` plain sockets are off (below).
+sealed bytes of the same JSON text.
+
+**Close codes, once a socket is open:** `4410` no such session, `4401` the
+first frame carried no valid token, `4400` the first frame was not sealed.
+`4401` also closes an open socket, sealed or plain, whose token was withdrawn,
+at the next announcement. `1011` means the service could not answer: nothing
+was decided about the token, and the device connects again later. `4426` stands
+for plain sockets that are off (below); that is known before a socket opens, so
+it arrives as the `403` of the next sentence. **A socket that may not open is
+refused before the upgrade, with `403` and without a reason**; what a device
+does then stands under "The answers".
+
+**The first sealed frame has ten seconds** from the moment the socket opens.
+After that the service ends the socket without one of these codes, and nothing
+was decided about the token.
 
 **A session ends, and that is not an error.** It ends after an hour without a
-message, after a day in any case, after a minute if it never carried a request
-that proved who was asking, and whenever the service restarts, because its keys
-live in memory and nowhere else. The service says `410` on the session path,
-and the device's answer is ONE new handshake and ONE retry of the request,
-never a sentence to a person. A message that does not open under a live name
-is `400`, and the session survives it.
+message (a session with an open changes socket does not count as silent), after
+a day in any case, after a minute if it never carried a request that proved who
+was asking, and whenever the service restarts, because its keys live in memory
+and nowhere else. The service says `410` on the session path, and the device's
+answer is ONE new handshake and ONE retry of the request, never a sentence to a
+person. A message that does not open under a live name is `400`, and the session
+survives it.
 
 **The plain ways stay on until the operator turns them off.** A device that
 was not updated speaks in the clear, and it must keep syncing until it is.
 `MAER_SYNC_PLAIN_WAYS=off` (default `on`) makes every plain request to the
-five older ways answer `426` with a sentence, and a plain socket close with
-`4426`; the three paths above it never sit behind that switch. **When to turn
-it off is a decision about the devices in use, not about the code.**
+five older ways answer `426` with a sentence, and refuses a plain socket with
+`403` before it opens; the three paths above it never sit behind that switch.
+**When to turn it off is a decision about the devices in use, not about the
+code.**
 
 A `kind` is a name, and the service checks its FORM, never a list of known
 names. That is why a new kind needs no deployment: the feed credentials became
@@ -401,21 +419,27 @@ device's side.
 the service carries the addition. It falls back to `/v1/session`, without a
 sentence to a person:
 
-1. when `/v2/session` answers `404` (the service does not carry the addition),
+1. when `/v2/session` answers the handshake, which is sent without
+   `X-Maer-Session`, with `404`, `401` or `426`: the service does not carry the
+   addition. One from before it treats this path like any other it does not
+   know, and asks for a token or a session first,
 2. when the device has no ML-KEM: Apple devices before iOS 26 and macOS 26,
    and any build without the library.
 
 A fallback is logged once per service and start (rule 3), so a device that
 should be hybrid and is not can be found. An active attacker can force the
-fallback by answering `404`; a passive recording, which is what this protects
-against, cannot. **How devices reach the service** (measured 2026-12-08): only
-over HTTPS on port 443, in the home network and through the mesh alike; port
-80 answers nothing but a redirect to HTTPS, and the host admits only the home
-network, the mesh and the VPN. The TLS in front of it negotiates `X25519MLKEM768` when
-the device offers it. A forced `404` therefore needs an attacker who breaks
-the authentication of that TLS, a certificate for the service's name; there
-is no path to the service without it. Whether a device that once spoke `/v2` with a pinned key
-should refuse to fall back is a decision for the operator, not written here.
+fallback with such an answer; a passive recording, which is what this protects
+against, cannot.
+
+**How devices reach the service** is up to its operator. Where every way leads
+through TLS, forcing the fallback needs an attacker who breaks the
+authentication of that TLS. Where a device reaches the service over plain
+`http`, anyone on the path can force it: the session is then the one of
+`/v1/session`, still sealed, but a recording of it is not protected against a
+later quantum computer.
+
+Whether a device that once spoke `/v2` with a pinned key should refuse to fall
+back is a decision for the operator, not written here.
 
 **Backwards compatible, the four points.**
 
@@ -423,8 +447,8 @@ should refuse to fall back is a decision for the operator, not written here.
    session is not stored, and documents are sealed by the apps, not by the
    session.
 2. Nothing new is rejected by the old: an old app never asks `/v2/session` and
-   keeps using `/v1`; a new app meets an old service, gets `404`, and uses
-   `/v1`.
+   keeps using `/v1`; a new app meets an old service, gets `401`, `426` or
+   `404`, and uses `/v1`.
 3. No field is reinterpreted: `/v1/session` keeps its pattern and its bytes;
    the new pattern has its own path and its own protocol name.
 4. `/v1/session` is removed only after an announced version, and not while an
@@ -469,9 +493,10 @@ from this document alone, which is exactly the Android case, would not have
 found it.
 
 **The shrink header is the one that carries real weight.** Without it, a write
-that makes a document smaller is refused, because the usual cause of a shrink
-is a device that lost its state and is about to publish that loss. With it, the
-caller says the shrink is the point (a claim released, a credential removed).
+that leaves less than half of the stored bytes is refused, because the usual
+cause of such a drop is a device that lost its state and is about to publish
+that loss. With it, the caller says the shrink is the point (a claim released,
+a credential removed).
 
 ## The answers
 
@@ -483,7 +508,7 @@ caller says the shrink is the point (a claim released, a credential removed).
 | 401 | no token, or not this owner's |
 | 404 | no such path, or no such document |
 | 405 | the path exists and not for this method |
-| 409 | the write shrank the document and did not say so, or it came at an older `X-Maer-Format` than the document was written at |
+| 409 | the write left less than half of the stored bytes and did not declare it, or it came at an older `X-Maer-Format` than the document was written at |
 | 410 | on `/v1/session` or `/v2/session` with a name: that session has ended; handshake again and retry once. On a catalog delta: `seit` is older than the service still answers; read the full state |
 | 412 | `If-Match` named a version that has moved |
 | 413 | the body is larger than the host accepts |
@@ -513,24 +538,35 @@ that would have caught it.
 as a bare number: it says the operator has not yet let the service make its
 identity, and the answer carries that sentence.
 
-**403 is not in the list above, and it needs two sentences rather than one.**
-The service's own code never writes one, and the fence on the service side holds
-that. But a 403 can still arrive, from two different places, and telling them
-apart is the whole value of this paragraph:
+**403 is not in the list above, because it can arrive from two different
+places**, and telling them apart is the whole value of this paragraph:
 
-- **On `/v1/changes`, a 403 means NOT AUTHORIZED.** The application closes an
-  unauthorized socket before accepting it, and the ASGI server in front turns
-  that pre-accept close into an HTTP 403 on the handshake. Measured on a real
-  run: with a token the handshake answers `101 Switching Protocols`, without one
-  `403`.
-- **On any other path, a 403 comes from something IN FRONT of the service**, a
-  proxy or a mesh refusing a device outside the tunnel, and the app reads it as
-  "the service answered, but not from this network".
+- **On `/v1/changes`, a 403 means this socket may not open.** The service
+  answers it before the upgrade, with an empty body, and the service itself
+  writes a 403 nowhere but to refuse an upgrade. What it says depends on what
+  the device asked with:
+  - **With `Authorization`:** NOT AUTHORIZED, or the plain ways are off. The
+    next ordinary request says which, with `401` or `426`.
+  - **With `X-Maer-Session`:** that session has ended. Nothing was decided about
+    the token, which travels only in the first sealed frame. The device makes
+    ONE new handshake and tries once more, as after a 410; only a `401` or a
+    `4401` puts its token in doubt.
+
+  When the service cannot look a token up, it refuses with `500` instead (below).
+- **On an ordinary request, a 403 comes from something IN FRONT of the
+  service**, a proxy or a mesh refusing a device outside the tunnel, and the
+  app reads it as "the service answered, but not from this network". The same
+  refusal can meet `/v1/changes`; the next ordinary request then gets a 403
+  too.
 
 Reading the first case as the second would tell a person their network is wrong
-when their token is. The first version of this file claimed the service simply
-never sends a 403; the fence tore on the literal, and running the thing found
-the rest.
+when their token is.
+
+**500 is not in the list either, because any path that needs the store can
+answer it.** The service could not read or write what it keeps. The answer has
+no body to read, and it says nothing about the token and nothing about the
+data: it is never "no document" and never "not authorized". The device asks
+again later, a write with the same `If-Match`.
 
 **409 and 412 are not errors on the app side.** 412 means someone else wrote
 first and the app merges and repeats; 409 means the app must say what it meant,
@@ -560,6 +596,10 @@ implementations that happen to agree today.**
 
 Their formats are each side's business and travel in `X-Maer-Format`; the
 service never reads them, it only hands them back.
+
+**In `choices` an entry may carry a value of a kind a reader does not know.** It
+is passed on unchanged and never read as a removal, unless the device has a
+younger statement of its own for the same key.
 
 ## What is deliberately NOT in here
 
