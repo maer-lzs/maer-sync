@@ -566,7 +566,8 @@ verdict 1 "$(grep -c "the full log of the run is in ziel/push-last-run.log" "$WO
 verdict 2 "$(grep -c "a step that is red\|the word of the gate" ziel/push-last-run.log)" "P8 the log of a red run is kept, with what the gate said"
 verdict 1 "$(grep -c "a step that is red" "$WORK/out")" "P8 the end of the log is shown"
 verdict "" "$(ls -A "$WORK/left")" "P8 a run leaves nothing behind in the temporary folder"
-verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 5"; exit 1')" "P8 push after a red run, with the log of another one in place"
+verdict "refuse:the run is not green" "$(run_push 'echo "another step that is red"; echo "cases in all: 5"; exit 1')" "P8 push after a red run, with the log of another one in place"
+verdict 1 "$(grep -c "another step that is red" ziel/push-last-run.log)" "P8 the log of the last red run takes the place of the one before"
 verdict "refuse:the run is not green" "$(run_push 'echo "cases in all: 0"')" "P8 push after a run with no cases"
 verdict "refuse:the run is not green" "$(run_push 'echo done')" "P8 push after a run that names no count"
 "$GIT" notes --ref=lauf add -f -m "kind=final result=green cases=5 tree=0000000000000000000000000000000000000000" HEAD
