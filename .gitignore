@@ -13,6 +13,13 @@
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+*.sqlite-journal
+
+# The private key of the service lies beside its store or where the setup
+# guide copies it, and an environment file may hold a value nobody else reads.
+*.key
+*.pem
+.env
 
 # Compiled bytecode. Harmless in itself, and the reason the missing store
 # line was noticed.

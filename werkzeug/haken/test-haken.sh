@@ -262,6 +262,11 @@ if "$GIT" commit -q -m "Turns the page into a link" >/dev/null 2>"$WORK/err"; th
 verdict pass "$got" "I21 type change to a plain link"
 "$GIT" reset -q --hard origin/dev
 
+# I22: a file that a run leaves in a clone, whatever it holds.
+expect refuse "I22 the key file of the service"     identity.key "one" "Add a file"
+expect refuse "I22 a store in a folder"             data/maer-sync.sqlite "one" "Add a file"
+expect pass   "I22 a source file named after a key" src/key.rs "fn a() {}" "Add a file"
+
 # I12: a tree in a temporary path without the mark is refused.
 "$GIT" rm -q .wegwerf && "$GIT" commit -q -m "Drop the mark" --no-verify
 expect refuse "I12 tree in a temporary path without the mark" docs/g.md "one" "A line in a temporary tree"

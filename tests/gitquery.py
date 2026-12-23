@@ -22,23 +22,36 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
+def _git(root, *args):
+    # Without the variables a hook sets, which would point git elsewhere.
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    try:
+        return subprocess.run(["git", *args], cwd=root, env=env, capture_output=True)
+    except OSError:
+        raise unittest.SkipTest("no git program here, so the repository cannot be asked") from None
+
+
 def need_git():
     """Skips a witness that builds a git tree of its own where git is missing."""
+    _git(ROOT, "--version")
 
 
 def tracked(root=ROOT):
     """The paths git tracks in the tree at root, or a skip when it has none."""
-    try:
-        out = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True)
-    except OSError:
-        raise unittest.SkipTest("no git program here, so the repository cannot be asked")
+    if not (root / ".git").exists():
+        raise unittest.SkipTest("no git tree of its own here, so what is tracked cannot be asked")
+    out = _git(root, "ls-files", "-z")
     if out.returncode != 0:
-        raise unittest.SkipTest("not a git checkout")
-    return out.stdout.split()
+        raise AssertionError("git does not answer for this tree: " + out.stderr.decode("utf-8", "replace").strip())
+    names = [os.fsdecode(name) for name in out.stdout.split(b"\0") if name]
+    if not names:
+        raise AssertionError("this git tree tracks nothing, so nothing was read")
+    return names
 
 
 def is_a_checkout(root=ROOT):
-    """Whether the question can be put at all."""
+    """Whether the question can be put at all. A tree that does not answer
+    is a fault, not a no."""
     try:
         tracked(root)
     except unittest.SkipTest:
@@ -48,4 +61,10 @@ def is_a_checkout(root=ROOT):
 
 def unreadable(root, names):
     """The files among names that cannot be read as text, each with its reason."""
-    return []
+    found = []
+    for name in names:
+        try:
+            (root / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            found.append(f"{name}: cannot be read as text ({type(error).__name__})")
+    return found

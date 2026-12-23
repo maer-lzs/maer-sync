@@ -258,9 +258,14 @@ def check_headers(rev):
             if any(pattern.search(text) for pattern in ACCESS)]
 
 
+# What a run of the service or of its tools leaves in a clone: a store and its
+# side files, a private key, an environment file, compiled bytecode.
+NEVER = re.compile(r"(^|/)([^/]*\.(sqlite(-[a-z]+)?|key|pem|pyc)|\.env|__pycache__/.*)$")
+
+
 def never_committed(paths):
     """The paths among these that no commit may carry."""
-    return []
+    return [path for path in paths if NEVER.search(path)]
 
 
 def kind_of(path):
@@ -369,6 +374,8 @@ def check_staged(rev=None):
     if rev is None and (real.startswith(TEMP_ROOTS) or "/scratchpad/" in real):
         if git("cat-file", "-e", ":.wegwerf")[0] != 0:
             found.append(f"the working tree lies in a temporary path without .wegwerf: {ROOT}")
+    for path in never_committed(path for path, _ in staged_paths(rev)):
+        found.append(f"a file that is never committed: {path}")
     files = set()
     for path, line in added_lines(rev):
         files.add(path)
