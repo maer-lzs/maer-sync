@@ -52,7 +52,10 @@ pub fn key_path(db_path: Option<&str>) -> PathBuf {
 /// beschädigte Datei heißt, dass jemand einen Schlüssel hat und es nicht
 /// dieser ist, und neu anzufangen würfe den echten weg.
 pub fn read_key(pfad: &Path) -> Result<Option<[u8; 32]>, RefusedToServe> {
-    if !pfad.exists() {
+    // Only "it is not there" is absence. A folder that cannot be looked into
+    // may hold the key all the same.
+    if !pfad.try_exists().map_err(|e| RefusedToServe(format!(
+        "whether there is a key file at {} cannot be told ({e})", pfad.display())))? {
         return Ok(None);
     }
     let text = std::fs::read_to_string(pfad)

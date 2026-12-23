@@ -462,6 +462,15 @@ impl Store {
         // vollstaendig ist.
         let daneben = format!("{pfad}.im-entstehen-{}", std::process::id());
         let _ = std::fs::remove_file(&daneben);
+        // The working file exists before anything is in it, and belongs to this
+        // user alone. SQLite takes an empty one. Where it cannot be made, SQLite
+        // fails at the same place and says it in its own words.
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Err(e) = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&daneben) {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                return Err(StoreError::Refused(format!("somebody else is writing a copy at {pfad}")));
+            }
+        }
         self.db.execute("VACUUM INTO ?1", params![&daneben])
             .map_err(|e| {
                 let _ = std::fs::remove_file(&daneben);
@@ -471,7 +480,13 @@ impl Store {
                 // gar nicht mehr gibt.
                 StoreError::Refused(e.to_string().replace(&daneben, pfad))
             })?;
-        Ok(CopyBeside { beside: daneben, target: pfad.to_string(), placed: false })
+        let copy = CopyBeside { beside: daneben, target: pfad.to_string(), placed: false };
+        // Whoever may read the store may read its copy, and nobody else.
+        if let Some(store) = self.db.path().filter(|p| !p.is_empty()) {
+            std::fs::metadata(store).and_then(|m| std::fs::set_permissions(copy.path(), m.permissions()))
+                .map_err(|e| StoreError::Refused(format!("the rights of the copy cannot be set: {e}")))?;
+        }
+        Ok(copy)
     }
 
     // ------------------------------------------------ Der gemerkte Schluessel

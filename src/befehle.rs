@@ -64,13 +64,14 @@ pub fn backup_and_rehearse_with(lebend: &Store, kopie: &str, between: &mut dyn F
     one_backup(lebend, kopie, between)
 }
 
-/// A folder of its own for one rehearsal, inside `parent`.
+/// A new folder for one rehearsal, inside `parent`. It holds a copy of the
+/// whole store for a moment, so only the user who runs the command can enter
+/// it, from the moment it exists, and one that is already there is not taken.
 pub fn rehearsal_folder(parent: &Path) -> std::io::Result<std::path::PathBuf> {
-    // Two in the same second would otherwise share one.
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let folder = parent.join(format!("maer-probe-{}-{}-{}", std::process::id(), zeitmarke(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    std::fs::create_dir_all(&folder)?;
+    use std::os::unix::fs::DirBuilderExt;
+    let name = crate::authorization::zufall(16).map_err(std::io::Error::other)?;
+    let folder = parent.join(format!("maer-probe-{}", crate::authorization::hex(&name)));
+    std::fs::DirBuilder::new().mode(0o700).create(&folder)?;
     Ok(folder)
 }
 
@@ -350,7 +351,7 @@ pub fn befehl_devices(owner: Option<&str>) -> i32 {
         Ok(g) if g.is_empty() => { println!("no device has signed in since version 6"); 0 }
         Ok(g) => {
             for (geraet, form, zeit) in g {
-                let name = if geraet.is_empty() { "-".to_string() } else { geraet };
+                let name = if geraet.is_empty() { "-".to_string() } else { crate::protokoll::field(&geraet) };
                 println!("device={name} form={form} at={zeit:.0}");
             }
             0
@@ -370,6 +371,9 @@ pub fn befehl_key(uebernehmen: bool, neu: bool) -> i32 {
     }
     let db = db_pfad();
     let pfad = key_path(Some(&db));
+    if !uebernehmen && !neu {
+        return show_key(&db, &pfad);
+    }
     let mut laden = match Store::open(&db, crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e:?}"); return 2; }
@@ -388,26 +392,26 @@ will ask about the change");
             }
         };
     }
-    if neu {
-        return match make_new(&mut laden, &pfad) {
-            Err(e) => { eprintln!("refused: {}", e.0); 1 }
-            Ok((gefunden, war, behalten)) => {
-                println!("a new identity was made: {gefunden}");
-                if let Some(w) = war {
-                    println!("it answered as {w} before. EVERY device that pinned that one \
+    match make_new(&mut laden, &pfad) {
+        Err(e) => { eprintln!("refused: {}", e.0); 1 }
+        Ok((gefunden, war, behalten)) => {
+            println!("a new identity was made: {gefunden}");
+            if let Some(w) = war {
+                println!("it answered as {w} before. EVERY device that pinned that one \
 will refuse this service until somebody accepts the new key.");
-                }
-                if let Some(b) = behalten {
-                    println!("the previous key file was kept at {b}, not overwritten");
-                }
-                0
             }
-        };
+            if let Some(b) = behalten {
+                println!("the previous key file was kept at {b}, not overwritten");
+            }
+            0
+        }
     }
+}
 
-    // Zeigen: liest nur. Eine Auskunft darf den Zustand nicht aendern, sonst
-    // kann man nicht nachsehen, ohne einzugreifen.
-    let privat = match read_key(&pfad) {
+/// `key` without a switch only reads: it lays down no store, records nothing,
+/// and does not say it had.
+fn show_key(db: &str, pfad: &Path) -> i32 {
+    let privat = match read_key(pfad) {
         Ok(p) => p,
         Err(e) => { eprintln!("refused: {}", e.0); return 1; }
     };
@@ -415,12 +419,25 @@ will refuse this service until somebody accepts the new key.");
         Ok(g) => g,
         Err(e) => { eprintln!("refused: {e}"); return 1; }
     };
-    let gemerkt = laden.remembered_key().ok().flatten();
+    // A store that is not there remembers nothing. One that is there and does
+    // not answer is something else.
+    let gemerkt = if Path::new(db).try_exists().unwrap_or(true) {
+        match Store::open_existing(db, crate::store::DEFAULT_KEEP, None).and_then(|s| s.remembered_key()) {
+            Ok(g) => g,
+            Err(e) => { eprintln!("refused: the store cannot be read: {}", satz(&e)); return 1; }
+        }
+    } else {
+        None
+    };
     let urteil = decide(gefunden.as_deref(), gemerkt.as_deref());
     println!("key file: {}", pfad.display());
     println!("fingerprint: {}", gefunden.as_deref().unwrap_or("none here"));
     println!("this store expects: {}", gemerkt.as_deref().unwrap_or("nothing yet"));
-    println!("{}", urteil.reason);
+    if urteil.name == "remember" {
+        println!("this store has never recorded a key; the next start of the service records this one");
+    } else {
+        println!("{}", urteil.reason);
+    }
     if urteil.may_serve { 0 } else { 1 }
 }
 

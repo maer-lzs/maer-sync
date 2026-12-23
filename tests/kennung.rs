@@ -169,6 +169,15 @@ fn eine_beschaedigte_datei_gilt_nicht_als_abwesenheit() {
 }
 
 #[test]
+fn a_place_that_cannot_be_looked_into_is_not_a_place_without_a_key() {
+    let w = Wegwerf::neu("unklar");
+    let no_folder = w.ordner.join("a-file");
+    std::fs::write(&no_folder, b"").unwrap();
+    assert!(read_key(&no_folder.join("identity.key")).is_err());
+    assert!(read_key(&w.ordner.join("identity.key")).unwrap().is_none(), "and an empty place is one without a key");
+}
+
+#[test]
 fn ein_schluessel_falscher_laenge_wird_ebenfalls_abgewiesen() {
     // Lesbares base64 mit fünf Byte darin. Die Form stimmt, die Länge nicht,
     // und genau dieser Fall geht an einer reinen Formprüfung vorbei.
