@@ -53,8 +53,8 @@ pub fn befehl(args: &[String]) -> Result<Befehl, String> {
 }
 
 /// The catalog file: as `MAER_SYNC_KATALOG` names it, else the one of the image.
-pub fn katalog_pfad(variable: Option<String>) -> String {
-    variable.filter(|p| !p.is_empty()).unwrap_or_else(|| "/var/lib/maer-sync-katalog/katalog.db".into())
+pub fn katalog_pfad(variable: Option<std::ffi::OsString>) -> Result<String, String> {
+    Ok(variable.and_then(|v| v.into_string().ok()).filter(|p| !p.is_empty()).unwrap_or_else(|| "/var/lib/maer-sync-katalog/katalog.db".into()))
 }
 
 /// The sources that have a reader today, in the order of their names.

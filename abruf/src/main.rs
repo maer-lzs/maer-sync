@@ -28,7 +28,13 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::from(2);
         }
     };
-    let path = katalog_pfad(std::env::var("MAER_SYNC_KATALOG").ok());
+    let path = match katalog_pfad(std::env::var_os("MAER_SYNC_KATALOG")) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{e}");
+            return std::process::ExitCode::from(6);
+        }
+    };
     let mut p = match Programm::new(Netz::new(UreqHoler::new(), SystemUhr), &path) {
         Ok(p) => p,
         Err(e) => {

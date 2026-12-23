@@ -320,8 +320,7 @@ fn m6_a_redirect_with_access_reaches_the_message_without_it() {
     let m = a.programm.meldungen();
     let l = m.iter().find(|m| m.quelle == "librivox").expect("a message for librivox");
     let t = l.text();
-    assert!(t.contains("UnsichereWeiterleitung"), "{t}");
-    assert!(t.contains("archive.org/x"), "{t}");
+    assert!(t.contains("UnsichereWeiterleitung(\"http://***\")"), "{t}");
     assert!(!t.contains("geheim") && !t.contains("nutzer"), "an address with access in the message: {t}");
 }
 

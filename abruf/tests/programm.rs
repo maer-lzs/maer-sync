@@ -694,9 +694,38 @@ fn a_round_writes_its_lines_and_sleeps() {
 
 #[test]
 fn the_catalog_is_where_the_variable_says() {
-    assert_eq!(katalog_pfad(Some("/a/b.db".into())), "/a/b.db");
-    for v in [None, Some(String::new())] {
-        assert_eq!(katalog_pfad(v), "/var/lib/maer-sync-katalog/katalog.db");
+    assert_eq!(katalog_pfad(Some("/a/bü.db".into())), Ok("/a/bü.db".into()));
+    // An empty value is what a compose file hands on for one nobody set.
+    for v in [None, Some("".into())] {
+        assert_eq!(katalog_pfad(v), Ok("/var/lib/maer-sync-katalog/katalog.db".into()));
+    }
+}
+
+/// `text` with a byte in it that no UTF-8 holds.
+fn kein_text(text: &str) -> std::ffi::OsString {
+    use std::os::unix::ffi::OsStringExt;
+    let mut b = text.as_bytes().to_vec();
+    b.push(0xff);
+    std::ffi::OsString::from_vec(b)
+}
+
+#[test]
+fn a_catalog_path_that_is_no_text_ends_the_program_with_a_sentence() {
+    // Taken as not set, the program would fill the default place unseen.
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_maer-sync-abruf"))
+        .args(["--bestaetigt", "librivox"]).env("MAER_SYNC_KATALOG", kein_text("/a/b\n")).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert_eq!(o.status.code(), Some(6), "{text}");
+    assert!(text.lines().count() == 1 && text.starts_with("MAER_SYNC_KATALOG: '/a/b\\n"), "{text}");
+}
+
+#[test]
+fn an_argument_that_is_no_text_is_refused_like_any_unknown_one() {
+    for args in [vec![kein_text("x")], vec!["--bestaetigt".into(), kein_text("librivox")]] {
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_maer-sync-abruf")).args(&args).output().unwrap();
+        let text = String::from_utf8_lossy(&o.stderr).into_owned();
+        assert_eq!(o.status.code(), Some(2), "{text}");
+        assert!(text.contains("usage: maer-sync-abruf"), "{text}");
     }
 }
 

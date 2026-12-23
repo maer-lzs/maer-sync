@@ -50,7 +50,7 @@ fn z6_the_line_of_a_run_carries_no_access_of_a_location() {
     // access into a reason; the holer refuses it to plain http as
     // UnsichereWeiterleitung(<the address>).
     let z = zeile_nach("http://nutzer:geheim@archive.org/x");
-    assert!(z.contains("UnsichereWeiterleitung") && z.contains("archive.org/x"), "{z}");
+    assert!(z.contains("UnsichereWeiterleitung(\"http://***\")"), "{z}");
     assert!(!z.contains("geheim") && !z.contains("nutzer"), "an address with access in the line: {z}");
 }
 
@@ -78,19 +78,6 @@ fn z7_an_apostrophe_belongs_to_the_access() {
 }
 
 #[test]
-fn z8_a_location_with_signs_no_address_may_carry_loses_its_access_too() {
-    // A foreign server writes the Location: nothing holds it to RFC 3986.
-    for l in ["http://nutzer:ge\"heim@archive.org/x", "http://nutzer:ge heim@archive.org/x", "http://nutzer:ge/heim@archive.org/x",
-              "http://nutzer:ge?heim@archive.org/x", "http://nutzer:ge#heim@archive.org/x", "http://nutzer:ge@heim@archive.org/x"] {
-        let z = zeile_nach(l);
-        assert!(z.contains("UnsichereWeiterleitung") && z.contains("archive.org/x"), "{z}");
-        for teil in ["nutzer", "ge", "heim"] {
-            assert!(!z.replace("abgewiesen", "").replace("gelesen", "").replace("gewechselt", "").contains(teil), "{l}: {z}");
-        }
-    }
-}
-
-#[test]
 fn z9_the_line_names_where_a_location_leads_and_not_what_it_carries() {
     let z = zeile_nach("http://archive.org/x?signature=abcdef#part");
     assert!(z.contains("archive.org/x") && !z.contains("abcdef") && !z.contains("part"), "{z}");
@@ -99,22 +86,44 @@ fn z9_the_line_names_where_a_location_leads_and_not_what_it_carries() {
 }
 
 #[test]
-fn z10_an_at_sign_behind_the_host_shows_nothing_of_the_query() {
-    // Read as access up to the last `@`, the rest of the query would stand
-    // there as a host. Where the two readings part, the line names neither.
-    for l in ["http://archive.org/x?mail=a@b.example&signature=abcdef", "http://archive.org/x?mail=a@b.example/abcdef",
-              "http://archive.org/x#a@abcdef", "http://archive.org:80/x?mail=a@abcdef", "http://nutzer:geheim@archive.org/x?mail=a@abcdef",
-              "http://archive.org/a@abcdef", "http://nutzer:abcdef@b.example/heim@archive.org/x", "x:y@z?u=http://abcdef"] {
+fn z10_a_location_is_named_only_when_its_host_is_surely_one() {
+    // A foreign server writes the Location, and nothing holds it to RFC 3986:
+    // an at sign, or a host that is none, leaves the scheme alone.
+    let nennt = |l: &str| {
         let z = zeile_nach(l);
-        assert!(z.contains("UnsichereWeiterleitung"), "{z}");
-        for teil in ["abcdef", "b.example", "geheim"] {
-            assert!(!z.contains(teil), "{l}: {z}");
-        }
+        let i = z.find("UnsichereWeiterleitung(\"").expect("the reason") + "UnsichereWeiterleitung(\"".len();
+        z[i..].split("\")").next().unwrap().to_string()
+    };
+    for l in [
+        // Access, with signs no address may carry.
+        "http://nutzer:geheim@archive.org/x", "http://nutzer@archive.org/x", "http://nutzer:ge\"heim@archive.org/x",
+        "http://nutzer:ge heim@archive.org/x", "http://nutzer:ge/heim@archive.org/x", "http://nutzer:ge?heim@archive.org/x",
+        "http://nutzer:ge#heim@archive.org/x", "http://nutzer:ge@heim@archive.org/x", "http://nutzer:geheim@b.example/heim@archive.org/x",
+        "http://nutzer:pa/ss@archive.org/p?mail=a@b.example/geheim",
+        // An at sign behind the host.
+        "http://archive.org/x?mail=a@b.example&signature=geheim", "http://archive.org/x#a@geheim", "http://archive.org/a@geheim",
+        "http://archive.org:80/x?mail=a@geheim", "http://archive.org:http/x?m=a@geheim",
+        "http://[::1]/x?mail=a@b.example/geheim", "http://[::1]:80/x?u=a@geheim",
+        // The at sign written as `%40`, or lost.
+        "http://nutzer:geheim%40archive.org/p", "http://nutzer%3Ageheim%40archive.org/p", "http://nutzer/geheim%40archive.org/p",
+        "http://nutzer:geheim", "http://nutzer:geheim/p", "http://nutzer:80:geheim/p", "http://nutzer:/geheim",
+        // No host at all.
+        "http://", "http:///geheim", "http://ge heim/p", "http://ge\\heim/p", "http://[geheim]/p", "http://[::1/geheim", "http://[::1]geheim/p",
+        "http://archive.org:123456/geheim",
+    ] {
+        assert_eq!(nennt(l), "http://***", "{l}");
     }
-    // Without a doubt the place still stands there.
-    assert!(zeile_nach("http://archive.org:8080/x?a=b").contains("\"http://archive.org:8080/x\""));
-    assert!(zeile_nach("http://nutzer:geheim@archive.org/x?a=b").contains("\"http://***@archive.org/x\""));
-    assert!(zeile_nach("ftp://archive.org/x").contains("\"ftp://archive.org/x\""));
+    for l in ["", "geheim", "http:nutzer:geheim@archive.org/x", "data:text/plain,geheim", "x:y@z?u=http://geheim", "ge heim://archive.org/x"] {
+        assert_eq!(nennt(l), "***", "{l}");
+    }
+    // A name or an address, with a port of digits or none: scheme, host and
+    // path stand there, query and fragment do not.
+    for (l, soll) in [("http://archive.org/x?a=b", "http://archive.org/x"), ("http://archive.org:8080/x/y#a", "http://archive.org:8080/x/y"),
+                      ("ftp://archive.org/x", "ftp://archive.org/x"), ("http://archive.org", "http://archive.org"),
+                      ("http://archive.org?a=b", "http://archive.org"), ("http://127.0.0.1/x", "http://127.0.0.1/x"),
+                      ("http://ia_8.us-1.example/x", "http://ia_8.us-1.example/x"), ("http://[::1]:80/x?a=b", "http://[::1]:80/x")] {
+        assert_eq!(nennt(l), soll);
+    }
 }
 
 #[test]
