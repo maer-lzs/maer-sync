@@ -46,7 +46,7 @@ impl Zeile {
 pub struct SessionStore {
     pub limits: Limits,
     zeilen: HashMap<String, Zeile>,
-    uhr: Box<dyn Fn() -> f64 + Send + Sync>,
+    pub uhr: Box<dyn Fn() -> f64 + Send + Sync>,
 }
 
 impl Default for SessionStore {

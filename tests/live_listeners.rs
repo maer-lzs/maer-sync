@@ -148,3 +148,15 @@ fn a_sealed_listener_needs_a_token_that_holds_not_just_any_header() {
         assert!(!h.app.sessions.is_proven(&s.name), "{bad:?}");
     }
 }
+
+/// Every limit in time is only as good as the clock it is given.
+#[test]
+fn a_service_nobody_gave_a_clock_reads_the_one_of_the_host() {
+    let h = Host::new();
+    let before = maer_sync::clock::seconds();
+    let read = [(h.app.uhr)(), (h.app.sessions.uhr)()];
+    let after = maer_sync::clock::seconds();
+    for t in read { assert!((before..=after).contains(&t), "{before} {t} {after}"); }
+    let l = &h.app.sessions.limits;
+    assert_eq!((l.idle_seconds, l.unproven_idle_seconds, l.max_age_seconds, l.capacity), (3600.0, 60.0, 86400.0, 4096));
+}

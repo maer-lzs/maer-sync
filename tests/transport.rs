@@ -222,7 +222,7 @@ fn every_part_of_a_request_reaches_its_rule_and_every_part_of_an_answer_its_call
             assert_eq!((r.header("etag").as_deref(), r.header("x-maer-format").as_deref()), (Some("2"), Some("3")), "{way}");
             assert_eq!(r.header("content-type").as_deref(), Some("application/octet-stream"), "{way}");
             assert_eq!(w.ask("GET", "/v1/doc/stands?scope=other", &[auth], b"").await.status, 404, "{way}");
-            assert_eq!(w.ask("DELETE", &target, &[auth], b"").await.status, 405, "{way}");
+            assert_eq!(w.ask("POST", &target, &[auth], b"").await.status, 405, "{way}");
             let r = w.ask("GET", "/v1/docs/stands", &[auth], b"").await;
             let listed: Value = serde_json::from_slice(&r.body).unwrap();
             assert!(listed["documents"].as_array().unwrap().iter().any(|d| d["scope"] == scope.replace("%3A", ":") && d["version"] == "2"), "{way}: {listed}");
