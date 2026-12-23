@@ -664,3 +664,21 @@ fn a_removal_whose_backup_fails_removes_nothing_and_leaves_what_lies_there() {
     assert!(said(&o).contains("did not get written") && said(&o).contains("nothing removed"), "{}", said(&o));
     whole(&p, &long);
 }
+
+/// Raising an older store is one step, so two that open it find it old or new,
+/// and one that fails on the way leaves it as it was.
+#[test]
+fn an_older_store_that_cannot_be_raised_stays_as_it_was() {
+    let p = Place::new();
+    let db = rusqlite::Connection::open(p.store()).unwrap();
+    // The last table of the new form cannot be made: its name is taken.
+    db.execute_batch(&format!("{FIRST}{SECOND} CREATE INDEX sign_ins ON documents(owner);")).unwrap();
+    let form = || -> Vec<String> {
+        let mut s = db.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL UNION ALL SELECT value FROM meta ORDER BY 1").unwrap();
+        let all = s.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        all
+    };
+    let before = form();
+    assert!(Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).is_err());
+    assert_eq!(form(), before);
+}
