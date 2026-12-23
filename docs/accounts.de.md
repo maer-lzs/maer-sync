@@ -14,6 +14,11 @@ aus der Antwort des Speichers auf dieses Token, nie aus irgendetwas, das der Auf
     maer-sync reset <owner>              # a one-time password that only changes the password
     maer-sync devices <owner>            # how each device of an account signed in last
 
+**`account-remove` schreibt nie über eine Sicherung.** Ihre Datei steht neben dem
+Speicher unter dem Namen, den der Befehl ausgibt; ist er vergeben, zählt der neue
+hoch. Das Konto geht erst, wenn die neue Datei liegt und probeweise
+wiederhergestellt wurde, und ein Name, den es nicht gibt, lässt alles, wie es ist.
+
 ### Anmelden (Version 6)
 
 Die genaue Leitung steht in `CONTRACT.md`; hier steht, was jemand, der den Dienst betreibt, davon

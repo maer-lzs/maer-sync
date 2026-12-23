@@ -214,7 +214,8 @@ back.
 `--adopt` is for moving a service onto a machine that keeps its own key.
 `--new` is a deliberate rotation: **every device that pinned the old key
 will refuse this service until somebody accepts the new one.** The
-new key is whole on the disk before the old one moves aside. It keeps the
+new key is whole on the disk before anything changes, and the old one stays at
+its place until the new one takes it. The command keeps the
 previous key file beside the new one as `identity.key.was-<date>-<time>`,
 because a rotation done by mistake must not be unrecoverable. **Every
 rotation keeps its own file**, so the second one does not write over what

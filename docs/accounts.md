@@ -14,6 +14,11 @@ from the store's answer to that token, never from anything the caller wrote.
     maer-sync reset <owner>              # a one-time password that only changes the password
     maer-sync devices <owner>            # how each device of an account signed in last
 
+**`account-remove` never writes over a backup.** Its file stands beside the
+store under the name the command prints; if that name is taken, the new one is
+counted up. The account goes only when the new file lies there and came back
+from a trial restore, and a name nobody has leaves everything as it is.
+
 ### Signing in (version 6)
 
 The exact wire stands in `CONTRACT.md`; this is what an operator needs to

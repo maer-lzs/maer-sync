@@ -211,7 +211,8 @@ Speicher schon einen anderen, nimmt `key --adopt` den alten wieder an.
 `--adopt` ist dafür, einen Dienst auf eine Maschine umzuziehen, die ihren eigenen Schlüssel behält.
 `--new` ist ein bewusster Wechsel: **jedes Gerät, das den alten Schlüssel festgehalten hat,
 weist diesen Dienst ab, bis jemand den neuen annimmt.** Der neue Schlüssel liegt
-ganz auf der Platte, bevor der alte beiseitegeht. Der Befehl bewahrt die
+ganz auf der Platte, bevor sich etwas ändert, und der alte bleibt an seinem Platz,
+bis der neue ihn einnimmt. Der Befehl bewahrt die
 vorherige Schlüsseldatei neben der neuen als `identity.key.was-<date>-<time>` auf,
 weil ein versehentlicher Wechsel nicht unumkehrbar sein darf. **Jeder
 Wechsel behält seine eigene Datei**, also schreibt der zweite nicht über das, was
