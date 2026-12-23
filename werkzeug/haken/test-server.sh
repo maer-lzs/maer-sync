@@ -632,6 +632,24 @@ for broken in "access (token" "except docs/s46.md (token"; do
     { cat "$WORK/tracked.whole"; echo "$broken"; } > "$TRACKED"
     verdict refused "$(rules_reason "cannot be read")" "S46 rules.py with a pattern nobody can read: ${broken%% *}"
 done
+# Each fault of the file ends the gate at once, with the one reason that fits.
+faulty() {
+    local reason="$1" name="$2"
+    push_result origin dev refs/notes/lauf > /dev/null
+    verdict "1 no patterns" "$(grep -c "tor: refused: " "$WORK/out") $(grep -qF "tor: refused: no patterns: $reason" "$WORK/out" && echo "no patterns")" "S46 the gate names the fault: $name"
+}
+INSTALLED_AT="hooks/pre-receive.muster"
+rm -f "$ORIGIN/$INSTALLED_AT"; faulty "$INSTALLED_AT is missing or holds no access pattern" "no file"
+grep -v '^access ' "$WORK/muster.whole" > "$ORIGIN/$INSTALLED_AT"; faulty "$INSTALLED_AT is missing or holds no access pattern" "no access pattern"
+grep -v '^never ' "$WORK/muster.whole" > "$ORIGIN/$INSTALLED_AT"; faulty "$INSTALLED_AT names no file that is never committed" "no file that is never committed"
+{ cat "$WORK/muster.whole"; echo "axess token"; } > "$ORIGIN/$INSTALLED_AT"; faulty "a line of unknown kind in $INSTALLED_AT" "a kind nobody knows"
+{ cat "$WORK/muster.whole"; echo "access (token"; } > "$ORIGIN/$INSTALLED_AT"; faulty "an access pattern in $INSTALLED_AT cannot be read" "a broken access pattern"
+{ cat "$WORK/muster.whole"; echo "never (token"; } > "$ORIGIN/$INSTALLED_AT"; faulty "a pattern of files in $INSTALLED_AT cannot be read" "a broken pattern of files"
+{ cat "$WORK/muster.whole"; echo "except docs/s46.md (token"; } > "$ORIGIN/$INSTALLED_AT"; faulty "an exception in $INSTALLED_AT cannot be read" "a broken exception"
+# The last line counts without a line end, and a backslash is part of a pattern.
+{ cat "$WORK/muster.whole"; printf 'access zeuge\\[x'; } > "$ORIGIN/$INSTALLED_AT"
+fresh; add_line docs/s46.md 'zeuge[x'; note green
+verdict "refused:an access value" "$(push_result origin dev refs/notes/lauf)" "S46 a pattern with a backslash on a last line without an end"
 cp "$WORK/muster.whole" "$ORIGIN/hooks/pre-receive.muster"; cp "$WORK/tracked.whole" "$TRACKED"
 }
 
