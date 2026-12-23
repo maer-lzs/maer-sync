@@ -820,6 +820,26 @@ done
 unset SLOW
 "$GIT" fetch -q origin "+refs/notes/lauf:refs/notes/lauf"
 
+# P37: a push whose contract has another digest than the dev it began at says
+# in one line that every copy takes over the same bytes. It holds nothing back.
+"$GIT" reset -q --hard origin/dev
+contract_line() { # <want> <branch> <name>
+    local got lines
+    if RUN="$green" "$PUSH" "$2" >"$WORK/out" 2>"$WORK/err"; then got=pass; else got=refuse; fi
+    verdict pass "$got" "P37 pushed: $3"
+    lines="$(grep "every app that keeps a copy" "$WORK/out")"
+    verdict "$1" "$(printf '%s' "$lines" | sed 's/.*[^0-9a-f]//')" "P37 $3"
+}
+digest_line() { mkdir -p src; printf 'pub const DIGEST: &str = "%s";\n' "$1" > src/contract.rs; "$GIT" add src/contract.rs; "$GIT" commit -q -m "Hold the contract to its digest"; }
+ONE="$(printf 'a1%.0s' $(seq 32))"; TWO="$(printf 'b2%.0s' $(seq 32))"
+digest_line "$ONE"; contract_line "$ONE" dev "a contract that is new"
+"$GIT" fetch -q origin; digest_line "$TWO"; echo "a clean line" > docs/p37.md; "$GIT" add -A; "$GIT" commit -q -m "Add a page"
+contract_line "$TWO" dev "a digest that changed"
+"$GIT" fetch -q origin; "$GIT" commit -q --allow-empty -m "Leave the contract alone"; contract_line "" dev "a digest that stays"
+"$GIT" fetch -q origin; "$GIT" checkout -q -b behind HEAD~3; "$GIT" commit -q --allow-empty -m "Begin at an older dev"
+contract_line "" behind "a branch behind a dev whose digest changed"
+"$GIT" checkout -q dev; "$GIT" branch -q -D behind; "$GIT" push -q --no-verify origin :behind; "$GIT" fetch -q origin
+
 # P12: the notes only move forward. Without notes on the remote there is
 # nothing to move, and the case counts as not measured.
 if "$GIT" ls-remote --exit-code origin refs/notes/lauf >/dev/null 2>&1; then :; else
