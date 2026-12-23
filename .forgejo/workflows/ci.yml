@@ -5,8 +5,7 @@
 #
 # The CI run: the same measurement as werkzeug/push.sh, through werkzeug/tor.sh.
 # Runs on the runner of this repository on the Tiny (label maer-sync). The job
-# sees the Docker of that runner, not of the host; /arbeit is a folder that
-# the job and werkzeug/bau.sh see under the same path.
+# sees the Docker of that runner, not of the host.
 name: ci
 # One run per commit: dev and main take only the head of a pull request whose
 # run is green, by moving forward, so what arrives there is measured already.
@@ -31,12 +30,9 @@ jobs:
           [ "$(git rev-parse refs/ci/kopf)" = "$GITHUB_SHA" ] \
             || { echo "fetched $(git rev-parse refs/ci/kopf), expected $GITHUB_SHA" >&2; exit 1; }
           git checkout -q --detach "$GITHUB_SHA"
-      - name: werkzeug/tor.sh
-        run: |
-          W="/arbeit/lauf-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          rm -rf "$W"; cp -a . "$W"
-          rc=0
-          "$W/werkzeug/tor.sh" "$W/tor.log" || rc=1
-          cat "$W/tor.log" "$W/tor.log.gate"
-          rm -rf "$W"
-          exit $rc
+      # From here on code of the commit runs. The runner puts an access that may
+      # write into every step, so this one drops it before anything else: with
+      # exec, since a process above that still held it could be read from below.
+      # tests/test_workflow_access.py holds every workflow to this form.
+      - name: werkzeug/ci.sh
+        run: bash werkzeug/ci.sh

@@ -1,0 +1,127 @@
+# Mär — an audio player for self-hosted open ecosystems
+# Copyright (C) 2026 Laurenz Schröder
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+"""That no step runs code of the commit within reach of the runner's access.
+
+The runner gives every step an access of its own that may write. The step that
+fetches the commit needs it; the step that runs what was fetched must not have
+it, neither in its environment nor in that of a process above it. The fence
+reads every workflow, and the step of this repository is run as it stands.
+"""
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from tests import workflows, workflow_yaml
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DROP = "exec env " + " ".join(f"-u {name}" for name in workflows.ACCESS)
+FETCH = '- name: fetch the commit\n  env:\n    V: "token ${{ github.token }}"\n  run: |\n    git init -q .\n    git checkout -q x\n'
+GATE = f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh\n"
+
+
+def workflow(steps, job="", top=""):
+    body = "".join("      " + line + "\n" for line in steps.splitlines())
+    return f"{top}jobs:\n  a:\n{job}    steps:\n{body}"
+
+
+class TheFence(unittest.TestCase):
+    def test_the_workflows_of_this_repository_keep_the_access_away(self):
+        read_ones = workflows.workflows_under(ROOT)
+        self.assertGreater(len(read_ones), 0, "no workflow was read")
+        for path in read_ones:
+            with self.subTest(workflow=path.name):
+                self.assertEqual([], workflows.access_faults(path.read_text(encoding="utf-8")))
+
+    def test_a_step_that_fetches_and_one_that_drops_the_access_pass(self):
+        self.assertEqual([], workflows.access_faults(workflow(FETCH + GATE)))
+
+    def test_every_access_has_to_be_dropped(self):
+        for name in workflows.ACCESS:
+            with self.subTest(name=name):
+                self.assertEqual([f"gate: keeps {name}"],
+                                 workflows.access_faults(workflow(FETCH + GATE.replace(f" -u {name}", ""))))
+
+    def test_a_step_that_keeps_a_way_to_the_access_is_named(self):
+        steps = {"the gate without the drop": "- name: gate\n  run: bash werkzeug/ci.sh\n",
+                 "something before the drop": f"- name: gate\n  run: |\n    bash werkzeug/a.sh\n    {DROP} bash werkzeug/ci.sh\n",
+                 "the drop in a subshell": f"- name: gate\n  run: ({DROP} bash werkzeug/ci.sh)\n",
+                 "the drop in a pipe": f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh | cat\n",
+                 "the drop in the background": f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh &\n",
+                 "without exec": "- name: gate\n  run: " + DROP.removeprefix("exec ") + " bash werkzeug/ci.sh\n",
+                 "handed in by the step": GATE + "  env:\n    T: ${{ secrets.X }}\n",
+                 "handed in as a whole": GATE + "  env:\n    T: ${{ toJSON(github) }}\n",
+                 "a shell of its own": GATE + "  shell: python\n",
+                 "a step without a name": "- run: bash werkzeug/ci.sh\n",
+                 "code in the step that fetches": FETCH.rstrip("\n") + "\n    werkzeug/ci.sh\n",
+                 "code before the checkout": FETCH.replace("git init -q .", "bash x.sh")}
+        for what, step in steps.items():
+            with self.subTest(what=what):
+                self.assertNotEqual([], workflows.access_faults(workflow(step)))
+
+    def test_an_access_handed_in_above_the_step_is_named(self):
+        value = "${{ github.token }}"
+        for what, text in {"job": workflow(GATE, job=f"    env:\n      T: {value}\n"),
+                           "workflow": workflow(GATE, top=f"env:\n  T: {value}\n"),
+                           "shell for every step": workflow(GATE, top="defaults:\n  run:\n    shell: python\n")}.items():
+            with self.subTest(what=what):
+                self.assertNotEqual([], workflows.access_faults(text))
+
+    def test_a_job_without_steps_and_a_file_nobody_can_read_are_named(self):
+        self.assertEqual(["a: no steps to read"], workflows.access_faults("jobs:\n  a:\n    runs-on: x\n"))
+        self.assertEqual(["1: tag"], workflows.access_faults("jobs: !x\n"))
+
+
+class TheStepOfThisRepository(unittest.TestCase):
+    """The step that runs the gate, as the workflow has it, against a gate that
+    writes down what it can reach."""
+
+    GATE = ('#!/bin/bash\nenv > "$SEEN"\np=$PPID\n'
+            'while [ "$p" -gt 1 ] && [ "$p" != "$STOP" ]; do tr "\\0" "\\n" < "/proc/$p/environ" >> "$SEEN"\n'
+            'read -r _ _ _ p _ < "/proc/$p/stat"; done\n'
+            'echo "the log" > "$1"; echo "the other log" > "$1.gate"; echo "$0"; exit "${RC:-0}"\n')
+
+    def run_step(self, **more):
+        if not pathlib.Path("/proc/self/environ").exists():
+            self.skipTest("no /proc here, so what a process reaches cannot be asked")
+        jobs = workflow_yaml.read((ROOT / ".forgejo/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+        step = next(s for s in jobs["tor"]["steps"] if s["name"] != workflows.FETCH_STEP)
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        tree, shared, seen = (pathlib.Path(work.name) / n for n in ("tree", "shared", "seen"))
+        (tree / "werkzeug").mkdir(parents=True)
+        shared.mkdir()
+        shutil.copy(ROOT / "werkzeug" / "ci.sh", tree / "werkzeug")
+        (tree / "werkzeug" / "tor.sh").write_text(self.GATE, encoding="utf-8")
+        (tree / "werkzeug" / "tor.sh").chmod(0o755)
+        script = pathlib.Path(work.name) / "1.sh"
+        script.write_text(step["run"], encoding="utf-8")
+        env = dict(os.environ, SEEN=str(seen), STOP=str(os.getpid()), CI_SHARED=str(shared),
+                   GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", **more)
+        env.update((name, "reach-" + name) for name in workflows.ACCESS)
+        done = subprocess.run(["bash", "-e", str(script)], cwd=tree, env=env, capture_output=True, text=True)
+        return done, seen.read_text(encoding="utf-8", errors="replace") if seen.exists() else "", list(shared.iterdir())
+
+    def test_the_gate_reaches_no_access_in_itself_or_above(self):
+        done, seen, _ = self.run_step()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("GITHUB_RUN_ID=7", seen, "the gate wrote down nothing")
+        self.assertEqual([name for name in workflows.ACCESS if "reach-" + name in seen], [])
+
+    def test_the_step_shows_both_logs_hands_on_the_result_and_cleans_up(self):
+        for code in (0, 1):
+            with self.subTest(code=code):
+                done, _, left = self.run_step(RC=str(code))
+                self.assertEqual(done.returncode, code)
+                self.assertIn("the log\nthe other log\n", done.stdout)
+                self.assertIn("shared/lauf-7-1", done.stdout, "the gate runs in the folder the build sees too")
+                self.assertEqual(left, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
