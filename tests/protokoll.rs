@@ -167,6 +167,39 @@ fn pruefe(name: &str, will: &Value, hat: Vec<(String, String)>) {
     }
 }
 
+/// Every call that makes a line of the log, from `Zeile::` to the parenthesis
+/// that closes it. Ending at a fixed run of characters instead read on into
+/// the code behind it, and stopped a line that was clean.
+fn statements(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (start, _) in text.match_indices("Zeile::") {
+        let Some(open) = text[start..].find('(').map(|p| start + p) else { continue };
+        let (mut depth, mut quoted, mut escaped) = (0, false, false);
+        for (i, c) in text[open..].char_indices() {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' if quoted => escaped = true,
+                '"' => quoted = !quoted,
+                '(' if !quoted => depth += 1,
+                ')' if !quoted => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                out.push(text[start..open + i + 1].to_string());
+                break;
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_statement_ends_where_its_parenthesis_closes() {
+    let code = r#"self.protokoll.push(Zeile::hinweis(format!("a :) \" b {}", f(x)))); let token = 1;
+        let line = Zeile::warnung(text); body(secret)"#;
+    assert_eq!(statements(code), [r#"Zeile::hinweis(format!("a :) \" b {}", f(x)))"#, "Zeile::warnung(text)"]);
+}
+
 /// Ein Zaun ueber dem QUELLTEXT, nicht ueber einem Lauf: die Woerter, die nie
 /// in eine Zeile gehoeren, stehen in keiner Protokoll-Anweisung. Ein Lauf
 /// prueft die Faelle, die er faehrt; dieser Zaun prueft die, die noch niemand
@@ -176,14 +209,7 @@ fn keine_protokoll_anweisung_nennt_ein_zeichen_ein_geheimnis_oder_einen_koerper(
     let mut anweisungen = Vec::new();
     for datei in ["src/wege.rs", "src/horcher.rs"] {
         let text = std::fs::read_to_string(datei).expect(datei);
-        let mut i = 0;
-        while let Some(pos) = text[i..].find("Zeile::") {
-            let start = i + pos;
-            let ende = text[start..].find(")));").map(|e| start + e + 4)
-                .unwrap_or(text.len());
-            anweisungen.push(text[start..ende].to_string());
-            i = ende;
-        }
+        anweisungen.extend(statements(&text));
     }
     assert!(anweisungen.len() >= 8,
             "der Zaun findet nur {} Protokoll-Anweisungen, er sieht zu wenig",

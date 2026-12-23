@@ -245,22 +245,3 @@ fn die_zugriffszeile_entsteht_an_einer_stelle_und_nennt_keinen_wert() {
                 "die Zugriffszeile greift auf '{quelle}' zu: {anweisung}");
     }
 }
-
-/// Der Doppel-Logger der Python-Fassung wird NICHT nachgebaut: `serving as`
-/// und `serving on` stehen je genau einmal im Quelltext. Gemessen an 8812
-/// am 19.09.2026: 66 Zeilen, 58 eindeutig, `serving as` zweimal.
-#[test]
-fn serving_steht_je_genau_einmal_im_quelltext() {
-    let mut als = 0;
-    let mut on = 0;
-    for eintrag in std::fs::read_dir("src").expect("src") {
-        let p = eintrag.unwrap().path();
-        if p.extension().map(|e| e == "rs").unwrap_or(false) {
-            let t = std::fs::read_to_string(&p).unwrap();
-            als += t.matches("\"serving as ").count();
-            on += t.matches("\"serving on ").count();
-        }
-    }
-    assert_eq!(als, 1, "`serving as` steht {als}-mal");
-    assert_eq!(on, 1, "`serving on` steht {on}-mal");
-}

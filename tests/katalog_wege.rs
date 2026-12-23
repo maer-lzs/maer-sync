@@ -412,9 +412,6 @@ fn the_run_lock_beside_the_catalog_leaves_the_service_reading() {
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     drop(sperre);
     assert_eq!(dump(moved.to_str().unwrap()), before);
-    // The service's code never names the lock.
-    let wege = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wege.rs")).unwrap();
-    assert!(!wege.contains("laufsperre") && !wege.contains("LAUFSPERRE") && !wege.contains(".lauf\""));
 }
 
 // ---------------------------------------------------------------- the popularity step

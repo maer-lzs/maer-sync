@@ -26,6 +26,8 @@ struct Running {
     at: SocketAddr,
     dir: std::path::PathBuf,
     said: Arc<Mutex<String>>,
+    /// What it writes to the other stream, where the lines of the start go.
+    at_start: Arc<Mutex<String>>,
 }
 
 impl Drop for Running {
@@ -52,14 +54,23 @@ fn start(host: &str, trusted: &str) -> Running {
     let mut account = command("account").arg("anna").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
     account.stdin.take().unwrap().write_all(format!("{SECRET}\n").as_bytes()).unwrap();
     assert!(account.wait().unwrap().success());
+    // With a key of its own, as every start but the very first finds it.
+    assert!(command("key").arg("--new").stdout(Stdio::null()).status().unwrap().success());
     let mut child = command("serve").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let mut first = BufReader::new(child.stderr.take().unwrap());
+    let at_start = Arc::new(Mutex::new(String::new()));
     let mut line = String::new();
     while !line.starts_with("serving on") {
         line.clear();
         assert!(first.read_line(&mut line).unwrap() > 0, "the service did not come up");
+        at_start.lock().unwrap().push_str(&line);
     }
-    std::thread::spawn(move || { let _ = std::io::copy(&mut first, &mut std::io::sink()); });
+    let into = Arc::clone(&at_start);
+    std::thread::spawn(move || for l in first.lines().map_while(Result::ok) {
+        let mut s = into.lock().unwrap();
+        s.push_str(&l);
+        s.push('\n');
+    });
     let said = Arc::new(Mutex::new(String::new()));
     let (out, into) = (child.stdout.take().unwrap(), Arc::clone(&said));
     std::thread::spawn(move || for l in BufReader::new(out).lines().map_while(Result::ok) {
@@ -67,7 +78,7 @@ fn start(host: &str, trusted: &str) -> Running {
         s.push_str(&l);
         s.push('\n');
     });
-    Running { child, at, dir, said }
+    Running { child, at, dir, said, at_start }
 }
 
 fn connect(at: SocketAddr) -> TcpStream {
@@ -282,6 +293,23 @@ fn an_unnamed_proxy_is_said_once_and_without_its_address() {
     let lines: Vec<&str> = said.lines().filter(|l| l.contains("MAER_SYNC_TRUSTED_PROXIES")).collect();
     assert_eq!(lines.len(), 1, "{said}");
     assert!(!lines[0].contains("127.0.0.1") && !lines[0].contains("198.51.100.1"), "{}", lines[0]);
+}
+
+#[test]
+fn a_start_says_once_who_it_is_and_once_where_it_serves() {
+    // Two loggers on one line are two lines for everyone who counts them. The
+    // request makes sure the service is past its start before it is read.
+    let r = start("127.0.0.1", "127.0.0.1");
+    assert_eq!(ask(&mut connect(r.at), "GET", "/v1/health", "", b"").unwrap().status, 200);
+    let end = Instant::now() + PATIENCE;
+    while !r.said.lock().unwrap().contains("path=/v1/health") {
+        assert!(Instant::now() < end, "the access line did not come");
+        std::thread::yield_now();
+    }
+    let all = format!("{}{}", r.at_start.lock().unwrap(), r.said.lock().unwrap());
+    for line in ["serving as ", "serving on "] {
+        assert_eq!(all.matches(line).count(), 1, "{line}: {all}");
+    }
 }
 
 #[test]
