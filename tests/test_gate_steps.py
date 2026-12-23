@@ -43,6 +43,7 @@ fi
 echo "says {name}, gate ${{MAER_SYNC_GATE:-unset}}"
 if [ "${{INSTEAD:-}}" = "{name}" ]; then echo "$TEXT"
 elif [ "${{SILENT:-}}" != "{name}" ]; then echo "{says}"; fi
+[ "${{LOST:-}}" = "{name}" ] && {{ read -r _ _ _ shell _ < "/proc/$PPID/stat"; kill -9 "$shell"; }}
 [ "${{STUCK:-}}" = "{name}" ] && exec sleep 60
 [ "${{RED:-}}" = "{name}" ] && exit 1
 exit 0
@@ -162,6 +163,13 @@ class GateSteps(unittest.TestCase):
         code, log, _ = self.gate(GLUED="1")
         self.assertIn("x OK", log)
         self.assertEqual((code, self.lines(log)["fences"]), (1, (0, 0)), log)
+
+    def test_a_step_that_leaves_no_result_is_red(self):
+        # The shell that would write down the exit code is gone; the count alone is green.
+        if not Path("/proc/self/stat").exists():
+            self.skipTest("no /proc here, so the shell above a step cannot be found")
+        code, log, _ = self.gate(LOST="hooks")
+        self.assertEqual((code, self.lines(log)["hooks"]), (1, (125, 5)), log)
 
     def test_a_red_step_gives_no_count_for_the_whole(self):
         for more in ({"RED": "hooks"}, {"SILENT": "gate"}):
