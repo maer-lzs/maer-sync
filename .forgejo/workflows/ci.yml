@@ -8,8 +8,9 @@
 # sees the Docker of that runner, not of the host; /arbeit is a folder that
 # the job and werkzeug/bau.sh see under the same path.
 name: ci
+# One run per commit: dev and main take only the head of a pull request whose
+# run is green, by moving forward, so what arrives there is measured already.
 on:
-  push:
   pull_request:
 jobs:
   tor:

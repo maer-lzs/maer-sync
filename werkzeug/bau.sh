@@ -78,7 +78,9 @@ esac
 mkdir -p "$WURZEL/ziel/cargo-home"
 # As the caller, not as root: a file of another owner in a checkout makes the
 # next tool blind (abruf/Cargo.lock was left owned by root on 25.11.2026).
-exec docker run --rm \
+# `--init`: cargo as the first process of the container would not see the
+# signal that ends the run, and the container would go on without its caller.
+exec docker run --rm --init \
   --user "$(id -u):$(id -g)" \
   -v "$WURZEL:/bau" \
   -e CARGO_HOME=/bau/ziel/cargo-home \
