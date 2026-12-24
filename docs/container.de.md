@@ -160,6 +160,12 @@ keine liegt.) Dann die neue Version:
 
     healthy: 127.0.0.1:8099
 
+**Mit dem [Katalog-Index](#der-katalog-index-im-container) ist das Abrufprogramm
+ein eigenes Abbild**, und die Zeile oben lässt das alte weiterlaufen. Bau und starte
+beide:
+
+    docker compose --profile katalog up -d --build
+
 Die Geräte warten, solange der Dienst steht, und holen danach auf.
 
 **Der Rückweg, zuerst nur das Abbild.** Er behält alles, was seitdem
@@ -175,16 +181,23 @@ Speichers gelassen hat, wie es war:
 Kommt der Dienst nicht hoch und sagt `docker compose logs maer-sync` `the
 store is at schema 4 and this service only knows 3` (die Zahlen können andere
 sein), muss auch die Sicherung zurück. **Was nach der Sicherung geschrieben
-wurde, fehlt dann im Dienst**, also legen die ersten beiden Zeilen das ganze
-Volume beiseite:
+wurde, fehlt dann im Dienst**, also kommt zuerst das ganze Volume beiseite, in
+einen Ordner mit der Uhrzeit im Namen. Füg es als einen Block ein: Er endet an der
+ersten Zeile, die scheitert, und ein zweiter Rückweg rührt nie an, was der erste
+beiseitegelegt hat (zweimal hintereinander gelaufen am 24.12.2026, von `v0.4.1` auf
+einen neueren Build und zurück).
 
-    docker compose stop maer-sync
-    docker compose cp maer-sync:/var/lib/maer-sync ~/maer-sync-backup/after-update
-    : > ~/maer-sync-backup/empty
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
-    docker compose cp -a ~/maer-sync-backup/before-update.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
-    docker compose up -d --no-build maer-sync
+    ( set -e
+      test -s ~/maer-sync-backup/before-update.sqlite
+      aside=~/maer-sync-backup/after-update-$(date +%Y%m%d-%H%M%S)
+      mkdir -m 700 "$aside"
+      docker compose stop maer-sync
+      docker compose cp maer-sync:/var/lib/maer-sync "$aside"
+      : > ~/maer-sync-backup/empty
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+      docker compose cp -a ~/maer-sync-backup/before-update.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+      docker compose up -d --no-build maer-sync )
     docker compose exec maer-sync /maer-sync health
 
     healthy: 127.0.0.1:8099
@@ -194,18 +207,27 @@ letzten Schreibvorgänge des neueren Builds, und SQLite spielte sie in den
 zurückgelegten Speicher: ohne sie gemessen, weist der ältere Build ab wie zuvor.
 Das Abbild hat keine Shell, mit der sich eine Datei löschen ließe, und eine
 leere `-wal` sagt dasselbe wie keine. **`-a` gibt die Dateien dem Benutzer des
-Dienstes**; ohne es kann der Dienst seinen Speicher nicht schreiben. In
-`after-update` liegt auch der private Schlüssel des Dienstes: halt den Ordner
+Dienstes**; ohne es kann der Dienst seinen Speicher nicht schreiben. Im Ordner
+`after-update-…` liegt auch der private Schlüssel des Dienstes: halt ihn
 privat und lösch ihn, wenn du ihn nicht mehr brauchst.
 
 **Kam der Speicher nicht aus `backup`**, sondern aus einer Kopie des Volumes, oder
-stammt die Sicherung von einem Build, der den Befehl nicht kennt, führ einmal vor dem
-letzten `up` das hier aus (warum, steht in
-[Einen laufenden Wirt betreiben](operation.de.md#einen-laufenden-wirt-aktualisieren-und-der-rückweg)):
+stammt die Sicherung von einem Build, der `after-restore` nicht kennt, muss der Befehl
+einmal laufen, mit einem Build, der ihn kennt (warum, steht in
+[Einen laufenden Wirt betreiben](operation.de.md#einen-laufenden-wirt-aktualisieren-und-der-rückweg)).
+Das vorherige Abbild kann dafür zu alt sein: Dann sagt es `no such command:
+after-restore`, ändert nichts und bedient ohne ihn. Mach weiter wie oben und führ
+den Befehl **nach dem nächsten Update** aus, sobald das neue Abbild gebaut ist:
 
+    docker compose stop maer-sync
     docker compose run --rm maer-sync after-restore
 
     from here on every document gets versions no device has seen; nothing else was changed
+
+    docker compose up -d --no-build maer-sync
+
+Führ ihn nicht mit dem neueren Abbild aus, solange das vorherige bedienen soll: Schon
+das Öffnen kann das Schema des Speichers heben, und das vorherige weist ihn dann ab.
 
 **Ein älterer Tag baut womöglich nicht mehr, also verlass dich nicht darauf,
 ihn neu zu bauen.** Gemessen in der Probe vom 28.11.2026: `v0.3.0` pinnt das Baupaket
@@ -222,20 +244,22 @@ Ein Speicher von `v0.4.1` oder älter kann noch gelöschten Text enthalten (sieh
 Das Abbild hat kein `sqlite3`; eine Sicherung an der Stelle des Speichers
 räumt ihn weg. Gelaufen am 23.12.2026, nach dem Update:
 
-    docker compose stop maer-sync
-    docker compose run --rm maer-sync backup /var/lib/maer-sync/compact.sqlite
+    ( set -e
+      mkdir -p -m 700 ~/maer-sync-backup
+      docker compose stop maer-sync
+      docker compose run --rm maer-sync backup /var/lib/maer-sync/compact.sqlite
+      docker compose cp maer-sync:/var/lib/maer-sync/compact.sqlite ~/maer-sync-backup/compact.sqlite
+      : > ~/maer-sync-backup/empty
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+      docker compose cp -a ~/maer-sync-backup/compact.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+      docker compose up -d --no-build maer-sync )
 
     fits: 10 documents, 470 bytes, came back unchanged
 
-    mkdir -p -m 700 ~/maer-sync-backup
-    docker compose cp maer-sync:/var/lib/maer-sync/compact.sqlite ~/maer-sync-backup/compact.sqlite
-    : > ~/maer-sync-backup/empty
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
-    docker compose cp -a ~/maer-sync-backup/compact.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
-    docker compose up -d --no-build maer-sync
-
-Mach nach der zweiten Zeile nur weiter, wenn da `fits` steht.
+Der Block endet, bevor er den Speicher anfasst, wenn die Sicherung nicht `fits`
+sagt; der Dienst steht dann, und `docker compose up -d --no-build maer-sync` startet
+ihn wieder.
 
 **`before-update.sqlite` und `compact.sqlite` bleiben im Volume liegen.** Sie
 schaden dort nicht, und die nächste Sicherung mit demselben Namen ersetzt sie.

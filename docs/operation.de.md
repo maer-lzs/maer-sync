@@ -51,15 +51,21 @@ was nach der Sicherung geschrieben wurde, liegt dort und sonst nirgends. Auch na
 wenn nichts mehr in ihr stand; der nächste Start des Dienstes übernimmt sie. Wer den Speicher
 von Hand kopiert, nimmt also immer alle drei.
 
-    sudo systemctl stop maer-sync.service
-    sudo sh -c 'cd /srv/maer-sync/data && mkdir after-update &&
+    sudo sh -e -c '
+      test -s "/backups/<the backup from step 2>"
+      systemctl stop maer-sync.service
+      cd /srv/maer-sync/data
+      aside=after-update-$(date +%Y%m%d-%H%M%S)
+      mkdir -m 700 "$aside"
       for f in sync.sqlite sync.sqlite-wal sync.sqlite-shm; do
-        [ ! -e "$f" ] || mv "$f" after-update/
-      done'
-    sudo install -o <serviceuser> -g <serviceuser> -m 600 \
-      /backups/<the backup from step 2> /srv/maer-sync/data/sync.sqlite
+        [ ! -e "$f" ] || mv "$f" "$aside"/
+      done
+      install -o <serviceuser> -g <serviceuser> -m 600 \
+        "/backups/<the backup from step 2>" sync.sqlite'
 
-Dann leg die vorherige Binärdatei zurück und starte. `identity.key` bleibt, wo sie ist.
+Das endet an der ersten Zeile, die scheitert, und der Ordner trägt die Uhrzeit: Ein
+zweiter Rückweg rührt nie an, was der erste beiseitegelegt hat. Dann leg die vorherige
+Binärdatei zurück und starte. `identity.key` bleibt, wo sie ist.
 Gelaufen am 23.12.2026 in einem Wegwerf-Ordner ohne `sudo` und systemd, mit einem
 Build, der das Schema angehoben hatte: der ältere Build wies ab, solange die `-wal`
 dalag, und lieferte nach diesen Zeilen jedes Dokument der Sicherung aus. Der
@@ -71,7 +77,7 @@ Speicher Fassungen vergeben haben, von denen sie nichts weiß. Darum sagt eine
 Sicherung, dass sie eine ist, und das erste Schreiben nach ihrer Rückkehr hebt die
 Fassungen des ganzen Speichers über alle diese. Zu tun ist dafür nichts. **Drei
 Fälle brauchen eine Hand,** einmal, bei gestopptem Dienst, wenn der Speicher an
-seinem Platz liegt und bevor der Dienst startet:
+seinem Platz liegt, und mit einem Build, der den Befehl kennt:
 
     sudo -u <serviceuser> env \
       MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
@@ -83,6 +89,13 @@ seinem Platz liegt und bevor der Dienst startet:
   command`),
 - beides auch nach dem Update auf einen Build, der ihn kennt, wenn zuerst der ältere
   Build den zurückgelegten Speicher bedient hat.
+
+**Ein älterer Build sagt `no such command: after-restore` und ändert nichts.** Lass ihn
+ohne den Befehl bedienen und führ ihn nach dem nächsten Update aus, bevor der neue Build
+startet. Leih dir dafür nicht den neueren Build, solange der ältere bedienen soll: Schon
+das Öffnen kann das Schema des Speichers heben, und der ältere weist ihn dann ab. Bis der
+Befehl gelaufen ist, kann ein Gerät, das seit dem Rückweg nicht gefragt hat, eine Fassung
+nennen, die ein zweites Mal vergeben wurde.
 
 Ein älterer Build liest das Zeichen einer Sicherung nicht und zählt von der Zahl
 weiter, die er findet. Das Zeichen bleibt, und das erste Schreiben eines neueren

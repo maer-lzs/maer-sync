@@ -52,15 +52,21 @@ what was written after the backup lies there and nowhere else. After `backup`,
 `-wal` empty when nothing was left in it; the next start of the service takes
 them over. So whoever copies the store by hand always takes all three.
 
-    sudo systemctl stop maer-sync.service
-    sudo sh -c 'cd /srv/maer-sync/data && mkdir after-update &&
+    sudo sh -e -c '
+      test -s "/backups/<the backup from step 2>"
+      systemctl stop maer-sync.service
+      cd /srv/maer-sync/data
+      aside=after-update-$(date +%Y%m%d-%H%M%S)
+      mkdir -m 700 "$aside"
       for f in sync.sqlite sync.sqlite-wal sync.sqlite-shm; do
-        [ ! -e "$f" ] || mv "$f" after-update/
-      done'
-    sudo install -o <serviceuser> -g <serviceuser> -m 600 \
-      /backups/<the backup from step 2> /srv/maer-sync/data/sync.sqlite
+        [ ! -e "$f" ] || mv "$f" "$aside"/
+      done
+      install -o <serviceuser> -g <serviceuser> -m 600 \
+        "/backups/<the backup from step 2>" sync.sqlite'
 
-Then put the previous binary back and start. `identity.key` stays where it is.
+It ends at the first line that fails, and the folder carries the time: a second
+way back never touches what the first one put aside. Then put the previous
+binary back and start. `identity.key` stays where it is.
 Run on 23.12.2026 in a throwaway folder without `sudo` and systemd, with a
 build that had raised the schema: the older build refused with the `-wal` left
 in place and served every document of the backup after these lines. The
@@ -72,7 +78,8 @@ last when it writes, and after the backup the store may have given versions the
 backup knows nothing of. So a backup says that it is one, and the first write
 after its return raises the versions of the whole store above all of them.
 There is nothing to do. **Three returns need a hand,** once, with the service
-stopped, after the store lies in its place and before the start:
+stopped, after the store lies in its place, and with a build that knows the
+command:
 
     sudo -u <serviceuser> env \
       MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
@@ -84,6 +91,13 @@ stopped, after the store lies in its place and before the start:
   command`),
 - both of these also after an update to a build that knows it, when the older
   build served the returned store first.
+
+**An older build says `no such command: after-restore` and changes nothing.** Let it
+serve without, and run the command after the next update, before the new build
+starts. Do not borrow the newer build for this step while the older one is to
+serve: opening the store may raise its schema, and the older one then refuses it.
+Until the command has run, a device that has not asked since the return may name
+a version that was given a second time.
 
 An older build does not read the mark of a backup and counts on from the number
 it finds. The mark stays, and the first write of a newer build raises the

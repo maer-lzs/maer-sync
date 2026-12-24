@@ -158,6 +158,12 @@ Then the new version:
 
     healthy: 127.0.0.1:8099
 
+**With the [catalog index](#the-catalog-index-in-the-container) the fetch program
+is an image of its own**, and the line above leaves the old one running. Build
+and start both:
+
+    docker compose --profile katalog up -d --build
+
 The devices wait while the service is stopped and catch up afterwards.
 
 **The way back, first the image alone.** It keeps everything written since,
@@ -172,15 +178,22 @@ and it is enough as long as the new version left the store schema as it was:
 If the service does not come up and `docker compose logs maer-sync` says `the
 store is at schema 4 and this service only knows 3` (the numbers may differ),
 the backup has to go back too. **What was written after the backup is then
-missing from the service**, so the first two lines put the whole volume aside:
+missing from the service**, so the whole volume goes aside first, into a folder
+that carries the time. Paste it as one block: it ends at the first line that
+fails, and a second way back never touches what the first one put aside (run
+twice in a row on 24.12.2026, from `v0.4.1` to a newer build and back).
 
-    docker compose stop maer-sync
-    docker compose cp maer-sync:/var/lib/maer-sync ~/maer-sync-backup/after-update
-    : > ~/maer-sync-backup/empty
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
-    docker compose cp -a ~/maer-sync-backup/before-update.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
-    docker compose up -d --no-build maer-sync
+    ( set -e
+      test -s ~/maer-sync-backup/before-update.sqlite
+      aside=~/maer-sync-backup/after-update-$(date +%Y%m%d-%H%M%S)
+      mkdir -m 700 "$aside"
+      docker compose stop maer-sync
+      docker compose cp maer-sync:/var/lib/maer-sync "$aside"
+      : > ~/maer-sync-backup/empty
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+      docker compose cp -a ~/maer-sync-backup/before-update.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+      docker compose up -d --no-build maer-sync )
     docker compose exec maer-sync /maer-sync health
 
     healthy: 127.0.0.1:8099
@@ -190,16 +203,26 @@ latest writes of the newer build, and SQLite would play them into the restored
 store: measured without them, the older build refuses as before. The image has no
 shell to delete a file with, and an empty `-wal` says the same as none. **`-a`
 gives the files to the user of the service**; without it the service cannot
-write its store. `after-update` also holds the private key of the service:
-keep it private, and delete it when you no longer need it.
+write its store. The folder `after-update-…` also holds the private key of the
+service: keep it private, and delete it when you no longer need it.
 
 **When the store did not come from `backup`** but from a copy of the volume, or
-the backup was made by a build that does not know the command, run this once
-before the last `up` (why stands in [Operating a running host](operation.md#updating-a-running-host-and-the-way-back)):
+the backup was made by a build that does not know `after-restore`, the command
+has to run once, with a build that knows it (why stands in
+[Operating a running host](operation.md#updating-a-running-host-and-the-way-back)).
+The previous image may be too old for it: then it says `no such command:
+after-restore`, changes nothing, and serves without. Go on as above and run the
+command **after the next update**, once the new image is built:
 
+    docker compose stop maer-sync
     docker compose run --rm maer-sync after-restore
 
     from here on every document gets versions no device has seen; nothing else was changed
+
+    docker compose up -d --no-build maer-sync
+
+Do not run it with the newer image while the previous one is to serve: opening
+the store may raise its schema, and the previous image then refuses it.
 
 **An older tag may no longer build, so do not count on rebuilding it.**
 Measured in the probe of 28.11.2026: `v0.3.0` pins the build package to its revision
@@ -215,20 +238,22 @@ A store from `v0.4.1` or older may still hold text that was deleted (see
 The image has no `sqlite3`; a backup put in the place of the store clears it.
 Run on 23.12.2026, after the update:
 
-    docker compose stop maer-sync
-    docker compose run --rm maer-sync backup /var/lib/maer-sync/compact.sqlite
+    ( set -e
+      mkdir -p -m 700 ~/maer-sync-backup
+      docker compose stop maer-sync
+      docker compose run --rm maer-sync backup /var/lib/maer-sync/compact.sqlite
+      docker compose cp maer-sync:/var/lib/maer-sync/compact.sqlite ~/maer-sync-backup/compact.sqlite
+      : > ~/maer-sync-backup/empty
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
+      docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
+      docker compose cp -a ~/maer-sync-backup/compact.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
+      docker compose up -d --no-build maer-sync )
 
     fits: 10 documents, 470 bytes, came back unchanged
 
-    mkdir -p -m 700 ~/maer-sync-backup
-    docker compose cp maer-sync:/var/lib/maer-sync/compact.sqlite ~/maer-sync-backup/compact.sqlite
-    : > ~/maer-sync-backup/empty
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-wal
-    docker compose cp -a ~/maer-sync-backup/empty maer-sync:/var/lib/maer-sync/store.sqlite-shm
-    docker compose cp -a ~/maer-sync-backup/compact.sqlite maer-sync:/var/lib/maer-sync/store.sqlite
-    docker compose up -d --no-build maer-sync
-
-Go on after the second line only when it says `fits`.
+The block ends before it touches the store when the backup does not say `fits`;
+the service is then stopped, and `docker compose up -d --no-build maer-sync`
+starts it again.
 
 **`before-update.sqlite` and `compact.sqlite` stay in the volume.** They do no
 harm there, and the next backup of the same name replaces them. But each keeps
