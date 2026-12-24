@@ -270,6 +270,10 @@ pub struct Allowance {
     /// Whether the caller has shown who it is, so its body comes out of the
     /// pot nobody else can fill.
     pub proven: bool,
+    /// Whether the body counts for anything. The answer to a session that is
+    /// over and to a token that opens nothing does not depend on it, so it is
+    /// read past and takes no memory.
+    pub kept: bool,
 }
 
 pub struct App {
@@ -522,10 +526,15 @@ impl App {
     /// only inside it. So the limit there is the one for documents, and what
     /// keeps it in bounds is the pot all unproven callers share.
     pub fn allowance(&mut self, method: &str, path: &str, headers: &BTreeMap<String, String>) -> Allowance {
-        let small = Allowance { limit: SMALL_BODY.min(self.max_body_bytes), proven: false };
-        let large = |proven| Allowance { limit: self.max_body_bytes, proven };
+        let small = Allowance { limit: SMALL_BODY.min(self.max_body_bytes), proven: false, kept: true };
+        let most = self.max_body_bytes;
+        let large = |proven| Allowance { limit: most, proven, kept: true };
+        // The limit stays: a smaller one would tell a device with a large document
+        // that it is too large, where it has to hear that its session is over.
+        let refused = Allowance { limit: most, proven: false, kept: false };
         if path == "/v1/session" || path == "/v2/session" {
             return match headers.get("x-maer-session") {
+                Some(name) if !self.sessions.is_live(name) => refused,
                 Some(name) => large(self.sessions.is_proven(name)),
                 None => small,
             };
@@ -535,8 +544,10 @@ impl App {
         }
         // A store that does not answer has shown nobody. The request itself
         // meets it again and says so.
-        let caller = self.store.caller(headers.get("authorization").map(|s| s.as_str()));
-        large(caller.is_ok_and(|c| c.authorized()))
+        match self.store.caller(headers.get("authorization").map(|s| s.as_str())) {
+            Ok(c) if !c.authorized() => refused,
+            caller => large(caller.is_ok()),
+        }
     }
 
     /// The ORDER of the gates here is what matters, not any single line. It is

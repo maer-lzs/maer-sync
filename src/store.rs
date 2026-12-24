@@ -726,15 +726,40 @@ impl Store {
         Ok(aus)
     }
 
+    /// Whether this name leads to the store or a file SQLite keeps beside it,
+    /// also over another path, a link or a second name. A name that is not there
+    /// yet counts by its folder: the files beside the store come and go.
+    fn is_its_own(&self, name: &str) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        use std::path::{Path, PathBuf};
+        let place = |p: &Path| -> Option<PathBuf> {
+            let folder = p.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            Some(folder.canonicalize().ok()?.join(p.file_name()?))
+        };
+        let file = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+        let (Some(store), name) = (self.db.path(), Path::new(name)) else { return false };
+        ["", "-wal", "-shm", "-journal"].iter().any(|end| {
+            let own = PathBuf::from(format!("{store}{end}"));
+            (file(name).is_some() && file(name) == file(&own)) || (place(name).is_some() && place(name) == place(&own))
+        })
+    }
+
     /// A copy of the whole store that is one moment in time, still beside `pfad`.
     /// What lies at `pfad` is not touched until the copy is put there, and a copy
     /// that is dropped without it is gone: whoever rehearses it decides in between.
+    ///
+    /// Never at a place of the store itself: a copy there would replace the file
+    /// a running service writes to, and that service would go on writing where
+    /// nobody finds it.
     ///
     /// With `VACUUM INTO`: the copy is also compacted, so the BYTES of the file
     /// differ from those of the store. The rehearsal compares the size of every
     /// DOCUMENT and not the file. The backup interface of SQLite would take another
     /// feature of `rusqlite`.
     pub fn copy_beside(&self, pfad: &str) -> Result<CopyBeside, StoreError> {
+        if self.is_its_own(pfad) {
+            return Err(StoreError::Refused(format!("{pfad} belongs to the store itself; name another file")));
+        }
         // `VACUUM INTO` refuses a target that is there. An operator who backs up to
         // the SAME path every day needs the second day to work as well, so the copy is
         // written beside it and renamed. The old backup stays whole until the new one

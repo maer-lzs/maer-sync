@@ -514,6 +514,7 @@ fn a_socket_that_reads_nothing_ends_and_gives_its_place_back() {
         settle().await;
         assert_eq!(s.connect("198.51.100.1:1").health("").await, Some(200), "its places are free");
         sleep(WRITE_WAIT * 100).await;
+        let mut writer = s.connect("198.51.100.3:2");
         assert_eq!(writer.ask("PUT", "/v1/doc/stands?scope=last", &s.bearer(), b"{}").await.unwrap().status, 200);
         let Message::Text(t) = reads.next().await.unwrap().unwrap() else { panic!("no text") };
         assert!(t.contains("\"scope\":\"last\""), "{t}");
@@ -718,20 +719,23 @@ fn a_full_pot_of_one_kind_leaves_the_other_kind_its_own() {
     for filled_by_strangers in [true, false] {
         block(async {
             let s = Service::new();
-            let (own, other) = if filled_by_strangers { (String::new(), s.bearer()) } else { (s.bearer(), String::new()) };
+            let device = s.session("198.51.100.4:1000").await;
+            let (stranger, signed_in) = (("POST", "/v1/session", device.envelope()), ("PUT", "/v1/doc/stands?scope=own", s.bearer()));
+            let ((how, path, own), (other_how, other_path, other)) =
+                if filled_by_strangers { (stranger, signed_in) } else { (signed_in, stranger) };
             let mut full = s.connect("198.51.100.1:1000");
-            full.begin("PUT", "/v1/doc/stands?scope=full", &own, POT_BYTES).await;
+            full.begin(how, path, &own, POT_BYTES).await;
             full.0.write_all(&vec![b' '; POT_BYTES - PIECE]).await.unwrap();
             settle().await;
-            let turned = s.connect("198.51.100.2:1000").ask("PUT", "/v1/doc/stands?scope=own", &own, &document(LARGE)).await.unwrap();
+            let turned = s.connect("198.51.100.2:1000").ask(how, path, &own, &document(LARGE)).await.unwrap();
             assert_eq!(turned.status, 503, "the pot of its own kind is full");
-            assert!(s.log.lock().unwrap().contains(" path=/v1/doc/stands scope=- status=503 reason=no memory left for this body "));
+            assert!(s.log.lock().unwrap().contains(" scope=- status=503 reason=no memory left for this body "));
             assert!(turned.header("retry-after").is_some(), "{}", turned.head);
-            let let_in = s.connect("198.51.100.3:1000").ask("PUT", "/v1/doc/stands?scope=other", &other, &document(LARGE)).await.unwrap();
-            assert_eq!(let_in.status, if filled_by_strangers { 200 } else { 401 }, "read to its end and judged");
+            let let_in = s.connect("198.51.100.3:1000").ask(other_how, other_path, &other, &document(LARGE)).await.unwrap();
+            assert_eq!(let_in.status, if filled_by_strangers { 200 } else { 400 }, "read to its end and judged");
             drop(full);
             settle().await;
-            let again = s.connect("198.51.100.2:1000").ask("PUT", "/v1/doc/stands?scope=own", &own, &document(LARGE)).await.unwrap();
+            let again = s.connect("198.51.100.2:1000").ask(how, path, &own, &document(LARGE)).await.unwrap();
             assert_ne!(again.status, 503, "the pot is free again");
         });
     }
@@ -747,18 +751,18 @@ fn a_body_that_is_refused_anyway_takes_no_memory_from_anybody() {
         let gone = header("x-maer-session", &"0".repeat(32));
         let unknown = "x".repeat(43);
         let made_up = header("authorization", &format!("Bearer {unknown}")) + &header("x-maer-format", "1");
-        for (method, path, extra, status, sentence) in [
+        for (n, (method, path, extra, status, sentence)) in [
             ("POST", "/v1/session", gone.clone(), 410, "this session has ended"),
             ("POST", "/v2/session", gone, 410, "this session has ended"),
             ("PUT", "/v1/doc/stands?scope=a", made_up, 401, ""),
             ("PUT", "/v1/doc/stands?scope=a", String::new(), 401, ""),
-        ] {
+        ].into_iter().enumerate() {
             let mut large = s.connect("198.51.100.1:1000");
             large.begin(method, path, &extra, POT_BYTES).await;
             large.0.write_all(&vec![b' '; POT_BYTES - PIECE]).await.unwrap();
             settle().await;
             let mut fresh = s.session("198.51.100.2:1000").await;
-            assert_eq!(fresh.ask("PUT", "/v1/doc/stands?scope=b", Some(&s.token), &document(64 * PIECE)).await.0, 200, "{method} {path} {extra}");
+            assert_eq!(fresh.ask("PUT", &format!("/v1/doc/stands?scope=b{n}"), Some(&s.token), &document(64 * PIECE)).await.0, 200, "{method} {path} {extra}");
             large.0.write_all(&vec![b' '; PIECE]).await.unwrap();
             let r = large.reply().await.unwrap();
             assert_eq!(r.status, status, "{method} {path} {extra}");

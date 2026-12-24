@@ -502,7 +502,7 @@ fn a_steady_body_ends_where_the_whole_has_an_end_and_only_there() {
 
 #[test]
 fn only_strangers_have_an_end_for_the_whole_body() {
-    let of = |proven| maer_sync::wege::Allowance { limit: 1, proven }.pace();
+    let of = |proven| maer_sync::wege::Allowance { limit: 1, proven, kept: true }.pace();
     assert!(of(false).whole.is_some_and(|w| w <= Duration::from_secs(600)));
     assert!(of(true).whole.is_none());
 }

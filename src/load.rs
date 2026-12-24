@@ -105,7 +105,26 @@ pub enum NotRead {
 /// whole. The share is taken piece by piece as bytes arrive, and memory is
 /// reserved after it, so announcing a length takes nothing from anybody. A host
 /// that has no memory left answers that it is busy instead of ending.
-pub async fn read<B>(mut body: B, limit: usize, announced: Option<usize>, pot: &Pot, pace: Pace)
+pub async fn read<B>(body: B, limit: usize, announced: Option<usize>, pot: &Pot, pace: Pace)
+    -> Result<Read, NotRead>
+where
+    B: Body<Data = Bytes> + Unpin,
+{
+    take(body, limit, announced, Some(pot), pace).await
+}
+
+/// Read a body to its end and keep nothing of it, for a request that is refused
+/// whatever it says. Leaving it unread would end the connection under a caller
+/// that still sends, and the refusal would be lost.
+pub async fn pass<B>(body: B, limit: usize, announced: Option<usize>, pace: Pace) -> Result<Read, NotRead>
+where
+    B: Body<Data = Bytes> + Unpin,
+{
+    take(body, limit, announced, None, pace).await
+}
+
+/// Without a pot nothing is kept.
+async fn take<B>(mut body: B, limit: usize, announced: Option<usize>, pot: Option<&Pot>, pace: Pace)
     -> Result<Read, NotRead>
 where
     B: Body<Data = Bytes> + Unpin,
@@ -116,6 +135,7 @@ where
     let mut bytes: Vec<u8> = Vec::new();
     let mut share: Option<OwnedSemaphorePermit> = None;
     let mut held = 1;
+    let mut size = 0;
     let begin = tokio::time::Instant::now();
     let last = pace.whole.map(|w| begin + w);
     let mut end = begin + pace.window;
@@ -140,10 +160,12 @@ where
             Ok(Some(Err(_))) => return Err(NotRead::Incomplete),
             Ok(Some(Ok(f))) => match f.into_data() { Ok(d) => d, Err(_) => continue },
         };
-        let size = bytes.len() + data.len();
+        size += data.len();
         if size > limit {
             return Err(NotRead::TooLarge);
         }
+        arrived += data.len();
+        let Some(pot) = pot else { continue };
         let need = size.div_ceil(PIECE);
         if need > held {
             let more = Arc::clone(&pot.0).try_acquire_many_owned((need - held) as u32)
@@ -160,10 +182,9 @@ where
             let ahead = bytes.len().min(AHEAD).min(announced.unwrap_or(limit).saturating_sub(size));
             bytes.try_reserve_exact(data.len() + ahead).map_err(|_| NotRead::Busy)?;
         }
-        arrived += data.len();
         bytes.extend_from_slice(&data);
     }
-    if announced.is_some_and(|n| n != bytes.len()) {
+    if announced.is_some_and(|n| n != size) {
         return Err(NotRead::Incomplete);
     }
     Ok(Read { bytes, share })
