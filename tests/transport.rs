@@ -47,7 +47,9 @@ struct Service { wire: Arc<Dienst>, key: [u8; 32], token: String, log: Arc<Mutex
 
 impl Service {
     fn new() -> Self { Self::with(|_| {}) }
-    fn with(set: impl FnOnce(&mut App)) -> Self {
+    fn with(set: impl FnOnce(&mut App)) -> Self { Self::with_log(set, |_| {}) }
+    /// The same, with something that sees every line before it is written.
+    fn with_log(set: impl FnOnce(&mut App), sees: impl Fn(&str) + Send + Sync + 'static) -> Self {
         let mut h = Host::new();
         let token = h.token();
         h.app.protokoll.clear();
@@ -55,7 +57,7 @@ impl Service {
         set(&mut h.app);
         let log = Arc::new(Mutex::new(String::new()));
         let into = Arc::clone(&log);
-        let wire = Dienst::new(h.app, Box::new(move |l| { let mut s = into.lock().unwrap(); s.push_str(l); s.push('\n'); }));
+        let wire = Dienst::new(h.app, Box::new(move |l| { sees(l); let mut s = into.lock().unwrap(); s.push_str(l); s.push('\n'); }));
         Service { wire: wire.unwrap_or_else(|e| panic!("{e}")), key: h.key, token, log, files: h.files }
     }
     fn connect(&self, peer: &str) -> Caller { self.connect_over(peer, 64 * 1024) }
@@ -1040,6 +1042,20 @@ fn a_sign_in_waits_for_its_turn_and_holds_up_nobody_else() {
         let r = d.wire.reply().await.unwrap();
         assert_eq!(d.open(&r).0, 200);
         assert_eq!(s.wire.derivations.available_permits(), DERIVATIONS, "the turn is given back");
+    });
+}
+
+/// A sign-in that breaks off inside the service is a 500 like every other one: the
+/// contract gives it no body, and nothing is said about the token or the data.
+#[test]
+fn a_sign_in_that_breaks_off_inside_is_a_500_without_a_body() {
+    block(async {
+        let s = Service::with_log(|_| {}, |line| assert!(!line.contains(" sign-in from="), "the log is full"));
+        let mut d = s.session("198.51.100.1:1000").await;
+        let secret = json!({ "owner": "anna", "secret": SECRET, "device": "new" }).to_string();
+        let sealed = d.seal("POST", "/v1/token", None, secret.as_bytes());
+        let r = d.wire.ask("POST", "/v1/session", &d.envelope(), &sealed).await.unwrap();
+        assert_eq!((r.status, r.header("content-length").as_deref()), (500, Some("0")), "{}", String::from_utf8_lossy(&r.body));
     });
 }
 

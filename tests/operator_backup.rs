@@ -1081,6 +1081,28 @@ fn without_hard_links_a_copy_gets_no_name_and_nothing_is_removed() {
     }
 }
 
+/// Only an error that a file system without hard links gives asks about them. With
+/// any other the operator would look in the wrong place.
+#[test]
+fn another_error_is_not_put_down_to_hard_links() {
+    use std::io::{Error, ErrorKind};
+    let cases: [(fn(&str, &str) -> std::io::Result<()>, bool); 4] = [
+        (|_, _| Err(Error::from(ErrorKind::PermissionDenied)), true),
+        (|_, _| Err(Error::from(ErrorKind::Unsupported)), true),
+        (|_, _| Err(Error::from(ErrorKind::StorageFull)), false),
+        (|_, _| Err(Error::from(ErrorKind::NotFound)), false),
+    ];
+    for (link, about_links) in cases {
+        let (p, s) = in_use();
+        let mut copy = s.copy_beside(p.copy().to_str().unwrap()).unwrap();
+        copy.link = link;
+        let why = link("", "").unwrap_err().to_string();
+        let said = copy.put_at_a_new_name().unwrap_err().to_string();
+        assert_eq!(said.contains("hard link"), about_links, "{said}");
+        assert!(said.contains(&why), "{said}");
+    }
+}
+
 #[test]
 fn the_first_copy_of_a_store_takes_a_free_name_and_no_other() {
     let p = Place::with_two();

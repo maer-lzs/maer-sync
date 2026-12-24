@@ -237,6 +237,10 @@ fn a_kept_key_that_is_not_the_one_is_not_offered() {
     let said = String::from_utf8_lossy(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{said}");
     assert!(!said.contains(".was-") && said.contains("--new"), "{said}");
+    // Not offered, and not passed over in silence: it may be the one that is missing.
+    let beside = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(beside.matches("/identity.key.was-damaged ").count(), 1, "{beside}");
+    assert!(!beside.contains("no key"), "never what it holds: {beside}");
 }
 
 fn files_like(folder: &Path, piece: &str) -> usize {
