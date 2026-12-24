@@ -45,6 +45,10 @@ pub const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
 /// nothing for so long has gone, or keeps a place and a growing queue for nothing.
 /// It is the window of `PACE` too, which an answer has to keep on its way out.
 pub const WRITE_WAIT: Duration = Duration::from_secs(30);
+/// How much of an answer the system is asked to hold for one connection. Left to
+/// itself it takes several megabytes from the service for a device that does not
+/// read, and neither the pace nor the pot sees them.
+pub const SYSTEM_HOLDS: u32 = 128 * 1024;
 /// When a caller that was turned away because the host is full asks again.
 pub const BUSY_SECONDS: u64 = 5;
 

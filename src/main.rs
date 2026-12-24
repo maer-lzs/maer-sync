@@ -10,7 +10,7 @@
 //! one line, so the runtime is built by hand.
 
 use std::sync::Arc;
-use tokio::net::TcpListener;
+use tokio::net::{lookup_host, TcpListener, TcpSocket};
 
 use maer_sync::befehle;
 use maer_sync::kennung::open_identity;
@@ -141,7 +141,7 @@ account-remove <owner>|reset <owner>|devices <owner>|after-restore|health|key [-
     };
 
     laufzeit.block_on(async move {
-        let horcht = match TcpListener::bind(&adresse).await {
+        let horcht = match listen(&adresse).await {
             Ok(h) => h,
             Err(e) => {
                 eprintln!("{adresse} cannot be listened on: {e}");
@@ -164,4 +164,24 @@ account-remove <owner>|reset <owner>|devices <owner>|after-restore|health|key [-
             tokio::spawn(Arc::clone(&dienst).serve(strom, wer));
         }
     })
+}
+
+/// Listens on the first address the name stands for that can be had. What is set
+/// on the socket holds for every connection it takes.
+async fn listen(name: &str) -> std::io::Result<TcpListener> {
+    let mut last = std::io::Error::new(std::io::ErrorKind::InvalidInput, "the name stands for no address");
+    for address in lookup_host(name).await? {
+        let one = || {
+            let socket = if address.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }?;
+            socket.set_reuseaddr(true)?;
+            socket.set_send_buffer_size(maer_sync::load::SYSTEM_HOLDS)?;
+            socket.bind(address)?;
+            socket.listen(1024)
+        };
+        match one() {
+            Ok(l) => return Ok(l),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
