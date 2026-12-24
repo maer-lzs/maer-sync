@@ -125,6 +125,34 @@ fn unread_answers_keep_the_host_below_the_limit_of_its_container() {
     eprintln!("peak with unread answers: {} MiB of {} MiB", peak >> 20, container_limit() >> 20);
 }
 
+/// What the system takes from the service for a device that does not read is out
+/// of sight of every limit here, so it stays small: the room of unread answers is
+/// taken by them and not by what is left of them.
+#[test]
+fn the_system_holds_little_of_an_answer_nobody_reads() {
+    let r = start("127.0.0.1", "127.0.0.1");
+    let mut d = Device::new(r.at);
+    let token = d.sign_in("anna").1["token"].as_str().unwrap().to_string();
+    let body = format!("{{\"a\": \"{}\"}}", "x".repeat(POT_BYTES / 4 - 1024));
+    assert_eq!(d.ask("PUT", "/v1/doc/stands?scope=g1", Some(&token), body.as_bytes()).0, 200);
+    let bearer = format!("Bearer {token}");
+    let shown = format!("authorization: {bearer}\r\nx-maer-format: 1\r\n");
+    let mut unread = vec![];
+    let mut seen = vec![];
+    for _ in 0..4 {
+        let mut c = std::net::TcpStream::connect(r.at).unwrap();
+        c.set_read_timeout(Some(PATIENCE)).unwrap();
+        c.write_all(head("GET", "/v1/doc/stands?scope=g1", 0, &shown).as_bytes()).unwrap();
+        let mut start = [0; 12];
+        std::io::Read::read_exact(&mut c, &mut start).unwrap();
+        seen.push(String::from_utf8_lossy(&start[9..]).to_string());
+        // Until the system has taken what it takes.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        unread.push(c);
+    }
+    assert_eq!(seen, ["200", "200", "200", "503"], "the fourth one found room, so the first three were out of sight");
+}
+
 #[test]
 fn behind_a_trusted_proxy_the_limit_holds_per_caller() {
     let r = start("127.0.0.1", "127.0.0.1");
