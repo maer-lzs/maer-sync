@@ -17,7 +17,7 @@ use maer_sync::frames::{pack, unpack};
 use maer_sync::handshake::{CipherState, HandshakeState};
 use maer_sync::identity::public_of;
 use maer_sync::load::{CONNECTIONS, DERIVATIONS, FIRST_LINE_WAIT, HEAD_WAIT, PACE, PACE_UNPROVEN, PER_ADDRESS, PIECE,
-                      POT_BYTES, SMALL_BODY};
+                      POT_BYTES, SMALL_BODY, WRITE_WAIT};
 use maer_sync::katalog::Katalog;
 use maer_sync::versuche::GRENZE;
 use maer_sync::wege::App;
@@ -58,8 +58,10 @@ impl Service {
         let wire = Dienst::new(h.app, Box::new(move |l| { let mut s = into.lock().unwrap(); s.push_str(l); s.push('\n'); }));
         Service { wire: wire.unwrap_or_else(|e| panic!("{e}")), key: h.key, token, log, files: h.files }
     }
-    fn connect(&self, peer: &str) -> Caller {
-        let (here, there) = tokio::io::duplex(64 * 1024);
+    fn connect(&self, peer: &str) -> Caller { self.connect_over(peer, 64 * 1024) }
+    /// The same over a wire that holds only so much of what nobody has read yet.
+    fn connect_over(&self, peer: &str, holds: usize) -> Caller {
+        let (here, there) = tokio::io::duplex(holds);
         tokio::spawn(Arc::clone(&self.wire).serve(there, peer.parse().unwrap()));
         Caller(here)
     }
@@ -484,6 +486,40 @@ fn a_socket_that_said_its_first_line_stays_open_and_hears() {
     });
 }
 
+/// A device that does not read what it is told keeps no place and no queue. One
+/// that reads is not touched, however long nothing is said to it.
+#[test]
+fn a_socket_that_reads_nothing_ends_and_gives_its_place_back() {
+    block(async {
+        let s = Service::new();
+        let mut reads = s.connect("198.51.100.2:1000");
+        assert_eq!(reads.upgrade(&s.bearer()).await, Some(101));
+        let mut reads = reads.socket().await;
+        let mut silent = vec![];
+        for _ in 0..PER_ADDRESS {
+            let mut c = s.connect_over("198.51.100.1:1000", 256);
+            assert_eq!(c.upgrade(&s.bearer()).await, Some(101));
+            silent.push(c);
+        }
+        let mut writer = s.connect("198.51.100.3:1");
+        for n in 0..20 {
+            assert_eq!(writer.ask("PUT", &format!("/v1/doc/stands?scope=g{n}"), &s.bearer(), b"{}").await.unwrap().status, 200);
+            let Message::Text(t) = reads.next().await.unwrap().unwrap() else { panic!("no text") };
+            assert!(t.contains(&format!("\"scope\":\"g{n}\"")), "{t}");
+        }
+        settle().await;
+        sleep(WRITE_WAIT - Duration::from_secs(1)).await;
+        assert_eq!(s.connect("198.51.100.1:1").health("").await, None, "a slow device has its time");
+        sleep(Duration::from_secs(2)).await;
+        settle().await;
+        assert_eq!(s.connect("198.51.100.1:1").health("").await, Some(200), "its places are free");
+        sleep(WRITE_WAIT * 100).await;
+        assert_eq!(writer.ask("PUT", "/v1/doc/stands?scope=last", &s.bearer(), b"{}").await.unwrap().status, 200);
+        let Message::Text(t) = reads.next().await.unwrap().unwrap() else { panic!("no text") };
+        assert!(t.contains("\"scope\":\"last\""), "{t}");
+    });
+}
+
 /// Words that say nothing about who listens do not buy a stranger more time. A
 /// device that has said it is asked for nothing more, and its pings are answered.
 #[test]
@@ -699,6 +735,36 @@ fn a_full_pot_of_one_kind_leaves_the_other_kind_its_own() {
             assert_ne!(again.status, 503, "the pot is free again");
         });
     }
+}
+
+/// A session that is over and a token that opens nothing are refused whatever the
+/// body says. So the body is read to its end, or the refusal would not arrive, but
+/// it takes nothing out of the pot a fresh session needs for its first document.
+#[test]
+fn a_body_that_is_refused_anyway_takes_no_memory_from_anybody() {
+    block(async {
+        let s = Service::new();
+        let gone = header("x-maer-session", &"0".repeat(32));
+        let unknown = "x".repeat(43);
+        let made_up = header("authorization", &format!("Bearer {unknown}")) + &header("x-maer-format", "1");
+        for (method, path, extra, status, sentence) in [
+            ("POST", "/v1/session", gone.clone(), 410, "this session has ended"),
+            ("POST", "/v2/session", gone, 410, "this session has ended"),
+            ("PUT", "/v1/doc/stands?scope=a", made_up, 401, ""),
+            ("PUT", "/v1/doc/stands?scope=a", String::new(), 401, ""),
+        ] {
+            let mut large = s.connect("198.51.100.1:1000");
+            large.begin(method, path, &extra, POT_BYTES).await;
+            large.0.write_all(&vec![b' '; POT_BYTES - PIECE]).await.unwrap();
+            settle().await;
+            let mut fresh = s.session("198.51.100.2:1000").await;
+            assert_eq!(fresh.ask("PUT", "/v1/doc/stands?scope=b", Some(&s.token), &document(64 * PIECE)).await.0, 200, "{method} {path} {extra}");
+            large.0.write_all(&vec![b' '; PIECE]).await.unwrap();
+            let r = large.reply().await.unwrap();
+            assert_eq!(r.status, status, "{method} {path} {extra}");
+            assert!(String::from_utf8_lossy(&r.body).contains(sentence), "{}", String::from_utf8_lossy(&r.body));
+        }
+    });
 }
 
 #[test]

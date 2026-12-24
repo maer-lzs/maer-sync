@@ -41,6 +41,9 @@ pub const SIGN_IN_BODY: usize = 16 * 1024;
 pub const HEAD_WAIT: Duration = Duration::from_secs(75);
 /// How long a socket inside a session may take for its first line.
 pub const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
+/// How long a socket may take for one message that goes out to it. Whoever reads
+/// nothing for so long has gone, or keeps a place and a growing queue for nothing.
+pub const WRITE_WAIT: Duration = Duration::from_secs(30);
 /// When a caller that was turned away because the host is full asks again.
 pub const BUSY_SECONDS: u64 = 5;
 

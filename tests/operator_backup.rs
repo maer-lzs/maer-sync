@@ -1173,3 +1173,30 @@ fn a_removal_compares_while_others_write_and_finds_what_came_after() {
         assert!(p.holding("im-entstehen").is_empty(), "{what}");
     }
 }
+
+/// The copy would take the place of the store, and what the running service
+/// writes from then on would go to a file nobody can open any more.
+#[test]
+fn a_backup_never_takes_the_place_of_the_store_itself() {
+    let (p, _) = Place::with_good_backup();
+    let store = p.store();
+    let running = Store::open(store.to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    std::os::unix::fs::symlink(&store, p.0.join("copies/link.sqlite")).unwrap();
+    std::fs::hard_link(&store, p.0.join("copies/second.sqlite")).unwrap();
+    std::os::unix::fs::symlink(&p.0, p.0.join("copies/folder")).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    let before = std::fs::metadata(&store).unwrap().ino();
+    for target in ["store.sqlite", "./store.sqlite", "copies/../store.sqlite", "copies/link.sqlite", "copies/second.sqlite",
+                   "copies/folder/store.sqlite", "store.sqlite-wal", "copies/folder/store.sqlite-shm", "store.sqlite-journal",
+                   store.to_str().unwrap()] {
+        let o = p.run(&["backup", target]);
+        assert_eq!(o.status.code(), Some(1), "{target}: {}", said(&o));
+        assert!(said(&o).contains("belongs to the store itself"), "{target}: {}", said(&o));
+        assert_eq!(std::fs::metadata(&store).unwrap().ino(), before, "{target}: the store is the same file");
+    }
+    assert_eq!(running.sizes().unwrap().len(), 1);
+    let left: Vec<String> = std::fs::read_dir(&p.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("im-entstehen")).collect();
+    assert_eq!(left, Vec::<String>::new(), "no working file is left");
+    assert_eq!(p.run(&["backup", "store.sqlite-copy"]).status.code(), Some(0), "a name of its own beside it is fine");
+}
