@@ -446,7 +446,10 @@ groß sein darf wie `MAER_SYNC_MAX_BODY_BYTES` (64 MiB) und im Arbeitsspeicher
 gehalten wird, bevor er beurteilt wird. Der Dienst hält höchstens 64 MiB an
 Körpern von Rufern, die er noch nicht kennt, und noch einmal so viel von
 angemeldeten Geräten; darüber antwortet er `503` mit `Retry-After`. Die Suite
-misst den vollsten Fall gegen diese Zeile. **Wer `MAER_SYNC_MAX_BODY_BYTES`
+misst den vollsten Fall gegen diese Zeile. Auch eine Antwort, die noch nicht
+gelesen ist, belegt dort ihren Platz: Eine einzelne zählt höchstens für die
+Hälfte, alle zusammen lassen ein Achtel für das Schreiben frei, und ein Gerät,
+das in 30 Sekunden weniger als 32 KiB liest, verliert seine Verbindung. **Wer `MAER_SYNC_MAX_BODY_BYTES`
 anhebt, hebt die Grenze um das Fünffache des Unterschieds an** (`mem_limit` in
 `compose.yaml`), und in nginx `client_max_body_size` mit.
 

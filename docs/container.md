@@ -429,7 +429,10 @@ because a single write may be as large as `MAER_SYNC_MAX_BODY_BYTES` (64 MiB)
 and is held in memory before it is judged. The service holds at most 64 MiB of
 bodies from callers it does not know yet and as much again from signed-in
 devices, and answers `503` with `Retry-After` beyond that; the suite measures
-the fullest case against this line. **If you raise `MAER_SYNC_MAX_BODY_BYTES`,
+the fullest case against this line. An answer that is not read yet takes its
+room there too: one counts for at most half of it, all together leave an
+eighth free for writes, and a device that reads less than 32 KiB in 30 seconds
+loses its connection. **If you raise `MAER_SYNC_MAX_BODY_BYTES`,
 raise the limit by five times the difference** (`mem_limit` in `compose.yaml`),
 and `client_max_body_size` in nginx with it.
 
