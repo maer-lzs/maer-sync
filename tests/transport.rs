@@ -828,7 +828,7 @@ fn an_answer_that_is_not_read_ends_with_its_connection() {
     for bytes in [0, a_second() * 9 / 10] {
         block(async {
             let s = Service::new();
-            s.store("a", LARGE).await;
+            s.store("a", LARGE / 2).await;
             let mut silent = vec![];
             for _ in 0..PER_ADDRESS { silent.push(s.unread("198.51.100.1:1000", "a").await); }
             sip(&mut silent, bytes, WRITE_WAIT.as_secs() - 1).await;

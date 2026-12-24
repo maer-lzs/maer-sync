@@ -43,6 +43,7 @@ pub const HEAD_WAIT: Duration = Duration::from_secs(75);
 pub const FIRST_LINE_WAIT: Duration = Duration::from_secs(10);
 /// How long a socket may take for one message that goes out to it. Whoever reads
 /// nothing for so long has gone, or keeps a place and a growing queue for nothing.
+/// It is the window of `PACE` too, which an answer has to keep on its way out.
 pub const WRITE_WAIT: Duration = Duration::from_secs(30);
 /// When a caller that was turned away because the host is full asks again.
 pub const BUSY_SECONDS: u64 = 5;
@@ -66,20 +67,60 @@ pub const PACE: Pace = Pace { window: Duration::from_secs(30), least: 32 * 1024,
 /// fast enough would keep its share of their pot for hours.
 pub const PACE_UNPROVEN: Pace = Pace { whole: Some(Duration::from_secs(600)), ..PACE };
 
+/// An answer that has to wait for its reader goes out in parts of this size, and
+/// each gives its room back once it is gone.
+const PART: usize = 1024 * 1024;
+/// What one answer counts for at most: half the pot, however large it is. It
+/// gives back first what was not counted.
+const ONE_ANSWER: usize = 2;
+/// What answers leave free in any case, so a write finds room beside them: an
+/// eighth of the pot.
+const LEFT_FOR_WRITES: usize = 8;
+
 /// The most a body reserves ahead of its bytes.
 const AHEAD: usize = 1024 * 1024;
 
-/// Memory for bodies that are being read or worked on.
+/// Memory for bodies that are being read or worked on, and for answers that
+/// nobody has read yet.
 #[derive(Clone)]
-pub struct Pot(Arc<Semaphore>);
+pub struct Pot { pieces: usize, open: Arc<Semaphore> }
 
 impl Pot {
     /// A pot for bodies up to `largest`. One of those always fits: a host that
     /// takes larger documents would otherwise turn them away forever.
     pub fn for_bodies(largest: usize) -> Self { Self::of(POT_BYTES.max(largest).next_multiple_of(PIECE)) }
-    pub fn of(bytes: usize) -> Self { Pot(Arc::new(Semaphore::new(bytes / PIECE))) }
+    pub fn of(bytes: usize) -> Self {
+        let pieces = bytes / PIECE;
+        Pot { pieces, open: Arc::new(Semaphore::new(pieces)) }
+    }
     /// How many bytes are free. For witnesses.
-    pub fn free(&self) -> usize { self.0.available_permits() * PIECE }
+    pub fn free(&self) -> usize { self.open.available_permits() * PIECE }
+    /// Room for an answer of this size, or none for now.
+    pub fn answer(&self, bytes: usize) -> Option<OwnedSemaphorePermit> {
+        let need = bytes.div_ceil(PIECE).min(self.pieces / ONE_ANSWER);
+        if self.open.available_permits() < need + self.pieces / LEFT_FOR_WRITES { return None; }
+        Arc::clone(&self.open).try_acquire_many_owned(need as u32).ok()
+    }
+}
+
+/// A part of an answer and its share of the pot.
+struct Part { bytes: Vec<u8>, _share: Option<OwnedSemaphorePermit> }
+
+impl AsRef<[u8]> for Part {
+    fn as_ref(&self) -> &[u8] { &self.bytes }
+}
+
+/// An answer in parts, the LAST one first. Cut from its end, so there are never
+/// more than the bytes themselves and one part.
+pub fn in_parts(mut bytes: Vec<u8>, mut share: OwnedSemaphorePermit) -> Vec<Bytes> {
+    let mut parts = Vec::with_capacity(bytes.len().div_ceil(PART));
+    while !bytes.is_empty() {
+        let part = bytes.split_off((bytes.len() - 1) / PART * PART);
+        bytes.shrink_to_fit();
+        let pieces = part.len().div_ceil(PIECE).min(share.num_permits());
+        parts.push(Bytes::from_owner(Part { bytes: part, _share: share.split(pieces) }));
+    }
+    parts
 }
 
 /// A body and its share of the pot. The share goes back when this is dropped.
@@ -168,7 +209,7 @@ where
         let Some(pot) = pot else { continue };
         let need = size.div_ceil(PIECE);
         if need > held {
-            let more = Arc::clone(&pot.0).try_acquire_many_owned((need - held) as u32)
+            let more = Arc::clone(&pot.open).try_acquire_many_owned((need - held) as u32)
                 .map_err(|_| NotRead::Busy)?;
             match &mut share {
                 Some(s) => s.merge(more),

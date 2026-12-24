@@ -18,6 +18,7 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -42,9 +43,9 @@ use crate::protokoll::{Access, Art, Zeile};
 use crate::store::StoreError;
 use crate::wege::{busy, Anfrage, Ansage, Antwort, App, Step};
 
-/// A body that is there in one piece. `http-body-util` would be a crate more
-/// for these lines.
-struct Voll(Option<Bytes>);
+/// A body that is there, its last part first. `http-body-util` would be a crate
+/// more for these lines.
+struct Voll(Vec<Bytes>);
 
 impl Body for Voll {
     type Data = Bytes;
@@ -52,8 +53,67 @@ impl Body for Voll {
     fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>)
         -> Poll<Option<Result<Frame<Bytes>, Self::Error>>>
     {
-        Poll::Ready(self.0.take().map(|b| Ok(Frame::data(b))))
+        Poll::Ready(self.0.pop().map(|b| Ok(Frame::data(b))))
     }
+}
+
+/// A wire that is given up when what waits on it is not read: while something
+/// waits, the pace of `PACE` holds. Between two answers nothing waits.
+struct Paced<I> {
+    wire: I,
+    /// When the window ends, and what has gone out in it.
+    waiting: Option<(Pin<Box<tokio::time::Sleep>>, usize)>,
+}
+
+impl<I> Paced<I> {
+    fn went(&mut self, sent: Poll<std::io::Result<usize>>, cx: &mut Context<'_>) -> Poll<std::io::Result<usize>> {
+        match sent {
+            Poll::Ready(Ok(n)) => {
+                if let Some((_, gone)) = &mut self.waiting {
+                    *gone += n;
+                    if *gone >= load::PACE.least { self.waiting = None; }
+                }
+                Poll::Ready(Ok(n))
+            }
+            Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
+            Poll::Pending => {
+                let (end, _) = self.waiting.get_or_insert_with(|| (Box::pin(tokio::time::sleep(load::PACE.window)), 0));
+                end.as_mut().poll(cx).map(|()| Err(std::io::ErrorKind::TimedOut.into()))
+            }
+        }
+    }
+}
+
+impl<I: AsyncRead + Unpin> AsyncRead for Paced<I> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, into: &mut tokio::io::ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.wire).poll_read(cx, into)
+    }
+}
+
+impl<I: AsyncWrite + Unpin> AsyncWrite for Paced<I> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
+        let sent = Pin::new(&mut self.wire).poll_write(cx, bytes);
+        self.went(sent, cx)
+    }
+    /// Passed on: without it every answer would be copied once more.
+    fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[std::io::IoSlice<'_>]) -> Poll<std::io::Result<usize>> {
+        let sent = Pin::new(&mut self.wire).poll_write_vectored(cx, bytes);
+        self.went(sent, cx)
+    }
+    fn is_write_vectored(&self) -> bool { self.wire.is_write_vectored() }
+    /// Flushed once all of it has been written: nothing waits any more.
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        let done = Pin::new(&mut self.wire).poll_flush(cx);
+        if matches!(done, Poll::Ready(Ok(()))) { self.waiting = None; }
+        done
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.wire).poll_shutdown(cx)
+    }
+}
+
+fn is_not_read(e: &(dyn std::error::Error + 'static)) -> bool {
+    e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
 }
 
 /// The running service: the decisions, and the wires somebody listens on.
@@ -89,10 +149,12 @@ impl Dienst {
         // unknown name costs what every other one costs, and nobody waits for it.
         app.store.decoy()?;
         let largest = app.max_body_bytes;
+        let proven = Pot::for_bodies(largest);
+        app.answers = Some(proven.clone());
         Ok(Arc::new(Dienst {
             draehte: Mutex::new(HashMap::new()),
             unproven: Pot::for_bodies(largest),
-            proven: Pot::for_bodies(largest),
+            proven,
             derivations: Semaphore::new(load::DERIVATIONS),
             connections: Places::of(load::CONNECTIONS, load::PER_ADDRESS),
             behind_proxy: Places::of(usize::MAX, load::PER_ADDRESS),
@@ -116,6 +178,7 @@ impl Dienst {
         // reads as part of the address, and every connection would be
         // counted as an address of its own.
         let von = peer.to_string();
+        let here = Arc::clone(&self);
         let dienen = service_fn(move |anfrage| {
             bedienen(Arc::clone(&self), anfrage, von.clone(), Arc::clone(&place))
         });
@@ -123,10 +186,13 @@ impl Dienst {
         if let Err(e) = http1::Builder::new()
             .timer(TokioTimer::new())
             .header_read_timeout(load::HEAD_WAIT)
-            .serve_connection(TokioIo::new(wire), dienen)
+            .serve_connection(TokioIo::new(Paced { wire, waiting: None }), dienen)
             .with_upgrades()
             .await
         {
+            if std::error::Error::source(&e).is_some_and(is_not_read) {
+                return (here.log)(&format!("{} INFO maer.sync answer given up from={peer} reason=it is not read", clock::stamp()));
+            }
             // A caller that simply leaves is no fault of the host.
             let text = e.to_string();
             if !text.contains("closed") && !text.contains("reset") {
@@ -318,7 +384,11 @@ fn hinaus(gab: Antwort) -> Response<Voll> {
     for (k, v) in &gab.headers {
         bau = bau.header(k.as_str(), v.as_str());
     }
-    bau.body(Voll(Some(Bytes::from(gab.body)))).expect("the answer is well formed")
+    let parts = match gab.share {
+        Some(share) => load::in_parts(gab.body, share),
+        None => vec![Bytes::from(gab.body)],
+    };
+    bau.body(Voll(parts)).expect("the answer is well formed")
 }
 
 /// The sentences for a body that broke off or was too large, by path. They
@@ -345,7 +415,7 @@ fn einfach(status: u16, (feld, satz): (&str, &str)) -> Response<Voll> {
         .status(status)
         .header("content-type", "application/json")
         .header("content-length", koerper.len().to_string())
-        .body(Voll(Some(Bytes::from(koerper))))
+        .body(Voll(vec![Bytes::from(koerper)]))
         .expect("the answer is well formed")
 }
 
@@ -437,9 +507,10 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
                 };
                 match timeout(load::WRITE_WAIT, schreibt.send(nachricht)).await {
                     Ok(Ok(())) => {}
-                    Ok(Err(_)) => break,
+                    Ok(Err(tokio_tungstenite::tungstenite::Error::Io(e))) if !is_not_read(&e) => break,
+                    Ok(Err(e)) if !matches!(e, tokio_tungstenite::tungstenite::Error::Io(_)) => break,
                     // Nothing more goes out here, a close neither.
-                    Err(_) => {
+                    _ => {
                         (log.log)(&format!("{} INFO maer.sync socket given up from={von_s} reason=nothing is read there",
                                            clock::stamp()));
                         return;
@@ -509,7 +580,7 @@ fn aufsteigen(dienst: Arc<Dienst>, anfrage: Request<Incoming>,
         .header("upgrade", "websocket")
         .header("connection", "Upgrade")
         .header("sec-websocket-accept", accept_key(&schluessel))
-        .body(Voll(None))
+        .body(Voll(vec![]))
         .expect("the answer is well formed")
 }
 
@@ -532,7 +603,7 @@ fn abgewiesener_aufstieg(code: u16) -> Response<Voll> {
     let bau = if code == crate::horcher::FAILED { Response::builder().status(500) }
               else { Response::builder().status(403) };
     bau.header("content-length", "0")
-        .body(Voll(None))
+        .body(Voll(vec![]))
         .expect("the answer is well formed")
 }
 

@@ -200,7 +200,7 @@ fn an_answer_that_was_begun_before_the_removal_shows_nothing_of_the_next_account
         operator.remove_account("anna").unwrap();
         operator.create_account("anna", "another secret").unwrap();
         assert!(operator.write("anna", "stands", b"\"of the next\"", 1, "", None, false).unwrap().0.accepted());
-        let mut found = maer_sync::wege::Antwort { status: 200, headers: vec![], body: vec![], ansagen: vec![], proves: false };
+        let mut found = maer_sync::wege::Antwort { status: 200, headers: vec![], body: vec![], ansagen: vec![], proves: false, share: None };
         found.body = app.store.current(&owner, "stands", "").unwrap().unwrap().body;
         found
     });
@@ -218,7 +218,7 @@ fn a_write_that_was_taken_stands_when_the_account_goes_right_after_it() {
     let a = h.app.for_token(&ask, |app, owner, digest| {
         assert!(app.store.write_with_token(digest, &owner, "stands", b"{}", 1, "", None, false).unwrap().unwrap().0.accepted());
         assert_eq!(operator.remove_account("anna").unwrap(), (1, 1));
-        maer_sync::wege::Antwort { status: 200, headers: vec![], body: vec![], ansagen: vec![news("anna")], proves: false }
+        maer_sync::wege::Antwort { status: 200, headers: vec![], body: vec![], ansagen: vec![news("anna")], proves: false, share: None }
     });
     assert_eq!((a.status, a.proves), (200, true));
     assert_eq!(h.plain("GET", "/v1/doc/stands", "", &token, b"").status, 401);

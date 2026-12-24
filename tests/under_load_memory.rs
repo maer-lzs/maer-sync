@@ -24,6 +24,13 @@ fn more(n: usize) {
 
 unsafe impl GlobalAlloc for Counted {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 { more(l.size()); System.alloc(l) }
+    /// Handed on, because the allocator gives the end of a large piece back where it
+    /// lies. What a process holds in the end is measured in `under_load_wire.rs`.
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        HELD.fetch_sub(l.size(), Ordering::SeqCst);
+        more(n);
+        System.realloc(p, l, n)
+    }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) { HELD.fetch_sub(l.size(), Ordering::SeqCst); System.dealloc(p, l) }
 }
 
@@ -97,6 +104,33 @@ fn what_is_counted_at_the_allocator_stays_small_and_even() {
     announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_itself();
     a_refusal_without_a_comparison_costs_what_one_with_it_costs();
     a_sealed_document_is_given_up_once_it_is_open();
+    an_answer_is_cut_without_a_second_copy_and_shrinks_as_it_goes();
+}
+
+/// Cut into its parts an answer never stands there twice, and what is gone is no
+/// longer held, neither at the allocator nor in the pot.
+fn an_answer_is_cut_without_a_second_copy_and_shrinks_as_it_goes() {
+    const SIZE: usize = 32 * 1024 * 1024 + 5;
+    let pot = Pot::of(POT_BYTES);
+    let answer: Vec<u8> = (0..SIZE).map(|n| (n % 251) as u8).collect();
+    let before = HELD.load(Ordering::SeqCst) - SIZE;
+    MOST.store(before, Ordering::SeqCst);
+    let share = pot.answer(SIZE).expect("an empty pot has room");
+    let mut parts = maer_sync::load::in_parts(answer, share);
+    let most = MOST.load(Ordering::SeqCst) - before;
+    assert!(most < SIZE + SIZE / 8, "{} bytes for {SIZE}", most);
+    assert_eq!(pot.free(), POT_BYTES / 2);
+    let (mut gone, half) = (0, SIZE / 2);
+    while gone < half {
+        let part = parts.pop().unwrap();
+        assert!(part.iter().enumerate().all(|(n, b)| *b == ((gone + n) % 251) as u8), "in its order");
+        gone += part.len();
+    }
+    let held = HELD.load(Ordering::SeqCst) - before;
+    assert!(held < SIZE - gone + SIZE / 16, "{held} bytes held, {} left to go", SIZE - gone);
+    assert!(pot.free() >= POT_BYTES / 2 + gone - SIZE / 16, "{} free", pot.free());
+    assert_eq!(parts.drain(..).map(|p| p.len()).sum::<usize>(), SIZE - gone);
+    assert_eq!(pot.free(), POT_BYTES);
 }
 
 fn announcements_without_bytes_take_no_memory_and_a_body_takes_little_more_than_itself() {

@@ -124,7 +124,7 @@ pub struct Ansage {
     pub text: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Antwort {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -133,6 +133,8 @@ pub struct Antwort {
     /// Whether this request has shown who asks: a token was taken, or a
     /// sign-in brought one. The status alone does not say it.
     pub proves: bool,
+    /// The room its body takes until it is read, if it is not small.
+    pub share: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
 impl Antwort {
@@ -154,7 +156,7 @@ fn antwort(status: u16, art: &str, body: Vec<u8>, extra: Vec<(String, String)>) 
         ("content-length".to_string(), body.len().to_string()),
     ];
     headers.extend(extra);
-    Antwort { status, headers, body, ansagen: Vec::new(), proves: false }
+    Antwort { status, headers, body, ansagen: Vec::new(), proves: false, share: None }
 }
 
 fn als_json(status: u16, wert: Value, extra: Vec<(String, String)>) -> Antwort {
@@ -205,9 +207,11 @@ fn katalog_zeile(s: &crate::katalog::Stored, delta: bool, unlesbar: &mut Vec<Str
 }
 
 /// The host is full for the moment. Nothing has been judged about the request.
-pub fn busy() -> Antwort {
+pub fn busy() -> Antwort { busy_for(BUSY_SECONDS) }
+
+fn busy_for(seconds: u64) -> Antwort {
     als_json(503, json!({ "reason": "this service is busy; ask again shortly" }),
-             vec![("retry-after".into(), BUSY_SECONDS.to_string())])
+             vec![("retry-after".into(), seconds.to_string())])
 }
 
 /// The new password of a change, or nothing when a field of it is missing or
@@ -290,6 +294,10 @@ pub struct App {
     pub listeners: Listeners,
     pub plain_ways: bool,
     pub max_body_bytes: usize,
+    /// Where large answers take their room; the transport sets it.
+    pub answers: Option<crate::load::Pot>,
+    /// How many answers found none. It spreads when their devices come back.
+    pub turned_away: u64,
     /// What there is to write since the last time. The transport takes the lines
     /// and writes them.
     pub protokoll: Vec<Zeile>,
@@ -318,6 +326,8 @@ impl App {
             listeners: Listeners::new(),
             plain_ways: true,
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+            answers: None,
+            turned_away: 0,
             protokoll: Vec::new(),
             versuche: crate::versuche::Versuche::neu(),
             vertraute_proxys: crate::versuche::vertraute_aus(None)
@@ -628,7 +638,20 @@ impl App {
             }
         }
         gab.proves = true;
-        gab
+        self.room_for(gab)
+    }
+
+    /// An answer stays in memory until it is read, so one that is not small needs
+    /// room. Without it the device asks again, when answers nobody reads have met
+    /// their end; the seconds differ, so devices turned away together come back
+    /// apart. A write that was taken is never told anything else.
+    fn room_for(&mut self, mut gab: Antwort) -> Antwort {
+        let Some(pot) = &self.answers else { return gab };
+        if gab.body.len() <= crate::load::PIECE || !gab.ansagen.is_empty() { return gab; }
+        gab.share = pot.answer(gab.body.len());
+        if gab.share.is_some() { return gab; }
+        self.turned_away = self.turned_away.wrapping_add(1);
+        Antwort { proves: true, ..busy_for(crate::load::WRITE_WAIT.as_secs() + self.turned_away % 16) }
     }
 
     fn unauthorized(&mut self, a: &Anfrage) -> Antwort {
@@ -803,6 +826,7 @@ impl App {
                 let mut aus = als_bytes(200, versiegelt, vec![]);
                 // The announcement of the inner write goes out with it.
                 aus.ansagen = gab.ansagen;
+                aus.share = gab.share;
                 aus
             }
         }
