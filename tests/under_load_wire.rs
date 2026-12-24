@@ -64,11 +64,16 @@ fn memory(r: &Running, line: &str) -> usize {
     kib * 1024
 }
 
+/// `mem_limit` of the service in `compose.yaml`, in bytes.
+fn container_limit() -> usize {
+    std::fs::read_to_string("compose.yaml").unwrap().lines()
+        .find_map(|l| l.trim().strip_prefix("mem_limit: ")).expect("the first service has a limit")
+        .strip_suffix('m').expect("in megabytes").parse::<usize>().unwrap() * 1024 * 1024
+}
+
 #[test]
 fn the_fullest_host_stays_below_the_limit_of_its_container() {
-    let limit: usize = std::fs::read_to_string("compose.yaml").unwrap().lines()
-        .find_map(|l| l.trim().strip_prefix("mem_limit: ")).expect("the first service has a limit")
-        .strip_suffix('m').expect("in megabytes").parse::<usize>().unwrap() * 1024 * 1024;
+    let limit = container_limit();
     let r = start("127.0.0.1", "127.0.0.1");
     let token = Device::new(r.at).sign_in("anna").1["token"].as_str().unwrap().to_string();
     let body = format!("{{\"a\": \"{}\"}}", "x".repeat(POT_BYTES - 1024 * 1024));
@@ -92,6 +97,32 @@ fn the_fullest_host_stays_below_the_limit_of_its_container() {
     assert!(peak < limit, "peak {} MiB, limit {} MiB", peak >> 20, limit >> 20);
     assert!(peak > 3 * POT_BYTES, "peak {} MiB: the bodies were not there at once", peak >> 20);
     eprintln!("peak with derivations: {} MiB of {} MiB", peak >> 20, limit >> 20);
+}
+
+/// Large answers nobody reads, asked for by one signed-in device over and over.
+#[test]
+fn unread_answers_keep_the_host_below_the_limit_of_its_container() {
+    let r = start("127.0.0.1", "127.0.0.1");
+    let mut d = Device::new(r.at);
+    let token = d.sign_in("anna").1["token"].as_str().unwrap().to_string();
+    let body = format!("{{\"a\": \"{}\"}}", "x".repeat(POT_BYTES - 1024 * 1024));
+    assert_eq!(d.ask("PUT", "/v1/doc/stands?scope=g1", Some(&token), body.as_bytes()).0, 200);
+    let mut unread = vec![];
+    for n in 0..8 {
+        let mut d = Device::new(r.at);
+        let frame = pack(&json!({ "method": "GET", "target": "/v1/doc/stands?scope=g1",
+            "headers": { "x-maer-format": "1", "authorization": format!("Bearer {token}") } }), b"").unwrap();
+        let sealed = d.send.encrypt_with_ad(b"", &frame).unwrap();
+        d.wire.write_all(head("POST", "/v1/session", sealed.len(), &format!("x-maer-session: {}\r\n", d.name)).as_bytes()).unwrap();
+        d.wire.write_all(&sealed).unwrap();
+        // The first byte says that the answer is there; the rest stays where it is.
+        std::io::Read::read_exact(&mut d.wire, &mut [0]).unwrap_or_else(|e| panic!("answer {n}: {e}"));
+        unread.push(d);
+    }
+    // What strangers may fill and what is derived comes on top.
+    let peak = memory(&r, "VmHWM:") + POT_BYTES + DERIVATIONS * DERIVATION_BYTES;
+    assert!(peak < container_limit(), "peak {} MiB, limit {} MiB", peak >> 20, container_limit() >> 20);
+    eprintln!("peak with unread answers: {} MiB of {} MiB", peak >> 20, container_limit() >> 20);
 }
 
 #[test]

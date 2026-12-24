@@ -783,6 +783,245 @@ fn a_host_that_takes_larger_documents_takes_one_from_either_kind() {
     });
 }
 
+// ------------------------------------------------ Answers on their way out
+
+const LARGE: usize = 1024 * 1024;
+
+impl Service {
+    async fn store(&self, scope: &str, size: usize) {
+        let r = self.connect("198.51.100.9:1").ask("PUT", &format!("/v1/doc/stands?scope={scope}"), &self.bearer(), &document(size)).await.unwrap();
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    }
+    /// Asks for a document and reads nothing of the answer.
+    async fn unread(&self, peer: &str, scope: &str) -> Caller {
+        let mut c = self.connect(peer);
+        c.begin("GET", &format!("/v1/doc/stands?scope={scope}"), &self.bearer(), 0).await;
+        settle().await;
+        c
+    }
+    /// So many unread answers that no large one has room beside them.
+    async fn fill_with_unread(&self) -> Vec<Caller> {
+        self.store("quarter", POT_BYTES / 4).await;
+        let mut held = vec![];
+        for _ in 0..3 { held.push(self.unread("198.51.100.8:1", "quarter").await); }
+        held
+    }
+}
+
+/// Read for so many seconds, so much in each.
+async fn sip(callers: &mut [Caller], bytes: usize, seconds: u64) {
+    for _ in 0..seconds {
+        sleep(Duration::from_secs(1)).await;
+        if bytes > 0 { for c in callers.iter_mut() { let _ = c.0.read_exact(&mut vec![0; bytes]).await; } }
+    }
+    settle().await;
+}
+
+/// What a second has to bring for the pace to be met exactly.
+fn a_second() -> usize { PACE.least / PACE.window.as_secs() as usize }
+
+/// Neither one that reads nothing nor one that reads a tenth less than the pace
+/// asks for keeps an answer in the memory of the host.
+#[test]
+fn an_answer_that_is_not_read_ends_with_its_connection() {
+    assert_eq!(PACE.window, WRITE_WAIT);
+    for bytes in [0, a_second() * 9 / 10] {
+        block(async {
+            let s = Service::new();
+            s.store("a", LARGE).await;
+            let mut silent = vec![];
+            for _ in 0..PER_ADDRESS { silent.push(s.unread("198.51.100.1:1000", "a").await); }
+            sip(&mut silent, bytes, WRITE_WAIT.as_secs() - 1).await;
+            assert_eq!(s.connect("198.51.100.1:1").health("").await, None, "a slow device has its time");
+            sleep(Duration::from_secs(2)).await;
+            settle().await;
+            assert_eq!(s.connect("198.51.100.1:1").health("").await, Some(200), "{bytes} a second, its places are free");
+            let log = s.log.lock().unwrap().clone();
+            let line = " INFO maer.sync answer given up from=198.51.100.1:1000 reason=it is not read";
+            assert_eq!(log.matches(line).count(), PER_ADDRESS, "{log}");
+        });
+    }
+}
+
+/// A slow line is no fault: whoever reads a tenth more than the pace asks for gets
+/// all of it, however long that takes.
+#[test]
+fn a_slow_device_that_reads_steadily_gets_a_large_answer_whole() {
+    block(async {
+        let s = Service::new();
+        s.store("a", LARGE).await;
+        let mut c = s.unread("198.51.100.1:1000", "a").await;
+        let (begin, mut got) = (Instant::now(), vec![]);
+        while !got.ends_with(b"a\"") {
+            sleep(Duration::from_secs(1)).await;
+            let mut part = vec![0; a_second() * 11 / 10];
+            let n = c.0.read(&mut part).await.unwrap();
+            assert!(n > 0, "ended after {} bytes", got.len());
+            got.extend_from_slice(&part[..n]);
+        }
+        assert!(begin.elapsed() > PACE.window * 10, "{:?}", begin.elapsed());
+        assert!(got.ends_with(&document(LARGE)));
+        assert_eq!(c.health("").await, Some(200), "the connection goes on");
+    });
+}
+
+/// The wait belongs to one answer. A connection that rests between two is not
+/// waiting, however slowly each of them was taken.
+#[test]
+fn a_wait_ends_with_its_answer_and_a_rest_is_none() {
+    block(async {
+        let s = Service::new();
+        let mut c = s.connect_over("198.51.100.1:1000", 64);
+        for round in 0..4 {
+            c.begin("GET", "/v1/health", "", 0).await;
+            sleep(WRITE_WAIT / 3).await;
+            assert_eq!(c.reply().await.map(|r| r.status), Some(200), "round {round}");
+            sleep(WRITE_WAIT * 2).await;
+        }
+    });
+}
+
+/// Answers nobody reads yet stay together below the pot of the signed-in devices.
+/// The next one is told to come back, inside a session too, and the session goes on.
+#[test]
+fn unread_answers_have_a_limit_together_and_the_next_one_comes_back() {
+    block(async {
+        let s = Service::new();
+        let held = s.fill_with_unread().await;
+        for (which, mut way) in Way::both(&s).await {
+            let token = format!("Bearer {}", s.token);
+            let headers = [("authorization", token.as_str()), ("x-maer-format", "1")];
+            let r = way.ask("GET", "/v1/doc/stands?scope=quarter", &headers, b"").await;
+            assert_eq!(r.status, 503, "{which}");
+            // Not before an unread answer has met its end.
+            let after: u64 = r.header("retry-after").unwrap_or_else(|| panic!("{which}: {}", r.head)).parse().unwrap();
+            assert!((WRITE_WAIT.as_secs()..2 * WRITE_WAIT.as_secs()).contains(&after), "{which}: {after}");
+            assert_eq!(way.ask("GET", "/v1/doc/claim?scope=none", &headers, b"").await.status, 404, "{which}: a small one goes out");
+        }
+        let mut d = s.session("198.51.100.1:2000").await;
+        assert_eq!(d.ask("GET", "/v1/doc/stands?scope=quarter", Some(&s.token), b"").await.0, 503);
+        drop(held);
+        settle().await;
+        let (status, said) = d.ask("GET", "/v1/doc/stands?scope=quarter", Some(&s.token), b"").await;
+        assert_eq!((status, said.as_str().map(str::len)), (200, Some(POT_BYTES / 4 - 2)), "whole, in the same session");
+    });
+}
+
+/// Eight devices turned away together do not come back together.
+#[test]
+fn devices_turned_away_together_come_back_apart() {
+    block(async {
+        let s = Service::new();
+        let _held = s.fill_with_unread().await;
+        let mut times = std::collections::BTreeSet::new();
+        for n in 0..8 {
+            let r = s.connect(&format!("198.51.100.{n}:1")).ask("GET", "/v1/doc/stands?scope=quarter", &s.bearer(), b"").await.unwrap();
+            assert_eq!(r.status, 503);
+            times.insert(r.header("retry-after").unwrap());
+        }
+        assert_eq!(times.len(), 8, "{times:?}");
+    });
+}
+
+/// One slow device with a huge document leaves the others their room, to read and
+/// to write, and gives its own back while it reads.
+#[test]
+fn a_huge_answer_leaves_room_for_the_others_and_gives_its_own_back_bit_by_bit() {
+    const USUAL: usize = POT_BYTES / 16;
+    block(async {
+        let s = Service::new();
+        s.store("huge", POT_BYTES - PIECE).await;
+        s.store("half", POT_BYTES / 2).await;
+        s.store("usual", USUAL).await;
+        let mut slow = [s.unread("198.51.100.8:1", "huge").await];
+        let mut d = s.session("198.51.100.1:1").await;
+        assert_eq!(d.ask("GET", "/v1/doc/stands?scope=usual", Some(&s.token), b"").await.0, 200, "a read");
+        assert_eq!(d.ask("PUT", "/v1/doc/stands?scope=other", Some(&s.token), &document(USUAL)).await.0, 200, "a write");
+        // Others that do not read either: a write still has its room.
+        let mut more = vec![];
+        for _ in 0..16 { more.push(s.unread("198.51.100.7:1", "usual").await); }
+        assert_eq!(d.ask("PUT", "/v1/doc/stands?scope=beside", Some(&s.token), &document(USUAL)).await.0, 200, "a write beside many");
+        drop(more);
+        settle().await;
+        assert_eq!(d.ask("GET", "/v1/doc/stands?scope=half", Some(&s.token), b"").await.0, 503, "no room for another huge one");
+        slow[0].0.read_exact(&mut vec![0; POT_BYTES * 7 / 8]).await.unwrap();
+        settle().await;
+        assert_eq!(d.ask("GET", "/v1/doc/stands?scope=half", Some(&s.token), b"").await.0, 200, "what is read is free");
+    });
+}
+
+/// A device that leaves in the middle of an answer gives its room back at once.
+#[test]
+fn an_answer_whose_reader_leaves_is_given_up_at_once() {
+    block(async {
+        let s = Service::new();
+        let mut held = s.fill_with_unread().await;
+        let begin = Instant::now();
+        held[0].0.read_exact(&mut vec![0; LARGE]).await.unwrap();
+        let mut c = s.connect("198.51.100.1:1");
+        assert_eq!(c.ask("GET", "/v1/doc/stands?scope=quarter", &s.bearer(), b"").await.unwrap().status, 503);
+        held.remove(0);
+        settle().await;
+        assert_eq!(c.ask("GET", "/v1/doc/stands?scope=quarter", &s.bearer(), b"").await.unwrap().status, 200);
+        assert_eq!(begin.elapsed(), Duration::ZERO);
+    });
+}
+
+/// A household after a restart: eight devices open a session at once and fetch all
+/// there is, twenty documents of four megabytes together. Nobody is turned away.
+#[test]
+fn eight_devices_that_fetch_everything_at_once_are_all_served() {
+    const EACH: usize = 4 * 1024 * 1024 / 20;
+    block(async {
+        let s = Service::new();
+        for n in 0..20 { s.store(&format!("d{n}"), EACH).await; }
+        let mut devices = vec![];
+        for n in 0..8 { devices.push(s.session(&format!("198.51.100.{n}:1")).await); }
+        for n in 0..20 {
+            for d in &mut devices {
+                let sealed = d.seal("GET", &format!("/v1/doc/stands?scope=d{n}"), Some(&s.token), b"");
+                let envelope = d.envelope();
+                d.wire.begin("POST", "/v1/session", &envelope, sealed.len()).await;
+                d.wire.0.write_all(&sealed).await.unwrap();
+            }
+            settle().await;
+            for d in &mut devices {
+                let r = d.wire.reply().await.unwrap();
+                assert_eq!(d.open(&r).0, 200, "document {n}");
+            }
+        }
+    });
+}
+
+/// What is small gets through a host whose memory for answers is taken.
+#[test]
+fn unread_answers_hold_up_nothing_that_is_small() {
+    block(async {
+        let s = Service::new();
+        let _held = s.fill_with_unread().await;
+        let mut d = s.session("198.51.100.1:1000").await;
+        let secret = json!({ "owner": "anna", "secret": SECRET, "device": "new" }).to_string();
+        assert_eq!(d.ask("POST", "/v1/token", None, secret.as_bytes()).await.0, 200, "a sign-in");
+        assert_eq!(d.ask("PUT", "/v1/doc/stands?scope=small", Some(&s.token), b"{}").await.0, 200, "a write");
+        assert_eq!(d.ask("GET", "/v1/doc/stands?scope=small", Some(&s.token), b"").await, (200, json!({})), "a read");
+    });
+}
+
+/// The largest document the host takes goes out again, though the envelope makes
+/// its answer larger than the pot.
+#[test]
+fn the_largest_document_goes_out_again() {
+    block(async {
+        let s = Service::new();
+        s.store("a", POT_BYTES).await;
+        for (which, mut way) in Way::both(&s).await {
+            let token = format!("Bearer {}", s.token);
+            let r = way.ask("GET", "/v1/doc/stands?scope=a", &[("authorization", &token), ("x-maer-format", "1")], b"").await;
+            assert_eq!((r.status, r.body.len()), (200, POT_BYTES), "{which}");
+        }
+    });
+}
+
 // ------------------------------------------------ Derivations
 
 #[test]
