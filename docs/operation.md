@@ -126,7 +126,7 @@ This version overwrites what it deletes: a dropped version of a document is
 gone from the files of the store after the next checkpoint. An older version
 only marked the space as free, so text deleted before the update may still
 stand in the file. One rewrite of the store clears it. Make a backup first,
-stop the service, and have as much free space as the store is large:
+stop the service, and have twice as much free space as the store is large:
 
     sudo systemctl stop maer-sync.service
     sudo -u <serviceuser> sqlite3 /srv/maer-sync/data/sync.sqlite 'VACUUM;'
@@ -270,7 +270,13 @@ the first put aside; the command prints the name it used.
 
 When the expected key lies beside its place, because a change was interrupted
 or somebody moved the file, `serve` and `key` name that file. Give it the name
-of the key file again; no device notices.
+of the key file again; no device notices. A kept file that cannot be read is
+named too and passed over.
+
+**A `key --new` or a first start that was killed can leave a file
+`identity.key.` followed by 32 of the characters `0-9a-f`.** It holds a private
+key that was never used. Delete it, unless `MAER_SYNC_KEY` names it. The files
+`identity.key.was-…` are something else: those were used, keep them.
 
 ### Inside a session
 

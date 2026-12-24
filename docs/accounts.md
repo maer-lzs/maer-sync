@@ -17,7 +17,10 @@ from the store's answer to that token, never from anything the caller wrote.
 **`account-remove` never writes over a backup.** Its file stands beside the
 store under the name the command prints; if that name is taken, the new one is
 counted up. The account goes only when the new file lies there and came back
-from a trial restore, and a name nobody has leaves everything as it is.
+from a trial restore, and a name nobody has leaves everything as it is. **The
+file system of the store has to know hard links**, the one step that never
+replaces another file. Without them, on FAT, exFAT and some network shares, the
+command refuses and removes nothing.
 
 **It removes only what the backup holds, also while the service runs.** When a
 device writes between the two, the backup is made anew. After five backups that

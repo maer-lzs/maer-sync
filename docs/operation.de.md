@@ -124,7 +124,7 @@ Diese Version überschreibt, was sie löscht: eine weggefallene Version eines Do
 nach dem nächsten Checkpoint aus den Dateien des Speichers verschwunden. Eine ältere
 Version gab den Platz nur frei, also kann Text, der vor dem Update gelöscht wurde, noch in
 der Datei stehen. Einmal neu geschrieben, ist der Speicher davon frei. Mach vorher eine
-Sicherung, stopp den Dienst und halt so viel Platz frei, wie der Speicher groß ist:
+Sicherung, stopp den Dienst und halt doppelt so viel Platz frei, wie der Speicher groß ist:
 
     sudo systemctl stop maer-sync.service
     sudo -u <serviceuser> sqlite3 /srv/maer-sync/data/sync.sqlite 'VACUUM;'
@@ -267,7 +267,13 @@ der erste beiseitegelegt hat; der Befehl gibt den Namen aus, den er benutzt hat.
 
 Liegt der erwartete Schlüssel neben seinem Platz, weil ein Wechsel abbrach oder jemand die
 Datei verschoben hat, nennen `serve` und `key` diese Datei. Gib ihr wieder den Namen der
-Schlüsseldatei; kein Gerät merkt etwas davon.
+Schlüsseldatei; kein Gerät merkt etwas davon. Auch eine aufbewahrte Datei, die sich nicht
+lesen lässt, wird genannt und übergangen.
+
+**Ein hart abgebrochenes `key --new` oder ein abgebrochener erster Start kann eine Datei
+`identity.key.` mit 32 der Zeichen `0-9a-f` dahinter liegen lassen.** Sie enthält einen
+privaten Schlüssel, der nie benutzt wurde. Lösch sie, außer `MAER_SYNC_KEY` nennt genau sie.
+Die Dateien `identity.key.was-…` sind etwas anderes: Die waren in Gebrauch, behalte sie.
 
 ### Innerhalb einer Sitzung
 

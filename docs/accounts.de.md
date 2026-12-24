@@ -17,7 +17,10 @@ aus der Antwort des Speichers auf dieses Token, nie aus irgendetwas, das der Auf
 **`account-remove` schreibt nie über eine Sicherung.** Ihre Datei steht neben dem
 Speicher unter dem Namen, den der Befehl ausgibt; ist er vergeben, zählt der neue
 hoch. Das Konto geht erst, wenn die neue Datei liegt und probeweise
-wiederhergestellt wurde, und ein Name, den es nicht gibt, lässt alles, wie es ist.
+wiederhergestellt wurde, und ein Name, den es nicht gibt, lässt alles, wie es ist. **Das
+Dateisystem des Speichers muss Hardlinks kennen**, den einzigen Schritt, der nie
+eine andere Datei ersetzt. Ohne sie, auf FAT, exFAT und manchen Netzlaufwerken, lehnt der
+Befehl ab und entfernt nichts.
 
 **Er entfernt nur, was die Sicherung enthält, auch bei laufendem Dienst.** Schreibt
 ein Gerät zwischen beidem, wird die Sicherung neu gemacht. Nach fünf überholten
