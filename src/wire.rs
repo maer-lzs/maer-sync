@@ -41,7 +41,7 @@ use crate::horcher::{Tat, Wort};
 use crate::load::{self, NotRead, Place, Places, Pot};
 use crate::protokoll::{Access, Art, Zeile};
 use crate::store::StoreError;
-use crate::wege::{busy, Anfrage, Ansage, Antwort, App, Step};
+use crate::wege::{busy, leer, Anfrage, Ansage, Antwort, App, Step};
 
 /// A body that is there, its last part first. `http-body-util` would be a crate
 /// more for these lines.
@@ -370,7 +370,7 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
             }).await;
             match done {
                 Ok(gab) => gab,
-                Err(_) => return Ok(einfach(500, ("reason", "the sign-in did not come to an end"))),
+                Err(_) => return Ok(hinaus(leer(500))),
             }
         }
     };

@@ -223,6 +223,10 @@ impl CopyBeside {
 /// There is no way around it on purpose: every other step could take the place
 /// of another backup.
 fn no_second_name(e: &std::io::Error) -> StoreError {
+    use std::io::ErrorKind::{PermissionDenied, Unsupported};
+    if !matches!(e.kind(), PermissionDenied | Unsupported) {
+        return StoreError::Refused(format!("the copy could not be put at its name ({e})"));
+    }
     StoreError::Refused(format!("the copy could not be given its name with a hard link, the one step that never \
 replaces another file; does the file system know hard links? ({e})"))
 }

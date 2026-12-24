@@ -168,7 +168,7 @@ fn grund(status: u16, satz: &str) -> Antwort {
 }
 
 /// An answer without a body.
-fn leer(status: u16) -> Antwort {
+pub fn leer(status: u16) -> Antwort {
     antwort(status, "application/json", Vec::new(), vec![])
 }
 

@@ -130,7 +130,7 @@ pub fn standing(found: Option<&str>, remembered: Option<&str>, place: &Path) -> 
 }
 
 /// The name of the kept key with this fingerprint. One that cannot be read is
-/// passed over: what is said without it is still true.
+/// said and passed over: it may be the one that is missing.
 fn kept_beside(place: &Path, fingerprint_of: &str) -> Option<String> {
     let folder = place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let begin = format!("{}.was-", file_name(place));
@@ -138,7 +138,8 @@ fn kept_beside(place: &Path, fingerprint_of: &str) -> Option<String> {
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| n.starts_with(&begin)).collect();
     names.sort();
-    names.into_iter().find(|n| read_key(&folder.join(n)).ok().flatten()
+    names.into_iter().find(|n| read_key(&folder.join(n))
+        .unwrap_or_else(|e| { eprintln!("a key kept from before is passed over: {}", e.0); None })
         .is_some_and(|k| fingerprint(&public_of(&k)).is_ok_and(|f| f == fingerprint_of)))
 }
 
