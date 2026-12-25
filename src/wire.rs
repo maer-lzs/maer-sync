@@ -39,7 +39,7 @@ use crate::aufstieg::accept_key;
 use crate::clock;
 use crate::horcher::{Tat, Wort};
 use crate::load::{self, NotRead, Place, Places, Pot};
-use crate::protokoll::{Access, Art, Zeile};
+use crate::protokoll::{woher, Access, Art, Zeile};
 use crate::store::StoreError;
 use crate::wege::{busy, leer, Anfrage, Ansage, Antwort, App, Step};
 
@@ -332,6 +332,7 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
         }
     };
 
+    let from = von.clone();
     let step = dienst.decide(beginn, |app| {
         // What was read past is not there to be judged. If the caller has become
         // somebody in the meantime, it asks again.
@@ -353,24 +354,27 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
         // A task of its own, so it comes to its end when the caller leaves: the
         // attempt counts as under way until `finish`.
         Step::Derive(mut parked) => {
-            let dienst = Arc::clone(&dienst);
+            let service = Arc::clone(&dienst);
             let done = tokio::spawn(async move {
                 let check = parked.check.take();
-                let turn = dienst.derivations.acquire().await;
+                let turn = service.derivations.acquire().await;
                 let checked = match check {
                     Some(c) => tokio::task::spawn_blocking(move || c.derive()).await.ok(),
                     None => None,
                 };
                 drop(turn);
-                dienst.decide(beginn, |app| {
+                service.decide(beginn, |app| {
                     let gab = app.finish(*parked, checked);
-                    dienst.ansagen_austeilen(app, &gab.ansagen);
+                    service.ansagen_austeilen(app, &gab.ansagen);
                     gab
                 })
             }).await;
             match done {
                 Ok(gab) => gab,
-                Err(_) => return Ok(hinaus(leer(500))),
+                Err(_) => {
+                    dienst.write_line(&Zeile::warnung(format!("a sign-in did not come to an end from={}", woher(Some(&from)))), beginn);
+                    return Ok(hinaus(leer(500)));
+                }
             }
         }
     };
