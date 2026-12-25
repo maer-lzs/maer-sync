@@ -31,8 +31,9 @@ jobs:
             || { echo "fetched $(git rev-parse refs/ci/kopf), expected $GITHUB_SHA" >&2; exit 1; }
           git checkout -q --detach "$GITHUB_SHA"
       # From here on code of the commit runs. The runner puts an access that may
-      # write into every step, so this one drops it before anything else: with
-      # exec, since a process above that still held it could be read from below.
+      # write into every step, so this one goes on with the five names the gate
+      # needs and nothing else, whatever the others are called: with exec, since
+      # a process above that still held them could be read from below.
       # tests/test_workflow_access.py holds every workflow to this form.
       - name: werkzeug/ci.sh
-        run: exec env -u FORGEJO_TOKEN -u GITHUB_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN bash werkzeug/ci.sh
+        run: exec env -i "PATH=$PATH" "HOME=$HOME" "CI_SHARED=$CI_SHARED" "GITHUB_RUN_ID=$GITHUB_RUN_ID" "GITHUB_RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" bash werkzeug/ci.sh

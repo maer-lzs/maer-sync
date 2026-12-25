@@ -22,12 +22,13 @@ WORKFLOW_DIRS = (".forgejo/workflows", ".gitea/workflows", ".github/workflows")
 ALLOWED = {}
 PINNED = re.compile(r".+@([0-9a-f]{40}|sha256:[0-9a-f]{64})")
 
-#: What the runner puts into the environment of every step, and what it opens.
-ACCESS = ("FORGEJO_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-
 #: The names a step that runs code of the commit keeps, and the only ones. None
 #: of them holds an access.
 KEPT = ("PATH", "HOME", "CI_SHARED", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")
+
+#: The files a program takes an access from without being told to.
+ACCESS_FILES = (".netrc", ".git-credentials", ".config/git/credentials", ".docker/config.json", ".npmrc",
+                ".cargo/credentials", ".cargo/credentials.toml")
 
 #: The one step that needs the access: it fetches the commit and runs nothing
 #: of it. Its commands are git and the shell's own, and the checkout is last.
@@ -79,7 +80,7 @@ def foreign(text, allowed=None):
     return [name for name in names if name not in allowed or not PINNED.fullmatch(name)]
 
 
-DROP = re.compile(r"exec env((?: -u [A-Z_]+)+)((?: [A-Za-z0-9_./=-]+)+)")
+KEEP = re.compile(re.escape("exec env -i " + " ".join(f'"{name}=${name}"' for name in KEPT)) + r"(?: [A-Za-z0-9_./=-]+)+")
 FETCH_COMMAND = re.compile(r"git |\[ |\|\| |[{}] ?|echo |exit ")
 
 
@@ -103,12 +104,8 @@ def _step_faults(step, carried):
             return [f"{name}: more than fetching the commit and checking it out"]
         return []
     found = []
-    drop = DROP.fullmatch(commands[0])
-    if not drop or len(commands) != 1:
-        found.append(f"{name}: does not begin and end with exec env -u")
-    missing = [a for a in ACCESS if a not in (drop.group(1).split(" -u ") if drop else [])]
-    if missing:
-        found.append(f"{name}: keeps {', '.join(missing)}")
+    if not KEEP.fullmatch(commands[0]) or len(commands) != 1:
+        found.append(f"{name}: does not begin and end with exec env -i and the names that stay")
     if carried or _reaches(step):
         found.append(f"{name}: an expression hands it an access")
     if "shell" in step:
@@ -118,7 +115,8 @@ def _step_faults(step, carried):
 
 def accesses_in(folder):
     """The files in this folder a program would take an access from."""
-    return []
+    keys = [p for p in (folder / ".ssh").glob("id_*") if p.suffix != ".pub"]
+    return [name for name in ACCESS_FILES if (folder / name).exists()] + sorted(str(p.relative_to(folder)) for p in keys)
 
 
 #: What lets a run count without a step, or leaves one out.
