@@ -30,14 +30,16 @@ step() {
     local name="$1" begin rc=0
     shift
     begin=$(date +%s)
-    timeout --kill-after=10 "$limit" "$@" > "$parts/$name.log" 2>&1 || rc=$?
+    timeout --kill-after=10 "$limit" "$@" > "$parts/$name.log" 2> "$parts/$name.aside" || rc=$?
     echo "$rc $(($(date +%s) - begin))" > "$parts/$name.result"
 }
 
-# The cases of a Rust suite. Other output can stand in front of a result on its
-# line or cut it apart, so a result is looked for anywhere, and all of them
-# together have to account for the cases the test files announced. Where they do
-# not, the count is 0, which is red, and the log says why.
+# The cases of a Rust suite, from its stdout alone: cargo names the next file on
+# stderr, and in one file with the results that can cut one apart. Output of the
+# test program itself can still stand in front of a result, so a result is
+# looked for anywhere on its line, and all of them together have to account for
+# the cases the test files announced. Where they do not, the count is 0, which is
+# red, and the log says why.
 rust_cases() {
     awk -v step="$1" '
         { line = $0
@@ -60,14 +62,15 @@ rust_cases() {
         }' "$2" 2>> "$log"
 }
 
-# The cases a step measured, after the last lines of its program. A case that
-# left itself out was not measured.
+# The cases a step measured, after the last lines of its program. unittest
+# reports on stderr, the others on stdout. A case that left itself out was not
+# measured.
 count() {
     case "$1" in
         service|fetch) rust_cases "$1" "$2" ;;
         fences) awk '/^Ran [0-9]+ tests? in / { n = $2 }
                      /^OK( \(.*\))?$/ { read = 1; if (sub(/.*skipped=/, "")) n -= $0 + 0 }
-                     END { print read ? n + 0 : 0 }' "$2" ;;
+                     END { print read ? n + 0 : 0 }' "${2%.log}.aside" ;;
         hooks|gate) awk '/^cases: [0-9]+, failures: 0$/ { n = $2 } END { print n + 0 }' "$2" ;;
     esac
 }
@@ -84,8 +87,8 @@ wait
 
 rc=0
 all=0
-cat "$parts"/{service,fetch,fences,hooks}.log > "$log" || rc=1
-cat "$parts/gate.log" > "$log.gate" || rc=1
+cat "$parts"/{service,fetch,fences,hooks}.{log,aside} > "$log" || rc=1
+cat "$parts"/gate.{log,aside} > "$log.gate" || rc=1
 for name in service fetch fences hooks gate; do
     # A step without a result was not measured, and that is not green.
     read -r code seconds < "$parts/$name.result" || { code=125; seconds=0; }
