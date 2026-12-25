@@ -174,10 +174,16 @@ impl CopyBeside {
 
     /// Take the place of what lies at the target, in one step: until then the old
     /// file is whole. For a copy that came back fitting, over the backup before it,
-    /// and for nothing else.
+    /// and for nothing else: the name comes from the operator, and beside the store
+    /// lies the key of the service, which is in no backup.
     pub fn put_in_place(self) -> Result<(), StoreError> {
-        self.put(|c| std::fs::rename(&c.beside, &c.target))
-            .map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))
+        let failed = |why: String| StoreError::Refused(format!("unable to put the copy in place: {why}"));
+        let stays = |why: &str| failed(format!("{} {why} and stays as it is; name another file", self.target));
+        match gives_way(&self.target) {
+            Ok(true) => self.put(|c| std::fs::rename(&c.beside, &c.target)).map_err(|e| failed(e.to_string())),
+            Ok(false) => Err(stays("is neither a database nor empty")),
+            Err(e) => Err(stays(&format!("cannot be read ({e})"))),
+        }
     }
 
     /// The same, but never over anything. False when something lies there: then
@@ -217,6 +223,26 @@ impl CopyBeside {
         (self.link)(&self.beside, name)?;
         let _ = std::fs::remove_file(&self.beside);
         Ok(())
+    }
+}
+
+/// Whether a backup may take this place: nothing lies there, an empty file, or
+/// one that begins as every SQLite database does. Only the beginning is read: a
+/// backup that broke further on must not hold up every one after it.
+fn gives_way(path: &str) -> std::io::Result<bool> {
+    use std::io::{ErrorKind, Read};
+    let there = match std::fs::metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(true),
+        there => there?,
+    };
+    // Opening a pipe would wait for somebody who writes to it.
+    if !there.is_file() { return Ok(false); }
+    if there.len() == 0 { return Ok(true); }
+    let mut begins = [0; 16];
+    match std::fs::File::open(path)?.read_exact(&mut begins) {
+        Ok(()) => Ok(&begins == b"SQLite format 3\0"),
+        Err(e) if e.kind() == ErrorKind::UnexpectedEof => Ok(false),
+        Err(e) => Err(e),
     }
 }
 

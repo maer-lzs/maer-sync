@@ -285,8 +285,11 @@ a restore would, compares every document by size, and exits 0 only when the
 copy came back fitting. Schedule it and alarm on the exit code: **a backup
 that was never opened is a file, not a backup.** The copy takes the name you
 gave only after it came back fitting, so a backup that already lies there
-stays when the new one fails. A path that holds no store ends in exit 2, and
-nothing is made there.
+stays when the new one fails. It takes the place of a database or of an empty
+file and of nothing else: told the name of the key file, it exits 1 and the key
+stays. The same holds for an older backup that is damaged at its beginning; move
+it away first. A path that holds no store ends in exit 2, and nothing is made
+there.
 
 **A store with nothing in it does not back up as fitting.** It says
 

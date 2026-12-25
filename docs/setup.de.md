@@ -301,8 +301,11 @@ Größe und endet nur dann mit 0, wenn die Kopie passend zurückkam. Plan es ein
 und alarmier auf den Exit-Code: **eine Sicherung, die nie geöffnet wurde, ist
 eine Datei, keine Sicherung.** Die Kopie bekommt den angegebenen Namen erst,
 wenn sie passend zurückkam; eine Sicherung, die dort schon liegt, bleibt also,
-wenn die neue scheitert. Ein Pfad ohne Speicher endet mit Exit-Code 2, und dort
-entsteht nichts.
+wenn die neue scheitert. Ersetzt wird nur eine Datenbank oder eine leere Datei,
+sonst nichts: Nennst du die Schlüsseldatei, endet der Befehl mit 1, und der
+Schlüssel bleibt. Dasselbe gilt für eine alte Sicherung, die an ihrem Anfang
+beschädigt ist; leg sie vorher beiseite. Ein Pfad ohne Speicher endet mit
+Exit-Code 2, und dort entsteht nichts.
 
 **Ein Speicher, in dem nichts liegt, sichert nicht als passend.** Er sagt
 
