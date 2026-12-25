@@ -165,7 +165,7 @@ build carries the request log:
 A build from `v0.2.0` or later contains that string, an older one does not.
 This is a workaround, not a feature, and it is listed here because the
 alternative, extending `/v1/health`, is forbidden by the contract: that route
-answers a status and nothing else.
+answers 200 with `{"ok":true}` and says nothing else.
 
 ## Operation
 

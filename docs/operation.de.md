@@ -163,7 +163,7 @@ Build das Anfrage-Log mitbringt:
 Ein Build ab `v0.2.0` enthält diese Zeichenkette, ein älterer nicht.
 Das ist ein Behelf, keine Funktion, und er steht hier, weil die
 Alternative, `/v1/health` zu erweitern, vom Vertrag verboten ist: dieser Weg
-antwortet mit einem Status und mit nichts sonst.
+antwortet mit 200 und `{"ok":true}` und sagt sonst nichts.
 
 ## Betrieb
 
