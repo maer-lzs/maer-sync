@@ -71,20 +71,19 @@ fn container_limit() -> usize {
         .strip_suffix('m').expect("in megabytes").parse::<usize>().unwrap() * 1024 * 1024
 }
 
-#[test]
-fn the_fullest_host_stays_below_the_limit_of_its_container() {
-    let limit = container_limit();
+/// The peak of a fresh service that gets this document twice at the same time,
+/// one in each pot, with the derivations in full: whether they met the peak is
+/// chance.
+fn two_at_once(body: &str) -> usize {
     let r = start("127.0.0.1", "127.0.0.1");
     let token = Device::new(r.at).sign_in("anna").1["token"].as_str().unwrap().to_string();
-    let body = format!("{{\"a\": \"{}\"}}", "x".repeat(POT_BYTES - 1024 * 1024));
-
-    // One body in each pot, both all but there.
     let mut signed_in = Device::new(r.at);
     signed_in.ask("GET", "/v1/doc/claim", Some(&token), b"");
     let mut writes: Vec<(Device, Vec<u8>)> = [(signed_in, "g1"), (Device::new(r.at), "g2")].into_iter()
         .map(|(mut d, scope)| { let rest = d.begin_write(scope, &token, body.as_bytes()); (d, rest) }).collect();
+    // Both all but there.
     let end = Instant::now() + PATIENCE;
-    while memory(&r, "VmRSS:") < 2 * (POT_BYTES - 1024 * 1024) {
+    while memory(&r, "VmRSS:") < 2 * (body.len() - 1024 * 1024) {
         assert!(Instant::now() < end, "the bodies did not arrive");
         std::thread::yield_now();
     }
@@ -92,11 +91,71 @@ fn the_fullest_host_stays_below_the_limit_of_its_container() {
     for (d, _) in &mut writes {
         assert_eq!(reply(&mut d.wire).expect("an answer").status, 200);
     }
-    // The derivations are added in full: whether they met the peak is chance.
-    let peak = memory(&r, "VmHWM:") + DERIVATIONS * DERIVATION_BYTES;
+    memory(&r, "VmHWM:") + DERIVATIONS * DERIVATION_BYTES
+}
+
+#[test]
+fn the_fullest_host_stays_below_the_limit_of_its_container() {
+    let limit = container_limit();
+    let peak = two_at_once(&format!("{{\"a\": \"{}\"}}", "x".repeat(POT_BYTES - 1024 * 1024)));
     assert!(peak < limit, "peak {} MiB, limit {} MiB", peak >> 20, limit >> 20);
     assert!(peak > 3 * POT_BYTES, "peak {} MiB: the bodies were not there at once", peak >> 20);
     eprintln!("peak with derivations: {} MiB of {} MiB", peak >> 20, limit >> 20);
+}
+
+/// Documents of this many bytes that are nothing but small values. Built as a
+/// value, each of them takes many times its own length.
+fn small_values(bytes: usize) -> [(&'static str, String); 3] {
+    [("numbers", "0"), ("empty objects", "{}"), ("objects of one key", "{\"\":0}")].map(|(name, one)| {
+        let more = format!(",{one}");
+        (name, format!("[{one}{}]", more.repeat((bytes - one.len() - 2) / more.len())))
+    })
+}
+
+/// How far a write of this document lifts the memory of a fresh service.
+fn lifted_by(body: &str, sealed: bool) -> usize {
+    let r = start("127.0.0.1", "127.0.0.1");
+    let mut d = Device::new(r.at);
+    let token = d.sign_in("anna").1["token"].as_str().unwrap().to_string();
+    let before = memory(&r, "VmHWM:");
+    let way = "/v1/doc/stands?scope=g1";
+    let status = if sealed { d.ask("PUT", way, Some(&token), body.as_bytes()).0 } else {
+        let bearer = format!("Bearer {token}");
+        let shown = format!("authorization: {bearer}\r\nx-maer-format: 1\r\n");
+        ask(&mut connect(r.at), "PUT", way, &shown, body.as_bytes()).unwrap().status
+    };
+    assert_eq!(status, 200);
+    memory(&r, "VmHWM:") - before
+}
+
+const SMALL: usize = 8 * 1024 * 1024;
+
+/// The small documents come first: a service that builds the value stops there
+/// and does not fill the host with the large ones.
+#[test]
+fn a_document_of_small_values_takes_no_more_memory_than_a_text() {
+    for (name, body) in small_values(SMALL) {
+        for sealed in [true, false] {
+            let lifted = lifted_by(&body, sealed);
+            assert!(lifted < 4 * SMALL, "{name}, sealed {sealed}: {} MiB for {} MiB", lifted >> 20, SMALL >> 20);
+        }
+    }
+    let large = POT_BYTES - 1024 * 1024;
+    let text = lifted_by(&format!("\"{}\"", "x".repeat(large - 2)), true);
+    for (name, body) in small_values(large) {
+        let lifted = lifted_by(&body, true);
+        assert!(lifted < text + text / 8, "{name}: {} MiB, a text {} MiB", lifted >> 20, text >> 20);
+    }
+}
+
+#[test]
+fn two_documents_of_small_values_at_once_stay_below_the_limit_of_the_container() {
+    for ((name, small), (_, body)) in small_values(SMALL).into_iter().zip(small_values(POT_BYTES - 1024 * 1024)) {
+        let lifted = lifted_by(&small, true);
+        assert!(lifted < 4 * SMALL, "{name}: {} MiB for {} MiB", lifted >> 20, SMALL >> 20);
+        let peak = two_at_once(&body);
+        assert!(peak < container_limit(), "{name}: peak {} MiB, limit {} MiB", peak >> 20, container_limit() >> 20);
+    }
 }
 
 /// Large answers nobody reads, asked for by one signed-in device over and over.

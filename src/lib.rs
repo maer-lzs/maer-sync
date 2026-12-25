@@ -7,7 +7,7 @@
 //! that carries it (`wire.rs`).
 //!
 //! Rules without a file, a socket or a clock: `admission`, `formats`, `frames`,
-//! `handshake`, `identity`, `listeners`, `paths`, `restore`, `sessions`,
+//! `handshake`, `identity`, `listeners`, `paths`, `readable`, `restore`, `sessions`,
 //! `versions`, `versuche` and `writes`. The modules named like a rule with a
 //! state behind it add what a rule cannot be: the store, the sessions with
 //! their keys, the key file, the commands.
@@ -29,6 +29,7 @@ pub mod listeners;
 pub mod load;
 pub mod paths;
 pub mod protokoll;
+pub mod readable;
 pub mod restore;
 pub mod sessions;
 pub mod settings;

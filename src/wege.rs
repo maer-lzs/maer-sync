@@ -1034,7 +1034,7 @@ every other sign-in of this owner is withdrawn", field(&owner), field(&device)))
         // What the service cannot read never replaces what it holds. An EMPTY body is
         // no broken document: that is the empty state, and the store has a sentence of
         // its own for it.
-        if !a.body.is_empty() && serde_json::from_slice::<Value>(&a.body).is_err() {
+        if !a.body.is_empty() && !crate::readable::is_document(&a.body) {
             self.protokoll.push(Zeile::warnung(format!(
                 "unreadable write {written} bytes={}", a.body.len())));
             return grund(400, "the write is not readable as a document");
