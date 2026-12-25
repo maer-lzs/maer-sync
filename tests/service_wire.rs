@@ -354,3 +354,19 @@ fn a_removal_beside_the_running_service_keeps_what_a_device_writes_and_ends_its_
     close(&mut clear, &mut |_| unreachable!("a socket in the clear"));
     close(&mut sealed, &mut |b| String::from_utf8(receive.decrypt_with_ad(b"", b).unwrap()).unwrap());
 }
+
+#[test]
+fn a_backup_told_to_the_key_file_leaves_the_running_service_its_key() {
+    let r = start("127.0.0.1", "127.0.0.1");
+    r.token("anna");
+    let mut d = Device::new(r.at);
+    let token = d.sign_in("anna").1["token"].as_str().unwrap().to_string();
+    assert_eq!(d.ask("PUT", "/v1/doc/stands?scope=g1", Some(&token), b"{}").0, 200);
+    let key = r.dir.join("identity.key");
+    let before = std::fs::read(&key).unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_maer-sync")).arg("backup").arg(&key)
+        .env("MAER_SYNC_DB", r.dir.join("s.sqlite")).output().unwrap();
+    assert_eq!(o.status.code(), Some(1), "{o:?}");
+    assert!(std::fs::read(&key).unwrap() == before, "the key was replaced");
+    assert_eq!(Device::new(r.at).sign_in("anna").0, 200);
+}

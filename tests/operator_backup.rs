@@ -1222,3 +1222,79 @@ fn a_backup_never_takes_the_place_of_the_store_itself() {
     assert_eq!(left, Vec::<String>::new(), "no working file is left");
     assert_eq!(p.run(&["backup", "store.sqlite-copy"]).status.code(), Some(0), "a name of its own beside it is fine");
 }
+
+/// All files in the folder of the store that a copy was being written to.
+fn working_files(p: &Place) -> Vec<String> {
+    [p.0.clone(), p.0.join("copies")].iter().flat_map(|d| std::fs::read_dir(d).unwrap())
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("im-entstehen")).collect()
+}
+
+/// The key of the service is what every device holds on to, and it is in no
+/// backup. A slip in the name of the target must not cost it, nor any other file
+/// that is no backup.
+#[test]
+fn a_backup_takes_the_place_of_no_file_that_is_neither_a_database_nor_empty() {
+    let (p, _) = Place::with_good_backup();
+    assert!(p.run(&["key", "--new"]).status.success());
+    let key = std::fs::read(p.0.join("identity.key")).unwrap();
+    std::fs::write(p.0.join("identity.key.kept"), &key).unwrap();
+    std::fs::write(p.0.join("notes.txt"), "written by hand\n".repeat(20)).unwrap();
+    std::fs::write(p.0.join("short"), "SQLite form").unwrap();
+    std::os::unix::fs::symlink(p.0.join("identity.key"), p.0.join("link.sqlite")).unwrap();
+    let mut broken = std::fs::read(p.copy()).unwrap();
+    broken[..16].fill(0);
+    std::fs::write(p.0.join("broken.sqlite"), broken).unwrap();
+    let who = said(&p.run(&["key"]));
+    for target in ["identity.key", "./identity.key", "identity.key.kept", "notes.txt", "short", "link.sqlite", "broken.sqlite"] {
+        let before = std::fs::read(p.0.join(target)).unwrap();
+        let o = p.run(&["backup", target]);
+        assert_eq!(o.status.code(), Some(1), "{target}: {}", said(&o));
+        assert!(said(&o).contains(&format!("{target} is neither a database nor empty")), "{target}: {}", said(&o));
+        assert!(std::fs::read(p.0.join(target)).unwrap() == before, "{target}: it was replaced");
+        assert_eq!(working_files(&p), Vec::<String>::new(), "{target}");
+    }
+    assert!(std::fs::symlink_metadata(p.0.join("link.sqlite")).unwrap().is_symlink());
+    assert_eq!(said(&p.run(&["key"])), who, "the service is who it was");
+}
+
+/// Reading a pipe nobody writes to would never end.
+#[test]
+fn a_backup_to_what_is_no_file_is_refused_and_does_not_wait() {
+    let (p, _) = Place::with_good_backup();
+    let pipe = p.0.join("pipe");
+    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    std::fs::create_dir(p.0.join("folder")).unwrap();
+    for target in ["pipe", "folder"] {
+        let o = p.run(&["backup", target]);
+        assert_eq!(o.status.code(), Some(1), "{target}: {}", said(&o));
+        assert!(said(&o).contains(&format!("{target} is neither a database nor empty")), "{target}: {}", said(&o));
+    }
+    use std::os::unix::fs::FileTypeExt;
+    assert!(std::fs::metadata(&pipe).unwrap().file_type().is_fifo(), "the pipe was replaced");
+}
+
+#[test]
+fn a_file_somebody_lays_down_during_the_backup_stays_theirs() {
+    let (p, _) = Place::with_good_backup();
+    let s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let v = maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut |at| {
+        if at == Moment::BackedUp { std::fs::write(p.copy(), "a key of another run").unwrap(); }
+    });
+    assert!(!v.passed(), "{}", v.reason);
+    assert_eq!(std::fs::read(p.copy()).unwrap(), b"a key of another run");
+    assert_eq!(p.beside_the_copy(), ["copy.sqlite"], "no working file is left");
+}
+
+/// A backup that broke must not hold up every one after it.
+#[test]
+fn an_empty_file_and_a_backup_that_was_cut_off_give_way() {
+    let (p, good) = Place::with_good_backup();
+    for (what, old) in [("empty", &b""[..]), ("cut off", &good[..good.len() / 2])] {
+        std::fs::write(p.copy(), old).unwrap();
+        let o = p.backup();
+        assert_eq!(o.status.code(), Some(0), "{what}: {}", said(&o));
+        let back = Store::open_reading(p.copy().to_str().unwrap()).unwrap();
+        assert_eq!(back.sizes().unwrap().len(), 1, "{what}");
+    }
+}
