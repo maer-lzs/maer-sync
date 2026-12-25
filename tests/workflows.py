@@ -25,6 +25,10 @@ PINNED = re.compile(r".+@([0-9a-f]{40}|sha256:[0-9a-f]{64})")
 #: What the runner puts into the environment of every step, and what it opens.
 ACCESS = ("FORGEJO_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 
+#: The names a step that runs code of the commit keeps, and the only ones. None
+#: of them holds an access.
+KEPT = ("PATH", "HOME", "CI_SHARED", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")
+
 #: The one step that needs the access: it fetches the commit and runs nothing
 #: of it. Its commands are git and the shell's own, and the checkout is last.
 FETCH_STEP = "fetch the commit"
@@ -110,6 +114,11 @@ def _step_faults(step, carried):
     if "shell" in step:
         found.append(f"{name}: a shell of its own")
     return found
+
+
+def accesses_in(folder):
+    """The files in this folder a program would take an access from."""
+    return []
 
 
 #: What lets a run count without a step, or leaves one out.

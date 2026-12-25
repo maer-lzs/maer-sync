@@ -56,7 +56,8 @@ class NoForeignBuildingBlock(unittest.TestCase):
     def test_a_block_beside_a_text_value_is_found(self):
         for step in ("- if: >-\n    true\n  uses: a/b@v1", "- name: |\n    x\n  uses: a/b@v1", "- env: |\n  uses: a/b@v1",
                      "- name: x  # options: |\n  uses: a/b@v1", "- name: arrow :>\n  uses: a/b@v1",
-                     "- name: x\n    goes on\n  uses: a/b@v1", "- run: |\n    uses: z/z@v9\n- uses: a/b@v1"):
+                     "- name: x\n    goes on\n  uses: a/b@v1", "- run: |\n    uses: z/z@v9\n- uses: a/b@v1",
+                     "- run: echo }\n- { name: x,\n    uses:\n      a/b@v1 }", "- run: echo ]\n- { name: x,\n    uses:\n      a/b@v1 }"):
             with self.subTest(step=step):
                 self.assertEqual(["a/b@v1"], workflows.foreign(steps(step)))
 

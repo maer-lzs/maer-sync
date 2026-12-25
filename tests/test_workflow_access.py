@@ -20,7 +20,7 @@ import unittest
 from tests import workflows, workflow_yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DROP = "exec env " + " ".join(f"-u {name}" for name in workflows.ACCESS)
+DROP = "exec env -i " + " ".join(f'"{name}=${name}"' for name in workflows.KEPT)
 FETCH = '- name: fetch the commit\n  env:\n    V: "token ${{ github.token }}"\n  run: |\n    git init -q .\n    git checkout -q x\n'
 GATE = f"- name: gate\n  run: {DROP} bash werkzeug/ci.sh\n"
 
@@ -41,23 +41,34 @@ class TheFence(unittest.TestCase):
     def test_a_step_that_fetches_and_one_that_drops_the_access_pass(self):
         self.assertEqual([], workflows.access_faults(workflow(FETCH + GATE)))
 
-    def test_the_names_of_the_access_are_the_ones_the_runner_gives(self):
-        self.assertEqual({"FORGEJO_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"},
-                         set(workflows.ACCESS))
+    def test_the_names_that_stay_are_these_and_no_other(self):
+        self.assertEqual({"PATH", "HOME", "CI_SHARED", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"}, set(workflows.KEPT))
 
     def test_a_comment_in_a_step_and_a_step_without_a_command_change_nothing(self):
         commented = f"- name: gate\n  run: |\n    # the gate\n\n    {DROP} bash werkzeug/ci.sh\n"
         self.assertEqual([], workflows.access_faults(workflow(FETCH + commented)))
         self.assertEqual([], workflows.access_faults(workflow("- uses: a/b@v1\n")), "the other fence names it")
 
-    def test_every_access_has_to_be_dropped(self):
-        for name in workflows.ACCESS:
-            with self.subTest(name=name):
-                self.assertEqual([f"gate: keeps {name}"],
-                                 workflows.access_faults(workflow(FETCH + GATE.replace(f" -u {name}", ""))))
+    def test_a_step_names_what_stays_and_nothing_else(self):
+        # What goes is named by nobody: a list of it misses the next name.
+        four = ("FORGEJO_TOKEN", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        drops = {"four names taken away": "exec env " + " ".join(f"-u {name}" for name in four),
+                 "every name with an ending taken away": "exec env $(env | sed -n 's/^\\([^= ]*_TOKEN\\)=.*/-u \\1/p')",
+                 "nothing taken away": DROP.replace("env -i ", "env "),
+                 "a name more": DROP + ' "X_KEY=$X_KEY"',
+                 "a name twice": DROP + ' "HOME=$HOME"',
+                 "a name less": DROP.replace(' "HOME=$HOME"', ""),
+                 "another value under a name": DROP.replace("=$HOME", "=$X_KEY"),
+                 "a command as the value": DROP.replace("=$HOME", "=$(env)"),
+                 "a value of the workflow": DROP.replace("=$HOME", "=${{ github.token }}"),
+                 "without quotes": DROP.replace('"', "")}
+        for what, drop in drops.items():
+            with self.subTest(what=what):
+                self.assertIn("gate: does not begin and end with exec env -i and the names that stay",
+                              workflows.access_faults(workflow(FETCH + f"- name: gate\n  run: |\n    {drop} bash werkzeug/ci.sh\n")))
 
     def test_a_step_that_keeps_a_way_to_the_access_is_named(self):
-        frame, handed = "does not begin and end with exec env -u", "an expression hands it an access"
+        frame, handed = "does not begin and end with exec env -i and the names that stay", "an expression hands it an access"
         fetch = "more than fetching the commit and checking it out"
         steps = {"the gate without the drop": ("- name: gate\n  run: bash werkzeug/ci.sh\n", frame),
                  "something before the drop": (f"- name: gate\n  run: |\n    bash werkzeug/a.sh\n    {DROP} bash werkzeug/ci.sh\n", frame),
@@ -93,6 +104,36 @@ class TheFence(unittest.TestCase):
         for steps in ("a", "[]", "[a]", "{a: b}"):
             with self.subTest(steps=steps):
                 self.assertEqual(["a: no steps to read"], workflows.access_faults(f"jobs:\n  a:\n    steps: {steps}\n"))
+
+
+class TheFoldersThatStay(unittest.TestCase):
+    """HOME and CI_SHARED name folders, and a program takes an access from a
+    file as well as from its environment."""
+
+    FILES = (".netrc", ".git-credentials", ".config/git/credentials", ".docker/config.json", ".npmrc", ".cargo/credentials.toml",
+             ".ssh/id_ed25519")
+
+    def test_a_file_that_holds_an_access_is_named(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work)
+            for name in (".bashrc", ".config/git/ignore", ".docker/a", ".ssh/known_hosts", "lauf-1-1/x"):
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text("x", encoding="utf-8")
+            self.assertEqual([], workflows.accesses_in(folder))
+            for name in self.FILES:
+                with self.subTest(name=name):
+                    (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                    (folder / name).write_text("x", encoding="utf-8")
+                    self.assertEqual([name], workflows.accesses_in(folder))
+                    (folder / name).unlink()
+
+    def test_the_folders_of_a_run_hold_none(self):
+        if not os.environ.get("GITHUB_RUN_ID"):
+            self.skipTest("no run of the CI, and the folders of a desk are not its folders")
+        for folder in (os.environ["HOME"], os.environ.get("CI_SHARED") or "/arbeit"):
+            with self.subTest(folder=folder):
+                self.assertTrue(os.path.isdir(folder), "nothing was read")
+                self.assertEqual([], workflows.accesses_in(pathlib.Path(folder)))
 
 
 class TheTrigger(unittest.TestCase):
@@ -133,12 +174,19 @@ class TheStepOfThisRepository(unittest.TestCase):
     """The step that runs the gate, as the workflow has it, against a gate that
     writes down what it can reach."""
 
-    GATE = ('#!/bin/bash\nenv > "$SEEN"\np=$PPID\n'
-            'while [ "$p" -gt 1 ] && [ "$p" != "$STOP" ]; do tr "\\0" "\\n" < "/proc/$p/environ" >> "$SEEN"\n'
+    #: What a runner gives a step today, what it may give some day, and what is
+    #: no name for a shell.
+    GIVEN = ("FORGEJO_TOKEN", "GITHUB_TOKEN", "GITEA_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+             "ACTIONS_CACHE_URL", "ACTIONS_RESULTS_URL", "ACTIONS_RUNTIME_URL", "ACTIONS_ID_TOKEN_REQUEST_URL",
+             "A_NAME_TO_COME", "X_KEY", "X_SECRET", "_TOKEN", "small", "NO-NAME.FOR A SHELL")
+    #: What bash sets by itself.
+    OF_BASH = {"PWD", "OLDPWD", "SHLVL", "_"}
+    GATE = ('#!/bin/bash\nenv -0 > "$SEEN"\np=$PPID\n'
+            'while [ "$p" -gt 1 ] && [ "$p" != "$STOP" ]; do cat "/proc/$p/environ" >> "$SEEN"\n'
             'read -r _ _ _ p _ < "/proc/$p/stat"; done\n'
             'echo "the log" > "$1"; echo "the other log" > "$1.gate"; echo "$0"; exit "${RC:-0}"\n')
 
-    def run_step(self, **more):
+    def run_step(self, rc=0, **more):
         if not pathlib.Path("/proc/self/environ").exists():
             self.skipTest("no /proc here, so what a process reaches cannot be asked")
         jobs = workflow_yaml.read((ROOT / ".forgejo/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
@@ -150,21 +198,27 @@ class TheStepOfThisRepository(unittest.TestCase):
         (tree / ".git").mkdir()
         shared.mkdir()
         shutil.copy(ROOT / "werkzeug" / "ci.sh", tree / "werkzeug")
-        (tree / "werkzeug" / "tor.sh").write_text(self.GATE, encoding="utf-8")
+        # The gate of this witness is told by its text, for of the environment
+        # only the names that stay arrive.
+        told = f"SEEN='{seen}'\nSTOP={os.getpid()}\nRC={rc}\n"
+        (tree / "werkzeug" / "tor.sh").write_text(self.GATE.replace("\n", "\n" + told, 1), encoding="utf-8")
         (tree / "werkzeug" / "tor.sh").chmod(0o755)
         script = pathlib.Path(work.name) / "1.sh"
         script.write_text(step["run"], encoding="utf-8")
-        env = {**os.environ, "SEEN": str(seen), "STOP": str(os.getpid()), "CI_SHARED": str(shared),
-               "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", **more}
-        env.update((name, "reach-" + name) for name in workflows.ACCESS)
+        env = {**os.environ, "CI_SHARED": str(shared), "GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1", **more}
+        env.update((name, "reach-" + name) for name in self.GIVEN)
+        env["OF_TWO_LINES"] = "one\nX_KEY=reach-the second"
         done = subprocess.run(["bash", "-e", str(script)], cwd=tree, env=env, capture_output=True, text=True)
         return done, seen.read_text(encoding="utf-8", errors="replace") if seen.exists() else "", list(shared.iterdir())
 
     def test_the_gate_reaches_no_access_in_itself_or_above(self):
         done, seen, _ = self.run_step()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("GITHUB_RUN_ID=7", seen, "the gate wrote down nothing")
-        self.assertEqual([name for name in workflows.ACCESS if "reach-" + name in seen], [])
+        self.assertIn("GITHUB_RUN_ID=7\0", seen, "the gate wrote down nothing")
+        names = {entry.partition("=")[0] for entry in seen.split("\0") if entry}
+        self.assertEqual(set(workflows.KEPT), names - self.OF_BASH)
+        # Without the text: what is wrong here would stand in the log.
+        self.assertFalse("reach-" in seen, "an access arrived")
 
     def test_a_commit_that_cannot_be_copied_is_not_measured(self):
         done, seen, _ = self.run_step(CI_SHARED="/nowhere")
@@ -222,7 +276,7 @@ class TheStepOfThisRepository(unittest.TestCase):
     def test_the_step_shows_both_logs_hands_on_the_result_and_cleans_up(self):
         for code in (0, 1):
             with self.subTest(code=code):
-                done, _, left = self.run_step(RC=str(code))
+                done, _, left = self.run_step(rc=code)
                 self.assertEqual(done.returncode, code)
                 self.assertIn("the log\nthe other log\n", done.stdout)
                 self.assertIn("shared/lauf-7-1", done.stdout, "the gate runs in the folder the build sees too")
