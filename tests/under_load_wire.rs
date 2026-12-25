@@ -125,6 +125,45 @@ fn unread_answers_keep_the_host_below_the_limit_of_its_container() {
     eprintln!("peak with unread answers: {} MiB of {} MiB", peak >> 20, container_limit() >> 20);
 }
 
+/// Bytes that lie in the system between the service and a device that does not
+/// read: written and not yet arrived, and arrived and not yet read.
+fn in_the_system(r: &Running, device: &TcpStream) -> usize {
+    let (service, device) = (r.at.port(), device.local_addr().unwrap().port());
+    let table = std::fs::read_to_string(format!("/proc/{}/net/tcp", r.child.id())).unwrap();
+    let port = |address: &str| u16::from_str_radix(address.rsplit(':').next().unwrap(), 16).unwrap();
+    table.lines().skip(1).map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let (sent, arrived) = f[4].split_once(':').unwrap();
+        match (port(f[1]), port(f[2])) {
+            (from, to) if (from, to) == (service, device) => usize::from_str_radix(sent, 16).unwrap(),
+            (from, to) if (from, to) == (device, service) => usize::from_str_radix(arrived, 16).unwrap(),
+            _ => 0,
+        }
+    }).sum()
+}
+
+/// Whether every thread of the service waits for something.
+fn rests(r: &Running) -> bool {
+    std::fs::read_dir(format!("/proc/{}/task", r.child.id())).unwrap().all(|t| {
+        // A thread that has ended meanwhile does nothing either.
+        std::fs::read_to_string(t.unwrap().path().join("stat")).map_or(true, |s| s.rsplit(") ").next().unwrap().starts_with('S'))
+    })
+}
+
+/// The service has written what the system took: something lies there, it grows
+/// no more, and no thread of the service is at work.
+fn until_the_system_takes_no_more(r: &Running, device: &TcpStream) {
+    let end = Instant::now() + PATIENCE;
+    let mut before = 0;
+    loop {
+        let now = in_the_system(r, device);
+        if now > 0 && now == before && rests(r) { return; }
+        before = now;
+        assert!(Instant::now() < end, "the system still takes: {now} bytes");
+        std::thread::yield_now();
+    }
+}
+
 /// What the system takes from the service for a device that does not read is out
 /// of sight of every limit here, so it stays small: the room of unread answers is
 /// taken by them and not by what is left of them.
@@ -146,8 +185,7 @@ fn the_system_holds_little_of_an_answer_nobody_reads() {
         let mut start = [0; 12];
         std::io::Read::read_exact(&mut c, &mut start).unwrap();
         seen.push(String::from_utf8_lossy(&start[9..]).to_string());
-        // Until the system has taken what it takes.
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        until_the_system_takes_no_more(&r, &c);
         unread.push(c);
     }
     assert_eq!(seen, ["200", "200", "200", "503"], "the fourth one found room, so the first three were out of sight");
