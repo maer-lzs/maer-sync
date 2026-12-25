@@ -1059,6 +1059,24 @@ fn a_sign_in_that_breaks_off_inside_is_a_500_without_a_body() {
     });
 }
 
+/// The same sign-in leaves a line with where it came from, and nothing of the
+/// account or its secret.
+#[test]
+fn a_sign_in_that_breaks_off_inside_leaves_a_line() {
+    block(async {
+        let s = Service::with_log(|_| {}, |line| assert!(!line.contains(" sign-in from="), "the log is full"));
+        let mut d = s.session("198.51.100.1:1000").await;
+        let sealed = d.seal("POST", "/v1/token", None, sign_in("anna", SECRET).to_string().as_bytes());
+        let r = d.wire.ask("POST", "/v1/session", &d.envelope(), &sealed).await.unwrap();
+        assert_eq!(r.status, 500);
+        let log = s.log.lock().unwrap().clone();
+        let said: Vec<&str> = log.lines().filter(|l| l.contains("did not come to an end")).collect();
+        assert_eq!(said.len(), 1, "{log}");
+        assert!(said[0].ends_with(" WARNING maer.sync a sign-in did not come to an end from=198.51.100.1:1000"), "{}", said[0]);
+        assert!(!log.contains(SECRET) && !said[0].contains("anna"), "{log}");
+    });
+}
+
 /// How many are derived at once, counted and not timed. All derivations go to
 /// one thread, which is held, so what the service hands over stands in a line
 /// there; behind it stands the question how many the thread has made. When the
