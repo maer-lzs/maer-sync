@@ -159,11 +159,11 @@ fn hkdf_info(m: &[u8], info: &str) -> Vec<u8> {
 
 #[test]
 fn the_pbkdf2_of_this_test_gives_the_published_value() {
-    // RFC 7914, Abschnitt 11: PBKDF2-HMAC-SHA256, P="passwd", S="salt", c=1.
+    // RFC 7914, section 11: PBKDF2-HMAC-SHA256, P="passwd", S="salt", c=1.
     let will = hex("55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc\
 49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783");
     assert_eq!(pbkdf2(b"passwd", b"salt", 1, 64), will,
-               "das PBKDF2 dieses Zeugen rechnet falsch; seine Vektor-Urteile gaelten nichts");
+               "the PBKDF2 of this witness computes wrong; its verdicts on the vectors would count for nothing");
 }
 
 #[test]

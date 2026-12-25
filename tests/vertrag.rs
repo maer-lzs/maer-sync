@@ -168,7 +168,7 @@ fn zahlen_hinter(text: &str, namen: &[&str]) -> std::collections::BTreeSet<Strin
     aus
 }
 
-/// Statuswerte, die als benannte Konstante entstehen (`pub const STALE: u16 = 412;`).
+/// Status values that come from a named constant (`pub const STALE: u16 = 412;`).
 fn zahlen_als_konstante(text: &str) -> std::collections::BTreeSet<String> {
     let mut aus = std::collections::BTreeSet::new();
     for zeile in text.lines() {

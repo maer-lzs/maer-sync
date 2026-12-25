@@ -4,7 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 //! Who is waiting to hear that something has changed. Only the bookkeeping: the
-//! socket is in `horcher` and `main`, and so is the sending.
+//! socket is in `wire`, and so is the sending.
 //!
 //! **A listener that has gone is dropped, and nothing is repeated.** An
 //! announcement makes things FASTER and is never the only truth: a device that
