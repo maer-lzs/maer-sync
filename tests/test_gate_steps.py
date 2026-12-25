@@ -41,11 +41,14 @@ if [ "${{MEET:-}}" = 1 ]; then
     [ "$(ls "$MARKS" | wc -l)" -eq 5 ] || {{ echo "{name} was alone"; exit 9; }}
 fi
 echo "says {name}, gate ${{MAER_SYNC_GATE:-unset}}"
-if [ "${{INSTEAD:-}}" = "{name}" ]; then echo "$TEXT"
+if [ "${{INSTEAD:-}}" = "{name}" ]; then
+    printf %s "$TEXT"
+    [ -z "${{ASIDE:-}}" ] || printf '%s\n' "$ASIDE" >&2
+    echo "${{REST:-}}"
 elif [ "${{SILENT:-}}" != "{name}" ]; then echo "{says}"; fi
 [ "${{LOST:-}}" = "{name}" ] && {{ read -r _ _ _ shell _ < "/proc/$PPID/stat"; kill -9 "$shell"; }}
 [ "${{STUCK:-}}" = "{name}" ] && exec sleep 60
-[ "${{RED:-}}" = "{name}" ] && exit 1
+[ "${{RED:-}}" = "{name}" ] && exit "${{CODE:-1}}"
 exit 0
 """
 
@@ -137,6 +140,42 @@ class GateSteps(unittest.TestCase):
                 for name in ("service", "fetch"):
                     code, log, _ = self.gate(INSTEAD=name, TEXT=text)
                     self.assertEqual((code, self.lines(log)[name]), (0, (0, 12)), log)
+
+    def test_a_result_cut_by_the_other_stream_is_counted(self):
+        # cargo names the next file on stderr while the result before it is
+        # still on its way on stdout. The cases left out stay named.
+        head, rest = rust(9, 1).split(". 9 passed")
+        for name in ("service", "fetch"):
+            with self.subTest(name=name):
+                code, log, _ = self.gate(INSTEAD=name, TEXT=rust(3) + "\n" + head, ASIDE="     Running tests/next.rs", REST=". 9 passed" + rest)
+                self.assertEqual((code, self.lines(log)[name]), (0, (0, 12)), log)
+                self.assertIn("test result: ok. 9 passed; 0 failed; 1 ignored", log)
+
+    def test_a_result_on_the_other_stream_stands_for_none(self):
+        # A test program that ends before its result, and a line on stderr
+        # that looks like the one it owes. Every program ends with 0 here.
+        owed = rust(9).split("\n")[1]
+        for aside in (owed, "error: test failed, to rerun pass `--test next`", "running 0 tests\n" + owed):
+            for name in ("service", "fetch"):
+                with self.subTest(aside=aside, name=name):
+                    code, log, _ = self.gate(INSTEAD=name, TEXT=rust(3) + "\nrunning 9 tests\n", ASIDE=aside)
+                    self.assertEqual((code, self.lines(log)[name]), (1, (0, 0)), log)
+                    self.assertRegex(log, rf"(?m)^step {name}: the results do not add up: 2 files announced 12 cases, 1 green results name 3$")
+
+    def test_what_a_step_says_aside_stands_in_the_log(self):
+        for name in ("service", "fetch", "hooks"):
+            with self.subTest(name=name):
+                _, log, _ = self.gate(INSTEAD=name, TEXT="", ASIDE="error[E0308]: mismatched types")
+                self.assertRegex(log, r"(?m)^error\[E0308\]: mismatched types$")
+
+    def test_the_exit_code_of_a_step_arrives_as_it_is(self):
+        # What it counted is green and complete; only the program is not.
+        for name in STEPS:
+            if name == "fences":
+                continue  # its program is unittest, which has a code of its own
+            with self.subTest(name=name):
+                code, log, _ = self.gate(RED=name, CODE="101")
+                self.assertEqual((code, self.lines(log)[name]), (1, (101, SAYS[name][1])), log)
 
     def test_two_results_on_one_line_are_both_counted(self):
         (first, a), (second, b) = rust(3).split("\n"), rust(9, 1).split("\n")
