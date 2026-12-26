@@ -14,6 +14,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -126,6 +127,101 @@ class TheFoldersThatStay(unittest.TestCase):
                     (folder / name).write_text("x", encoding="utf-8")
                     self.assertEqual([name], workflows.accesses_in(folder))
                     (folder / name).unlink()
+
+    #: Where git reads settings in the two folders: the two files of the
+    #: person, and those of the copy a run works in.
+    SETTINGS = (".gitconfig", ".config/git/config", "lauf-1-1/.git/config", "lauf-1-1/.git/config.worktree")
+
+    #: Settings that hold an access, lead to one, or that nobody knows. Each
+    #: holds HELD where the access would be, and none of it may be shown.
+    HELD = "one-of-them-4711"
+    TELLING = {
+        "a header": f'[http]\n\textraHeader = "Authorization: {HELD}"\n',
+        "a header in capitals": f'[HTTP]\n\tEXTRAHEADER = "Authorization: {HELD}"\n',
+        "a header for one address": f'[http "https://h.example/"]\n\textraHeader = "Authorization: {HELD}"\n',
+        "an address put in place of another": f'[url "https://u:{HELD}@h.example/"]\n\tinsteadOf = https://h.example/\n',
+        "an address put in place for a push": f'[url "https://u:{HELD}@h.example/"]\n\tpushInsteadOf = https://h.example/\n',
+        "a remote with a name and a password": f'[remote "origin"]\n\turl = https://u:{HELD}@h.example/a.git\n',
+        "a remote with an access for a name": f'[remote "origin"]\n\turl = https://{HELD}@h.example/a.git\n',
+        "a remote with an access behind the path": f'[remote "origin"]\n\turl = https://h.example/a.git?key={HELD}\n',
+        "a remote over ssh with a password": f'[remote "origin"]\n\turl = ssh://git:{HELD}@h.example/a.git\n',
+        "a second address of a remote": f'[remote "origin"]\n\turl = https://h.example/a.git\n\turl = https://{HELD}@h.example/a.git\n',
+        "a proxy": f'[http]\n\tproxy = http://u:{HELD}@h.example:3128\n',
+        "a helper": f'[credential]\n\thelper = store --file /{HELD}\n',
+        "a file of cookies": f'[http]\n\tcookieFile = /{HELD}\n',
+        "a key for a certificate": f'[http]\n\tsslKey = /{HELD}\n',
+        "a command for ssh": f'[core]\n\tsshCommand = ssh -i /{HELD}\n',
+        "a program that is asked": f'[core]\n\taskPass = /{HELD}\n',
+        "another file": f'[include]\n\tpath = /{HELD}\n',
+        "another file under a condition": f'[includeIf "gitdir:/"]\n\tpath = /{HELD}\n',
+        "a setting nobody knows": f'[nobody]\n\tknows = {HELD}\n',
+        "a setting without a value": f'[nobody "{HELD}"]\n\tknows\n',
+        "a file git cannot read": f'[core\n\t{HELD}\n',
+    }
+
+    #: What git writes for a new repository and for a remote, and what a
+    #: person says about themselves.
+    PLAIN = ('[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n'
+             '[remote "origin"]\n\turl = https://h.example/a.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+             '[remote "ssh"]\n\turl = ssh://git@h.example/a.git\n[remote "short"]\n\turl = git@h.example:a.git\n'
+             '[remote "folder"]\n\turl = /srv/a.git\n'
+             '[user]\n\tname = A Name\n\temail = a@h.example\n[safe]\n\tdirectory = *\n')
+
+    @staticmethod
+    def put(folder, name, text):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8")
+
+    def test_settings_of_git_that_hold_an_access_or_that_nobody_knows_are_named(self):
+        for what, text in self.TELLING.items():
+            for name in self.SETTINGS:
+                with self.subTest(what=what, name=name), tempfile.TemporaryDirectory() as work:
+                    self.put(pathlib.Path(work), name, text)
+                    self.assertEqual([name], workflows.accesses_in(pathlib.Path(work)))
+
+    def test_a_telling_setting_among_plain_ones_is_named(self):
+        with tempfile.TemporaryDirectory() as work:
+            self.put(pathlib.Path(work), ".gitconfig", self.PLAIN + self.TELLING["a header"] + self.PLAIN)
+            self.assertEqual([".gitconfig"], workflows.accesses_in(pathlib.Path(work)))
+
+    def test_plain_settings_of_git_are_not_named(self):
+        for name in self.SETTINGS:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as work:
+                self.put(pathlib.Path(work), name, self.PLAIN)
+                self.assertEqual([], workflows.accesses_in(pathlib.Path(work)))
+
+    def test_what_git_itself_writes_is_not_named(self):
+        with tempfile.TemporaryDirectory() as work:
+            for command in (("init", "-q", "."), ("remote", "add", "origin", "https://h.example/a.git")):
+                (pathlib.Path(work) / "lauf-1-1").mkdir(exist_ok=True)
+                subprocess.run(("git", *command), cwd=work + "/lauf-1-1", check=True, timeout=60)
+            self.assertTrue((pathlib.Path(work) / "lauf-1-1/.git/config").is_file())
+            self.assertEqual([], workflows.accesses_in(pathlib.Path(work)))
+
+    def test_every_file_of_ssh_is_named_but_the_ones_without_a_key(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = pathlib.Path(work)
+            for name in ("known_hosts", "known_hosts.old", "config", "authorized_keys", "id_ed25519.pub", "deploy_key.pub"):
+                self.put(folder, f".ssh/{name}", self.HELD)
+            self.assertEqual([], workflows.accesses_in(folder))
+            for name in ("deploy_key", "any name at all", "keys/deploy", "id_rsa.old", "config.d/one", "config-key", "keys/config"):
+                with self.subTest(name=name):
+                    self.put(folder, f".ssh/{name}", self.HELD)
+                    self.assertEqual([f".ssh/{name}"], workflows.accesses_in(folder))
+                    (folder / ".ssh" / name).unlink()
+
+    def test_the_run_shows_the_path_and_nothing_of_what_the_file_holds(self):
+        for what, name, text in [(w, ".gitconfig", t) for w, t in self.TELLING.items()] + [("a key", ".ssh/deploy_key", self.HELD)]:
+            with self.subTest(what=what), tempfile.TemporaryDirectory() as work:
+                self.put(pathlib.Path(work), name, text)
+                done = subprocess.run(
+                    (sys.executable, "-m", "unittest", f"{__name__}.TheFoldersThatStay.test_the_folders_of_a_run_hold_none"),
+                    cwd=ROOT, env={**os.environ, "HOME": work, "CI_SHARED": work, "GITHUB_RUN_ID": "7"},
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+                self.assertNotEqual(0, done.returncode)
+                self.assertIn(name, done.stdout)
+                self.assertNotIn(self.HELD, done.stdout)
+                self.assertNotIn("config line", done.stdout, "a message of git may quote the file")
 
     def test_the_folders_of_a_run_hold_none(self):
         if not os.environ.get("GITHUB_RUN_ID"):
