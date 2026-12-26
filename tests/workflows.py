@@ -40,7 +40,7 @@ GIT_SETTINGS = (".gitconfig", ".config/git/config", "lauf-*/.git/config", "lauf-
 
 #: The settings that hold no access: what git writes for a new repository, and
 #: what a person says about themselves. Every other one is taken for an access.
-GIT_PLAIN = re.compile(r"core\.(repositoryformatversion|filemode|bare|logallrefupdates)|user\.(name|email)|safe\.directory|remote\..+\.fetch")
+GIT_PLAIN = re.compile(r"core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode)|user\.(name|email)|safe\.directory|remote\..+\.fetch")
 
 #: A remote is plain as long as its address holds no access: no name in front
 #: of the host but the one ssh signs in with, and nothing behind the path.
