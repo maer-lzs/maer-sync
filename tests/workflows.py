@@ -11,6 +11,7 @@ that runs code of the fetched commit while the access of the runner is still
 within its reach. What the reader refuses, both refuse.
 """
 import re
+import subprocess
 
 from tests import workflow_yaml
 
@@ -29,6 +30,22 @@ KEPT = ("PATH", "HOME", "CI_SHARED", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")
 #: The files a program takes an access from without being told to.
 ACCESS_FILES = (".netrc", ".git-credentials", ".config/git/credentials", ".docker/config.json", ".npmrc",
                 ".cargo/credentials", ".cargo/credentials.toml")
+
+#: The files under .ssh that hold no key. Every other one is taken for a key.
+SSH_PLAIN = re.compile(r"known_hosts|known_hosts\.old|config|authorized_keys|.+\.pub")
+
+#: Where git reads settings: the two files of the person, and those of the copy
+#: a run works in.
+GIT_SETTINGS = (".gitconfig", ".config/git/config", "lauf-*/.git/config", "lauf-*/.git/config.worktree")
+
+#: The settings that hold no access: what git writes for a new repository, and
+#: what a person says about themselves. Every other one is taken for an access.
+GIT_PLAIN = re.compile(r"core\.(repositoryformatversion|filemode|bare|logallrefupdates)|user\.(name|email)|safe\.directory|remote\..+\.fetch")
+
+#: A remote is plain as long as its address holds no access: no name in front
+#: of the host but the one ssh signs in with, and nothing behind the path.
+GIT_REMOTE = re.compile(r"remote\..+\.url")
+PLAIN_ADDRESS = re.compile(r"[^@?#]+|(ssh://)?[A-Za-z0-9._-]+@[^@?#]+")
 
 #: The one step that needs the access: it fetches the commit and runs nothing
 #: of it. Its commands are git and the shell's own, and the checkout is last.
@@ -113,10 +130,25 @@ def _step_faults(step, carried):
     return found
 
 
+def _plain_settings(path):
+    """Whether git can read this file and every setting in it is a plain one."""
+    done = subprocess.run(("git", "config", "--file", str(path), "--no-includes", "--null", "--list"),
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    if done.returncode:
+        return False
+    for entry in done.stdout.decode("utf-8", "replace").split("\0")[:-1]:
+        name, _, value = entry.partition("\n")
+        if not (GIT_PLAIN.fullmatch(name) or GIT_REMOTE.fullmatch(name) and PLAIN_ADDRESS.fullmatch(value)):
+            return False
+    return True
+
+
 def accesses_in(folder):
-    """The files in this folder a program would take an access from."""
-    keys = [p for p in (folder / ".ssh").glob("id_*") if p.suffix != ".pub"]
-    return [name for name in ACCESS_FILES if (folder / name).exists()] + sorted(str(p.relative_to(folder)) for p in keys)
+    """The files in this folder a program could take an access from, by path
+    alone: what they hold is never part of the answer."""
+    keys = [p for p in (folder / ".ssh").rglob("*") if not p.is_dir() and not (p.parent.name == ".ssh" and SSH_PLAIN.fullmatch(p.name))]
+    settings = [p for pattern in GIT_SETTINGS for p in folder.glob(pattern) if not _plain_settings(p)]
+    return [name for name in ACCESS_FILES if (folder / name).exists()] + sorted(str(p.relative_to(folder)) for p in keys + settings)
 
 
 #: What lets a run count without a step, or leaves one out.
