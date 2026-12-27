@@ -233,6 +233,32 @@ fn a_write_while_the_copy_is_made_makes_it_anew_and_not_for_ever() {
     assert!(p.backups().is_empty() && p.named("im-entstehen").is_empty());
 }
 
+/// The account goes and comes back in between: its new documents get numbers the
+/// backup does not hold, so none of them is taken for an old one.
+#[test]
+fn an_account_that_was_made_anew_meanwhile_keeps_all_it_has() {
+    let (p, mut s) = Place::in_use();
+    let mut other = p.open();
+    let mut anew = vec![];
+    let end = forget(&p, &mut s, &mut |at| if at == Moment::Compared && anew.is_empty() {
+        assert_eq!(other.remove_account("anna").unwrap().0, 1);
+        other.db.execute("INSERT INTO accounts (owner, secret, made_at) VALUES ('anna', 'x', 0.0)", []).unwrap();
+        for n in 0..4 {
+            let held = other.current("anna", "choices", "").unwrap().map(|h| h.etag);
+            assert!(other.write("anna", "choices", format!("{{\"new\": {n}}}").as_bytes(), 1, "", held.as_deref(), false).unwrap().0.accepted());
+        }
+        anew = rows(&other.db);
+    });
+    // The first backup holds nothing of it, so it is made anew, and then the
+    // older ones of the new account go as those of any other.
+    let gone = done(end);
+    assert_eq!((gone.versions, gone.left), (3, 0));
+    let held = rows_in(Path::new(&gone.backup));
+    assert!(anew.iter().filter(|r| r.0 == "anna").count() == 4 && held == anew, "all of it is in the backup that was kept");
+    assert!(anew.iter().filter(|r| r.0 == "anna").all(|r| r.3 > 4), "no number comes twice");
+    assert_eq!(rows(&s.db), without_older(&anew, |r| r.0 == "anna"));
+}
+
 /// At the crossing itself: the backup has its name, and the end does not come.
 #[test]
 fn an_end_between_the_backup_and_the_dropping_leaves_all_and_a_second_run_goes() {
