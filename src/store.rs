@@ -293,6 +293,23 @@ pub struct Removed {
     pub backup: String,
 }
 
+/// Whose documents a command is about: all of an account, one kind of them, or one
+/// scope of a kind. The empty scope is a scope like any other.
+pub struct Of<'a> {
+    pub owner: &'a str,
+    pub kind: Option<&'a str>,
+    pub scope: Option<&'a str>,
+}
+
+/// What became of the older versions.
+pub struct Forgotten {
+    pub versions: usize,
+    /// Older ones that are still there: they were written after the backup was
+    /// made, and it does not hold them.
+    pub left: usize,
+    pub backup: String,
+}
+
 /// Whether both stores hold the same under this name: the account, every kept
 /// version of every document to the last byte, the tokens with the reasons they
 /// were withdrawn for, and the sign-ins. One row at a time, so a large account

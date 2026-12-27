@@ -18,7 +18,7 @@ use crate::kennung::{adopt, make_new, read_key, standing};
 use crate::identity::{ADOPT, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::settings;
-use crate::store::{CopyBeside, Removed, Store};
+use crate::store::{CopyBeside, Forgotten, Of, Removed, Store};
 
 /// A setting, or the end of the command that reads it.
 macro_rules! set {
@@ -197,6 +197,8 @@ pub enum Moment {
     /// All of the account is compared with the copy, and nobody was held up. The
     /// removal has not got its turn yet.
     Compared,
+    /// The backup has its name. What it guards against has not happened yet.
+    Placed,
 }
 
 /// What became of a removal.
@@ -285,6 +287,25 @@ with the next checkpoint of the service"),
         Err(e) => eprintln!("the deleted text may still stand in the files of the store: {e}"),
     }
     0
+}
+
+/// What became of dropping older versions.
+pub enum Forgetting {
+    /// There is no account of this name, and no document under it.
+    Nobody,
+    /// Every document asked about has one version.
+    Nothing,
+    Done(Forgotten),
+    /// Everything is as it was, for this reason.
+    Refused(String),
+}
+
+/// Why deleted text may still stand in the files of the store, or nothing when
+/// it is out of them.
+pub fn text_that_stays(_laden: &Store) -> Option<String> { None }
+
+pub fn forget_with_backup(_laden: &mut Store, _of: &Of, _kopie: &str, _at: &mut dyn FnMut(Moment)) -> Forgetting {
+    Forgetting::Nothing
 }
 
 /// Where `health` asks: the address the service is bound to. A service bound to

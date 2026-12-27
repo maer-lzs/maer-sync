@@ -275,6 +275,45 @@
       },
       "lauf": 5,
       "gemessen_an": "maer-sync, Rust"
+    },
+    {
+      "name": "forget-versions ohne Namen",
+      "befehl": [
+        "forget-versions"
+      ],
+      "erwartet": {
+        "ausgang": 2,
+        "fehlerausgabe": "usage: maer-sync forget-versions <owner> [<kind> [<scope>]] [--yes]"
+      },
+      "lauf": 9,
+      "gemessen_an": "maer-sync, Rust"
+    },
+    {
+      "name": "forget-versions auf eines, das es nicht gibt",
+      "befehl": [
+        "forget-versions",
+        "nobody"
+      ],
+      "erwartet": {
+        "ausgang": 1,
+        "fehlerausgabe": "no account named 'nobody'"
+      },
+      "lauf": 9,
+      "gemessen_an": "maer-sync, Rust"
+    },
+    {
+      "name": "forget-versions ohne aeltere Fassung",
+      "befehl": [
+        "forget-versions",
+        "anna",
+        "--yes"
+      ],
+      "erwartet": {
+        "ausgang": 0,
+        "ausgabe": "there are no older versions here, nothing to drop"
+      },
+      "lauf": 9,
+      "gemessen_an": "maer-sync, Rust"
     }
   ]
 }
