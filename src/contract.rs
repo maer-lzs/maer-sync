@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use sha2::{Digest, Sha256};
 
 /// The SHA-256 digest of CONTRACT.md, the bytes both repositories hold.
-pub const DIGEST: &str = "41d663f6586d34ea126de20d43e0792fd1f7e3e8c24c13c3019dea011915633b";
+pub const DIGEST: &str = "4fd8389aecb073e53e8f52e972a24789beec3a72554a961982ca1baf6118d0fe";
 
 /// The version this build speaks.
 pub const VERSION: &str = "6";

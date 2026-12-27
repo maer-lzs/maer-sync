@@ -455,13 +455,10 @@ back is a decision for the operator, not written here.
    app supports a system without ML-KEM. With iOS 18 as the oldest target that
    is not in sight.
 
-**The library.** The service takes ML-KEM from RustCrypto `ml-kem` 0.3.2. Its own documentation says it has never been
-independently audited. It builds with the pinned toolchain only with two
-dependencies held one step back (`ctutils` 0.4.2, `module-lattice` 0.2.3,
-chosen by cargo's rust-version fallback); `Cargo.lock` holds them, and the
-build image stays the same. The service encapsulates with the 32 byte `m` of
-FIPS 203 drawn fresh for every reply; a fixed `m` enters only through the
-vector tests.
+**The library.** The service takes ML-KEM from RustCrypto `ml-kem`. Its own
+documentation says it has never been independently audited. The service
+encapsulates with the 32 byte `m` of FIPS 203 drawn fresh for every reply; a
+fixed `m` enters only through the vector tests.
 
 **The vectors** are `vektoren/noise-nkhfs.json`: two handshakes with
 transport messages, and two refusals. A device checks the bytes it writes and
