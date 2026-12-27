@@ -328,12 +328,12 @@ bewahr sie dort auf, wo keine Datenbanksicherung hingeht. Siehe
 [Einen laufenden Wirt betreiben, Abschnitt „Die Identität dieses Dienstes“](operation.de.md).
 
 **Der Build, der sichert, darf neuer sein als der, der gerade läuft.** `backup`,
-`key` und `devices` lesen den Speicher nur: sein Schema bleibt, wie es ist, und
-die Kopie behält es, also kann der ältere Build beide öffnen. **Bis `v0.4.1`
+`key`, `devices` und `forget-versions` ohne `--yes` lesen den Speicher nur: sein Schema bleibt, wie es ist, und
+die Kopie behält es, also kann der ältere Build Speicher und Kopie öffnen. **Bis `v0.4.1`
 gilt das nicht:** diese Builds heben ein älteres Schema beim Öffnen an, auch für
 eine Sicherung. Nimm bei ihnen das Binary, das gerade läuft. Die übrigen Befehle
-(`account`, `account-remove`, `reset`, `after-restore`, `key --new`, `key --adopt`) heben es in
-jeder Version an, sie gehören also zu dem Binary, das gerade läuft.
+(`account`, `account-remove`, `reset`, `forget-versions --yes`, `after-restore`, `key --new`,
+`key --adopt`) heben es in jeder Version an, sie gehören also zu dem Binary, das gerade läuft.
 
 ### 10. Beweisen, dass das Richtige läuft
 

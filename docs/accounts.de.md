@@ -13,6 +13,8 @@ aus der Antwort des Speichers auf dieses Token, nie aus irgendetwas, das der Auf
                                          # after a backup that rehearsed its restore
     maer-sync reset <owner>              # a one-time password that only changes the password
     maer-sync devices <owner>            # how each device of an account signed in last
+    maer-sync forget-versions <owner>    # how many older versions its documents have,
+                                         # and with --yes they go
 
 **`account-remove` schreibt nie über eine Sicherung.** Ihre Datei steht neben dem
 Speicher unter dem Namen, den der Befehl ausgibt; ist er vergeben, zählt der neue

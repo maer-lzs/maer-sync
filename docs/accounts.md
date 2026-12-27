@@ -13,6 +13,8 @@ from the store's answer to that token, never from anything the caller wrote.
                                          # after a backup that rehearsed its restore
     maer-sync reset <owner>              # a one-time password that only changes the password
     maer-sync devices <owner>            # how each device of an account signed in last
+    maer-sync forget-versions <owner>    # how many older versions its documents have,
+                                         # and with --yes they go
 
 **`account-remove` never writes over a backup.** Its file stands beside the
 store under the name the command prints; if that name is taken, the new one is

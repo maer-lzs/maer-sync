@@ -309,12 +309,12 @@ file. Copy `identity.key` separately, and keep it somewhere a
 database backup does not go. See [The identity of this service](operation.md#the-identity-of-this-service).
 
 **The build that runs it may be newer than the one that is serving.** `backup`,
-`key` and `devices` only read the store: its schema stays as it is, and the
-copy keeps it, so the older build can open both. **Up to `v0.4.1` this does not
+`key`, `devices` and `forget-versions` without `--yes` only read the store: its schema stays as it is, and the
+copy keeps it, so the older build can open store and copy. **Up to `v0.4.1` this does not
 hold:** those builds raise an older schema when they open a store, also for a
 backup. With one of them, use the binary that is serving. The other commands
-(`account`, `account-remove`, `reset`, `after-restore`, `key --new`, `key --adopt`) raise it
-in every version, so they belong to the binary that is serving.
+(`account`, `account-remove`, `reset`, `forget-versions --yes`, `after-restore`, `key --new`,
+`key --adopt`) raise it in every version, so they belong to the binary that is serving.
 
 ### 10. Prove that the right thing is running
 

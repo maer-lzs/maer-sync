@@ -138,8 +138,8 @@ weil eine Sicherung neu geschrieben wird und nur enthält, was noch gilt. Gemess
 Wege ließen nichts von ihrem Text übrig (das `VACUUM` lief über das SQLite von Python).
 
 **Was anderswo liegt, bleibt dort:** in Sicherungen aus der Zeit, als der Text noch galt,
-in der Sicherung, die `account-remove` anlegt, und in einem Ordner, der für einen Rückweg
-beiseitegelegt wurde. Lösch sie von Hand, wenn du sie nicht mehr brauchst.
+in den Sicherungen, die `account-remove` und `forget-versions` anlegen, und in einem
+Ordner, der für einen Rückweg beiseitegelegt wurde. Lösch sie von Hand, wenn du sie nicht mehr brauchst.
 
 **Ein hart abgebrochener Befehl kann eine Datei liegen lassen, die keine Sicherung ist,**
 mit `.im-entstehen-` im Namen. Lösch sie; sie kann Dokumente enthalten, ebenso ein Ordner
@@ -153,8 +153,27 @@ Eine Grenze in Tagen gibt es nicht: der elfte Schreibvorgang lässt die erste we
 ein Dokument, das niemand schreibt, behält, was es hat. Ein Dokument mit einem Passwort,
 das du inzwischen geändert hast, kann also in einer älteren Version noch dort liegen,
 so wie das Gerät es geschickt hat: Mär versiegelt die Zugänge von Feeds, bevor es sie
-schickt. Kein Befehl entfernt eine einzelne ältere Version. Wertlos wird
-das alte Passwort, indem du es bei dem Server änderst, zu dem es gehört.
+schickt. Wertlos wird das alte Passwort, indem du es bei dem Server änderst, zu dem es
+gehört.
+
+**`forget-versions` lässt von jedem Dokument nur die neueste Version.** Ohne `--yes`
+ändert es nichts und sagt, wie viele gehen würden:
+
+    maer-sync forget-versions <owner>                        # zählt, für das ganze Konto
+    maer-sync forget-versions <owner> --yes                  # und jetzt gehen sie
+    maer-sync forget-versions <owner> <kind> <scope> --yes   # nur die eines Dokuments
+
+Art und Bereich stehen in der Zählung; ein `-` ist dort der leere Bereich, in der Shell
+`''`. Im Container steht der Befehl hinter `docker compose run --rm maer-sync`. Der
+Dienst darf dabei laufen, und die Geräte merken nichts davon: Sie bekommen immer nur die
+neueste Version, und die behält ihre Nummer.
+
+**Die Sicherung, die der Befehl vorher macht, enthält die alten Versionen noch.** Er
+entfernt sie erst, wenn diese Sicherung neben dem Speicher liegt und probeweise
+wiederhergestellt wurde, und gibt ihren Namen aus. Bis du sie löschst, und jede frühere
+Sicherung aus der Zeit des Textes, ist der Text nicht weg. Was ein Gerät nach der
+Sicherung schreibt, bleibt; der Befehl sagt, wie viele ältere Versionen das übrig lässt,
+und ein zweiter Lauf entfernt sie. Mittendrin abgebrochen, hat er alle entfernt oder keine.
 
 ## Wissen, welcher Build läuft
 

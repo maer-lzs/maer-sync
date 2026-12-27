@@ -140,8 +140,8 @@ because a backup is written anew and holds only what still counts. Measured on
 left none of their text (the `VACUUM` was run through the SQLite of Python).
 
 **What lies elsewhere stays there:** in backups made while the text still
-counted, in the backup `account-remove` makes, and in a folder put aside for a
-way back. Delete those by hand when you no longer need them.
+counted, in the backups `account-remove` and `forget-versions` make, and in a
+folder put aside for a way back. Delete those by hand when you no longer need them.
 
 **A command that was killed can leave a file that is no backup,** with
 `.im-entstehen-` in its name. Delete it; it may hold documents, and so may a
@@ -154,9 +154,27 @@ The store keeps the ten newest versions of each document, however old they
 are. There is no limit in days: the eleventh write drops the first one, and a
 document nobody writes keeps what it has. So a document that held a password
 you have changed since may still lie there in an older version, in the form
-the device sent it: Mär seals the sign-ins of feeds before it sends them. No
-command removes a single older version. What makes the old password worthless
-is changing it at the server it belongs to.
+the device sent it: Mär seals the sign-ins of feeds before it sends them. What
+makes the old password worthless is changing it at the server it belongs to.
+
+**`forget-versions` leaves only the newest version of each document.** Without
+`--yes` it changes nothing and says how many would go:
+
+    maer-sync forget-versions <owner>                        # counts, for the whole account
+    maer-sync forget-versions <owner> --yes                  # and now they go
+    maer-sync forget-versions <owner> <kind> <scope> --yes   # only those of one document
+
+Kind and scope stand in the count; a `-` there is the empty scope, in a shell
+`''`. In the container the command goes behind `docker compose run --rm
+maer-sync`. The service may run meanwhile, and the devices see no difference:
+they only ever get the newest version, and it keeps its number.
+
+**The backup it makes first still holds the old versions.** The command drops
+them only when that backup lies beside the store and came back from a trial
+restore, and prints its name. Until you delete it, and every earlier backup from
+the time of the text, the text is not gone. What a device writes after the
+backup was made stays; the command says how many older versions that leaves, and
+a second run drops them. Cut off halfway, it has dropped all of them or none.
 
 ## Knowing which build is running
 

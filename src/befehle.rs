@@ -19,6 +19,7 @@ use crate::identity::{ADOPT, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::settings;
 use crate::store::{CopyBeside, Forgotten, Of, Removed, Store};
+pub use crate::store::Moment;
 
 /// A setting, or the end of the command that reads it.
 macro_rules! set {
@@ -186,21 +187,6 @@ fn name_in_file(owner: &str) -> String {
 /// these is in use.
 pub const REMOVAL_TRIES: usize = 5;
 
-/// Where a backup or a removal stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Moment {
-    /// The documents are counted, the copy is not made yet.
-    Counted,
-    /// The copy is made and rehearsed. It has no place yet, and nothing is
-    /// removed.
-    BackedUp,
-    /// All of the account is compared with the copy, and nobody was held up. The
-    /// removal has not got its turn yet.
-    Compared,
-    /// The backup has its name. What it guards against has not happened yet.
-    Placed,
-}
-
 /// What became of a removal.
 pub enum Removal {
     /// There is no account of this name, and no document under it.
@@ -280,12 +266,7 @@ pub fn befehl_account_remove(owner: Option<&str>) -> i32 {
         println!("account {owner} removed, documents dropped: {documents} \
 (its tokens fell with it); backup at {backup}");
     }
-    match laden.settle() {
-        Ok(true) => {}
-        Ok(false) => eprintln!("the store is being read right now; the deleted text leaves its files \
-with the next checkpoint of the service"),
-        Err(e) => eprintln!("the deleted text may still stand in the files of the store: {e}"),
-    }
+    if let Some(why) = text_that_stays(&laden) { eprintln!("{why}"); }
     0
 }
 
@@ -300,12 +281,108 @@ pub enum Forgetting {
     Refused(String),
 }
 
+/// Drop every version but the newest of the documents asked about, after a backup
+/// that has rehearsed its own return.
+///
+/// **Only what the backup holds goes**, as with `remove_with_backup`. Here a
+/// device that writes in between costs no new backup: what it wrote stays, and
+/// `Forgotten::left` counts what is older by now and not in the backup. Only a
+/// write while the copy is made lets it be made anew.
+pub fn forget_with_backup(laden: &mut Store, of: &Of, kopie: &str, at: &mut dyn FnMut(Moment)) -> Forgetting {
+    let mut why = String::new();
+    for _ in 0..REMOVAL_TRIES {
+        match laden.knows(of.owner).and_then(|known| Ok((known, laden.older(of)?.is_empty()))) {
+            Ok((false, _)) => return Forgetting::Nobody,
+            Ok((true, true)) => return Forgetting::Nothing,
+            Ok((true, false)) => {}
+            Err(e) => return Forgetting::Refused(format!("the store could not be read ({e})")),
+        }
+        let (urteil, copy) = rehearsed_copy(laden, kopie, &mut || at(Moment::Counted));
+        let Some(copy) = copy else {
+            why = format!("the safety backup did not verify ({})", urteil.reason);
+            if urteil.outcome == crate::restore::DIFFERS { continue; }
+            return Forgetting::Refused(why);
+        };
+        at(Moment::BackedUp);
+        match laden.drop_older_held_in(of, copy, at) {
+            Ok(Some(gone)) => return Forgetting::Done(gone),
+            Ok(None) => why = "what was older is no longer in the store as the backup holds it".into(),
+            Err(e) => return Forgetting::Refused(e.to_string()),
+        }
+    }
+    Forgetting::Refused(why)
+}
+
 /// Why deleted text may still stand in the files of the store, or nothing when
 /// it is out of them.
-pub fn text_that_stays(_laden: &Store) -> Option<String> { None }
+pub fn text_that_stays(laden: &Store) -> Option<String> {
+    match laden.settle() {
+        Ok(true) => None,
+        Ok(false) => Some("the store is being read right now; the deleted text leaves its files \
+with the next checkpoint of the service".into()),
+        Err(e) => Some(format!("the deleted text may still stand in the files of the store: {e}")),
+    }
+}
 
-pub fn forget_with_backup(_laden: &mut Store, _of: &Of, _kopie: &str, _at: &mut dyn FnMut(Moment)) -> Forgetting {
-    Forgetting::Nothing
+/// `forget-versions <owner> [<kind> [<scope>]] [--yes]`. Without `--yes` it only
+/// counts. `--yes` stands last, and no other word that begins like a switch is
+/// taken for a name: a slip there must not widen what goes.
+pub fn befehl_forget_versions(words: &[String]) -> i32 {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (names, yes) = match words.split_last() {
+        Some((&"--yes", names)) => (names, true),
+        _ => (&words[..], false),
+    };
+    let of = match *names {
+        [owner] => Of { owner, kind: None, scope: None },
+        [owner, kind] => Of { owner, kind: Some(kind), scope: None },
+        [owner, kind, scope] => Of { owner, kind: Some(kind), scope: Some(scope) },
+        _ => Of { owner: "", kind: None, scope: None },
+    };
+    if of.owner.is_empty() || names.iter().any(|n| n.starts_with("--")) {
+        eprintln!("usage: maer-sync forget-versions <owner> [<kind> [<scope>]] [--yes]");
+        return 2;
+    }
+    let owner = of.owner;
+    let db = set!(settings::store());
+    let opened = if yes { Store::open_existing(&db, crate::store::DEFAULT_KEEP, None) } else { Store::open_reading(&db) };
+    let mut laden = match opened {
+        Ok(l) => l,
+        Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
+    };
+    let nobody = || { eprintln!("no account named '{owner}'"); 1 };
+    let nothing = || { println!("there are no older versions here, nothing to drop"); 0 };
+    if !yes {
+        let older = match laden.knows(owner).and_then(|known| Ok((known, laden.older(&of)?))) {
+            Ok((false, _)) => return nobody(),
+            Ok((true, older)) if older.is_empty() => return nothing(),
+            Ok((true, older)) => older,
+            Err(e) => { eprintln!("refused: the store could not be read ({e})"); return 1; }
+        };
+        for (kind, scope, n) in &older {
+            let scope = if scope.is_empty() { "-".to_string() } else { crate::protokoll::field(scope) };
+            println!("document={} scope={scope} older={n}", crate::protokoll::field(kind));
+        }
+        println!("{} older versions of {owner} would go, and nothing was changed. With --yes they go, after a \
+backup of the whole store. That backup still holds them, and so does every backup made before.",
+                 older.iter().map(|(_, _, n)| n).sum::<i64>());
+        return 0;
+    }
+    let kopie = format!("{db}.before-forget-{}-{}.sqlite", name_in_file(owner), clock::mark());
+    let Forgotten { versions, left, backup } = match forget_with_backup(&mut laden, &of, &kopie, &mut |_| ()) {
+        Forgetting::Done(gone) => gone,
+        Forgetting::Nobody => return nobody(),
+        Forgetting::Nothing => return nothing(),
+        Forgetting::Refused(why) => { eprintln!("refused: {why}; nothing was dropped"); return 1; }
+    };
+    if left > 0 {
+        println!("older versions of {owner} that stay: {left}, written after the backup was made; \
+run the command again to drop them");
+    }
+    println!("older versions of {owner} dropped: {versions}; the backup still holds what was dropped; \
+delete it once the store is as you want it: {backup}");
+    if let Some(why) = text_that_stays(&laden) { eprintln!("{why}"); }
+    0
 }
 
 /// Where `health` asks: the address the service is bound to. A service bound to

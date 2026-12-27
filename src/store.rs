@@ -286,6 +286,21 @@ impl Drop for CopyBeside {
     }
 }
 
+/// Where a backup or a removal stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    /// The documents are counted, the copy is not made yet.
+    Counted,
+    /// The copy is made and rehearsed. It has no place yet, and nothing is
+    /// removed.
+    BackedUp,
+    /// All of the account is compared with the copy, and nobody was held up. The
+    /// removal has not got its turn yet.
+    Compared,
+    /// The backup has its name. What it guards against has not happened yet.
+    Placed,
+}
+
 /// What a removal took away, and where it lies now.
 pub struct Removed {
     pub accounts: usize,
@@ -339,6 +354,26 @@ fn same_under(live: &Connection, copy: &Connection, owner: &str, bodies: bool) -
         }
     }
     Ok(true)
+}
+
+/// Which rows of `documents` an `Of` means: owner, kind and scope as 1, 2 and 3.
+const ASKED: &str = "owner=?1 AND (?2 IS NULL OR kind=?2) AND (?3 IS NULL OR scope=?3)";
+
+/// The versions both hold to the last byte, one row at a time.
+fn held_versions(live: &Connection, copy: &Connection, of: &Of) -> Result<Vec<(String, String, i64)>, StoreError> {
+    let mut there = live.prepare("SELECT body, format, written_at FROM documents WHERE owner=?1 AND kind=?2 AND scope=?3 AND version=?4")?;
+    let mut all = copy.prepare(&format!("SELECT body, format, written_at, kind, scope, version FROM documents WHERE {ASKED}"))?;
+    let mut all = all.query(params![of.owner, of.kind, of.scope])?;
+    let mut same = vec![];
+    while let Some(held) = all.next()? {
+        let name: (String, String, i64) = (held.get(3)?, held.get(4)?, held.get(5)?);
+        let mut row = there.query(params![of.owner, name.0, name.1, name.2])?;
+        let Some(row) = row.next()? else { continue };
+        let mut equal = true;
+        for i in 0..3 { equal &= row.get_ref(i)? == held.get_ref(i)?; }
+        if equal { same.push(name); }
+    }
+    Ok(same)
 }
 
 fn no_version_left() -> StoreError {
@@ -964,6 +999,47 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
         let (accounts, documents) = Self::drop_all_under(&tx, owner)?;
         tx.commit()?;
         Ok(Some(Removed { accounts, documents, backup }))
+    }
+
+    /// The documents asked about that have older versions, each with their number.
+    pub fn older(&self, of: &Of) -> Result<Vec<(String, String, i64)>, StoreError> {
+        let mut s = self.db.prepare(&format!("SELECT kind, scope, count(*) - 1 FROM documents WHERE {ASKED} \
+GROUP BY kind, scope HAVING count(*) > 1 ORDER BY kind, scope"))?;
+        let all = s.query_map(params![of.owner, of.kind, of.scope], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(all.collect::<Result<_, _>>()?)
+    }
+
+    /// Drop every version that is not the newest of its document, as far as this
+    /// copy holds it, and put the copy at its place. Nothing when that is none;
+    /// then the copy is gone.
+    ///
+    /// The bodies are compared before the lock, so nobody waits for it. A version
+    /// is laid down once and never written over, and its number is never given
+    /// again, so what was the same then is the same under the lock.
+    pub fn drop_older_held_in(&mut self, of: &Of, copy: CopyBeside, at: &mut dyn FnMut(Moment))
+        -> Result<Option<Forgotten>, StoreError>
+    {
+        use rusqlite::OpenFlags;
+        let held = Connection::open_with_flags(copy.path(), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        copy.to_the_disk().map_err(|e| StoreError::Refused(format!("unable to put the copy in place: {e}")))?;
+        let same = held_versions(&self.db, &held, of)?;
+        drop(held);
+        at(Moment::Compared);
+        let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut versions = 0;
+        {
+            let mut drop_it = tx.prepare("DELETE FROM documents WHERE owner=?1 AND kind=?2 AND scope=?3 AND version=?4 \
+AND version < (SELECT max(version) FROM documents WHERE owner=?1 AND kind=?2 AND scope=?3)")?;
+            for (kind, scope, version) in &same { versions += drop_it.execute(params![of.owner, kind, scope, version])?; }
+        }
+        if versions == 0 { return Ok(None); }
+        let left: i64 = tx.query_row(&format!("SELECT count(*) - (SELECT count(*) FROM \
+(SELECT DISTINCT kind, scope FROM documents WHERE {ASKED})) FROM documents WHERE {ASKED}"),
+            params![of.owner, of.kind, of.scope], |r| r.get(0))?;
+        let backup = copy.put_at_a_new_name()?;
+        at(Moment::Placed);
+        tx.commit()?;
+        Ok(Some(Forgotten { versions, left: left as usize, backup }))
     }
 
     /// Empty the log beside the store into it, so nothing deleted stands in
