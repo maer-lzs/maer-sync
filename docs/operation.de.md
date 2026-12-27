@@ -146,6 +146,16 @@ mit `.im-entstehen-` im Namen. Lösch sie; sie kann Dokumente enthalten, ebenso 
 `maer-probe-…` im Verzeichnis für temporäre Dateien. Eine leere
 `….before-remove-….sqlite` stammt von einem älteren Build; lösch auch sie.
 
+## Wie lange eine ältere Version eines Dokuments bleibt
+
+Der Speicher hält von jedem Dokument die zehn neuesten Versionen, egal wie alt sie sind.
+Eine Grenze in Tagen gibt es nicht: der elfte Schreibvorgang lässt die erste wegfallen, und
+ein Dokument, das niemand schreibt, behält, was es hat. Ein Dokument mit einem Passwort,
+das du inzwischen geändert hast, kann also in einer älteren Version noch dort liegen,
+so wie das Gerät es geschickt hat: Mär versiegelt die Zugänge von Feeds, bevor es sie
+schickt. Kein Befehl entfernt eine einzelne ältere Version. Wertlos wird
+das alte Passwort, indem du es bei dem Server änderst, zu dem es gehört.
+
 ## Wissen, welcher Build läuft
 
 Die Binärdatei trägt ihre Version noch nicht: `Cargo.toml` sagt `0.0.0`, und der

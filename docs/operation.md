@@ -148,6 +148,16 @@ way back. Delete those by hand when you no longer need them.
 folder `maer-probe-…` in the directory for temporary files. An empty
 `….before-remove-….sqlite` comes from an older build; delete it too.
 
+## How long an older version of a document stays
+
+The store keeps the ten newest versions of each document, however old they
+are. There is no limit in days: the eleventh write drops the first one, and a
+document nobody writes keeps what it has. So a document that held a password
+you have changed since may still lie there in an older version, in the form
+the device sent it: Mär seals the sign-ins of feeds before it sends them. No
+command removes a single older version. What makes the old password worthless
+is changing it at the server it belongs to.
+
 ## Knowing which build is running
 
 The binary does not yet carry its version: `Cargo.toml` says `0.0.0`, and the
