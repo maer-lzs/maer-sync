@@ -210,6 +210,29 @@ class TheFoldersThatStay(unittest.TestCase):
                     self.assertEqual([f".ssh/{name}"], workflows.accesses_in(folder))
                     (folder / ".ssh" / name).unlink()
 
+    def test_a_link_under_ssh_is_named_whatever_it_is_called(self):
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as elsewhere:
+            folder, away = pathlib.Path(work), pathlib.Path(elsewhere)
+            self.put(folder, ".ssh/known_hosts", self.HELD)
+            (folder / ".ssh" / "an empty folder").mkdir()
+            self.put(away, "deploy", self.HELD)
+            self.assertEqual([], workflows.accesses_in(folder))
+            for name, target in (("keys", away), ("config", away / "deploy"), ("id_ed25519.pub", away / "deploy"),
+                                 ("deploy_key", away / "nowhere"), ("sub/keys", away)):
+                with self.subTest(name=name):
+                    link = folder / ".ssh" / name
+                    link.parent.mkdir(exist_ok=True)
+                    link.symlink_to(target)
+                    self.assertEqual([f".ssh/{name}"], workflows.accesses_in(folder))
+                    link.unlink()
+
+    def test_a_folder_of_ssh_that_is_a_link_is_named(self):
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as elsewhere:
+            folder = pathlib.Path(work)
+            self.put(pathlib.Path(elsewhere), "known_hosts", self.HELD)
+            (folder / ".ssh").symlink_to(elsewhere)
+            self.assertEqual([".ssh"], workflows.accesses_in(folder))
+
     def test_the_run_shows_the_path_and_nothing_of_what_the_file_holds(self):
         for what, name, text in [(w, ".gitconfig", t) for w, t in self.TELLING.items()] + [("a key", ".ssh/deploy_key", self.HELD)]:
             with self.subTest(what=what), tempfile.TemporaryDirectory() as work:
