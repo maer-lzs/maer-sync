@@ -42,13 +42,13 @@ Aussage für Aussage, mit den Pfaden und dem Vertrag: [docs/design.de.md](docs/d
 
 ## Schnellstart
 
-Gefahren am 28.11.2026 aus einem frischen Klon bei `v0.4.0` auf einem Debian-Wirt; `v0.4.1` ändert am Dienst nichts, deshalb nennen die Schritte ihn. Der ganze Lauf mit seiner Ausgabe steht in [docs/container.de.md](docs/container.de.md).
+Gefahren am 27.12.2026 aus einem frischen Klon beim Code von `v0.5.0` auf einem Debian-Wirt (x86_64). Der ganze Lauf mit seiner Ausgabe steht in [docs/container.de.md](docs/container.de.md).
 
 1. Holen und starten:
 
        git clone https://github.com/maer-lzs/maer-sync.git
        cd maer-sync
-       git checkout v0.4.1
+       git checkout v0.5.0
        docker compose up -d --build
        docker compose exec maer-sync /maer-sync health
 
@@ -64,7 +64,7 @@ Gefahren am 28.11.2026 aus einem frischen Klon bei `v0.4.0` auf einem Debian-Wir
 
        account someone laid down
 
-4. Stell einen Proxy mit TLS davor, der den WebSocket-Aufstieg durchreicht, und prüf ihn (dieser Schritt war nicht Teil des Laufs vom 28.11.2026: die Zeilen für den Proxy sind aus den Anforderungen des Dienstes geschrieben, und die `403` wurde am veröffentlichten Port ohne Proxy gemessen): ohne Token antwortet der Aufstieg mit `403`; ein `404` heißt, dass der Proxy ihn verschluckt hat. Die Zeilen für Caddy und nginx: [docs/container.de.md](docs/container.de.md).
+4. Stell einen Proxy mit TLS davor, der den WebSocket-Aufstieg durchreicht, und prüf ihn (beide Proxys liefen am 27.12.2026 vor dem Programm, mit selbst ausgestellten Zertifikaten): ohne Token antwortet der Aufstieg mit `403`; ein `404` heißt, dass der Proxy ihn verschluckt hat. Die Zeilen für Caddy und nginx: [docs/container.de.md](docs/container.de.md).
 
 Ist `8099` auf deinem Wirt belegt, starte mit `MAER_SYNC_HOST_PORT=18099` vor `docker compose up`; der Dienst drinnen bleibt auf `8099`.
 

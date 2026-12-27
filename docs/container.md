@@ -4,29 +4,27 @@ The quick start with Docker as it was run, and what the image and the compose fi
 
 ## Quick start with Docker
 
-**Run on 28.11.2026 on a Debian host (x86_64, Docker 29.9.3, Compose
-5.7.1)**, from a fresh clone of `github.com/maer-lzs/maer-sync` at the tag
-`v0.4.0`, with its own project name and port beside a running service
+**Run on 27.12.2026 on a Debian host (x86_64, Docker 29.10.2, Compose
+5.8.1)**, from a fresh clone of `github.com/maer-lzs/maer-sync` at the code
+of `v0.5.0`, with its own project name and port beside a running service
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). The
 output under each command is the one that came back; where the published
-port shows, it is that port. **Not run in that probe: the proxy and the app
-(steps 4 and 6).** The proxy lines are written from the service's
-requirements, step 5 was run against the published port without a proxy,
-and signing in needs a device with the app. The earlier run of steps 1 to 3
-on 08.11.2026 gave the same answers. `v0.4.1` changes nothing in the
-service, so the commands below name it.
+port shows, it is that port. **Not run in that probe: the app (step 6)**,
+because signing in needs a device with it. The proxies of step 4 were run
+on the same day in front of the binary, with certificates of their own
+making: sign-in, documents of 2.5 MB and the socket went through both.
 
 You need a Linux host with Docker (with Compose) and git, and a name that
 points at it, here `sync.example.com`. Six steps from nothing to a signed in
 device:
 
 **1. Fetch it and start it.** The first start builds the image and needs the
-network; build and start took 68 seconds on the measured host, and take
-longer on a slower one.
+network; the build took 76 seconds on the measured host, which had
+the base image already, and takes longer on a slower one.
 
     git clone https://github.com/maer-lzs/maer-sync.git
     cd maer-sync
-    git checkout v0.4.1
+    git checkout v0.5.0
     docker compose up -d --build
     docker compose exec maer-sync /maer-sync health
 

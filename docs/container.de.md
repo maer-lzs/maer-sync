@@ -4,29 +4,28 @@ Der Schnellstart mit Docker, so wie er gelaufen ist, und was das Abbild und die 
 
 ## Schnellstart mit Docker
 
-**Gelaufen am 28.11.2026 auf einem Debian-Wirt (x86_64, Docker 29.9.3, Compose
-5.7.1)**, aus einem frischen Klon von `github.com/maer-lzs/maer-sync` beim Tag
-`v0.4.0`, mit eigenem Projektnamen und Port neben einem laufenden Dienst
+**Gelaufen am 27.12.2026 auf einem Debian-Wirt (x86_64, Docker 29.10.2, Compose
+5.8.1)**, aus einem frischen Klon von `github.com/maer-lzs/maer-sync` beim Code
+von `v0.5.0`, mit eigenem Projektnamen und Port neben einem laufenden Dienst
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). Die
 Ausgabe unter jedem Befehl ist die, die zurückkam; wo der veröffentlichte
-Port erscheint, ist es dieser Port. **In dieser Probe nicht gelaufen: der
-Proxy und die App (Schritte 4 und 6).** Die Proxy-Zeilen sind aus den
-Anforderungen des Dienstes geschrieben, Schritt 5 lief ohne Proxy gegen den
-veröffentlichten Port, und die Anmeldung braucht ein Gerät mit der App. Der
-frühere Lauf der Schritte 1 bis 3 am 08.11.2026 gab dieselben Antworten. `v0.4.1` ändert am Dienst nichts,
-deshalb nennen die Befehle unten ihn.
+Port erscheint, ist es dieser Port. **In dieser Probe nicht gelaufen: die
+App (Schritt 6)**, denn die Anmeldung braucht ein Gerät mit ihr. Die Proxys
+aus Schritt 4 liefen am selben Tag vor dem Programm, mit selbst
+ausgestellten Zertifikaten: Anmeldung, Dokumente von 2,5 MB und der Socket
+gingen durch beide.
 
 Du brauchst einen Linux-Wirt mit Docker (mit Compose) und git, und einen
 Namen, der auf ihn zeigt, hier `sync.example.com`. Sechs Schritte von nichts
 bis zu einem angemeldeten Gerät:
 
 **1. Holen und starten.** Der erste Start baut das Abbild und braucht das
-Netz; Bau und Start dauerten auf dem gemessenen Wirt 68 Sekunden, auf einem
-langsameren dauern sie länger.
+Netz; der Bau dauerte auf dem gemessenen Wirt 76 Sekunden, das Grundabbild
+war dort schon da; auf einem langsameren dauert er länger.
 
     git clone https://github.com/maer-lzs/maer-sync.git
     cd maer-sync
-    git checkout v0.4.1
+    git checkout v0.5.0
     docker compose up -d --build
     docker compose exec maer-sync /maer-sync health
 

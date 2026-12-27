@@ -42,13 +42,13 @@ Statement by statement, with the paths and the contract: [docs/design.md](docs/d
 
 ## Quick start
 
-Run on 28.11.2026 from a fresh clone at `v0.4.0` on a Debian host; `v0.4.1` changes nothing in the service, so the steps name it. The full run with its output is in [docs/container.md](docs/container.md).
+Run on 27.12.2026 from a fresh clone at the code of `v0.5.0` on a Debian host (x86_64). The full run with its output is in [docs/container.md](docs/container.md).
 
 1. Fetch it and start it:
 
        git clone https://github.com/maer-lzs/maer-sync.git
        cd maer-sync
-       git checkout v0.4.1
+       git checkout v0.5.0
        docker compose up -d --build
        docker compose exec maer-sync /maer-sync health
 
@@ -64,7 +64,7 @@ Run on 28.11.2026 from a fresh clone at `v0.4.0` on a Debian host; `v0.4.1` chan
 
        account someone laid down
 
-4. Put a proxy with TLS in front that passes the WebSocket upgrade through, and prove it (this step was not part of the run on 28.11.2026: the proxy lines are written from the service's requirements, and the `403` was measured against the published port without a proxy): without a token the upgrade answers `403`; a `404` means the proxy dropped it. The lines for Caddy and nginx: [docs/container.md](docs/container.md#quick-start-with-docker).
+4. Put a proxy with TLS in front that passes the WebSocket upgrade through, and prove it (both proxies were run on 27.12.2026 in front of the binary, with certificates of their own making): without a token the upgrade answers `403`; a `404` means the proxy dropped it. The lines for Caddy and nginx: [docs/container.md](docs/container.md#quick-start-with-docker).
 
 If `8099` is taken on your host, start with `MAER_SYNC_HOST_PORT=18099` in front of `docker compose up`; the service inside stays on `8099`.
 
