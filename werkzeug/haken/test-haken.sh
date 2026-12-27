@@ -21,10 +21,6 @@ command -v python3 >/dev/null || { echo "not measured: no python3"; exit 2; }
 AUTHOR_NAME=lzs
 AUTHOR_MAIL=352619651+maer-lzs@users.noreply.github.com
 
-# A name the hooks refuse, read from the one list.
-ROLE="$(grep -v '^#' "$SOURCE/tests/role-names.txt" | grep -m1 .)" || { echo "not measured: no list of names"; exit 2; }
-ROLE_CAPITAL="$(echo "${ROLE:0:1}" | tr '[:lower:]' '[:upper:]')${ROLE:1}"
-ROLE_UPPER="$(echo "$ROLE" | tr '[:lower:]' '[:upper:]')"
 # A value built at run time, so this file carries none of the forms it tests.
 L_TOKEN="$(printf 'api_key = "%s"' "$(printf 'q%.0s' $(seq 20))")"
 
@@ -44,7 +40,6 @@ cd "$REPO" || exit 2
 # throwaway mark, so only the rule about such trees decides there.
 echo "witness repository of the hooks" > .wegwerf
 mkdir -p tests werkzeug/haken src docs
-cp "$SOURCE/tests/role-names.txt" "$SOURCE/tests/role-names-allowed.txt" tests/
 cp "$HAKEN/crates.txt" "$HAKEN/muster.txt" werkzeug/haken/
 printf '[[package]]\nname = "serde"\nversion = "1.0.0"\n' > Cargo.lock
 echo "base" > docs/base.md
@@ -111,18 +106,6 @@ handed() {
 
 part_messages() {
 # --- The commit message
-expect "refuse:names a role" "M1 message names a role"            docs/a.md "one" "The $ROLE session adds a line"
-expect "refuse:names a role" "M2 message names a role in capitals" docs/a.md "two" "The $ROLE_UPPER review adds a line"
-expect "refuse:names a role" "M2 message names a role inside a compound" docs/a.md "three" "A $ROLE-built row"
-expect "refuse:names a role" "M2 message names a role inside an identifier" docs/a.md "four" "Move ${ROLE_UPPER}_FIXTURES to the tests"
-expect pass   "M2 message with a name inside a longer word" docs/a.md "five" "Keep x${ROLE}y as it is"
-expect "refuse:names a role" "M2 message names a role in camel case" docs/a.md "six" "Move app${ROLE_CAPITAL} to the tests"
-expect pass   "M2 message with a name before a small letter" docs/a.md "seven" "Keep ${ROLE_CAPITAL}er as it is"
-expect "refuse:names a role" "M2 message names a role after an acronym" docs/a.md "eight" "Move XML${ROLE_CAPITAL} to the tests"
-expect "refuse:names a role" "M2 message names a role in capitals before a word" docs/a.md "nine" "Move ${ROLE_UPPER}Fixtures to the tests"
-expect "refuse:names a role" "M2 message names a role before a digit" docs/a.md "ten" "Move ${ROLE}2 to the tests"
-expect pass   "M2 message with a name after an umlaut" docs/a.md "eleven" "Keep ü${ROLE} as it is"
-expect pass   "M2 message with a name before an umlaut" docs/a.md "twelve" "Keep ${ROLE}ä as it is"
 expect "refuse:attribution trailer" "M3 message carries a trailer"        docs/b.md "one" $'Adds a line\n\nCo-Authored-By: Someone <a@b.c>'
 expect "refuse:attribution trailer" "M3 message says generated with"      docs/b.md "two" $'Adds a line\n\nGenerated with [Some Tool](https://example.org)'
 expect "refuse:channel code or a hash" "M4 message names a channel code"     docs/b.md "three" "Builds K-EQ-13 in the sheet"
@@ -200,7 +183,6 @@ printf 'a line\n' >> docs/c.md; "$GIT" add docs/c.md; "$GIT" commit -q --no-veri
 verdict 1 "$("$GIT" cat-file commit HEAD | grep -c '^# api_key')" "M10 the lever: git stores a comment line given with -F"
 "$GIT" reset -q --hard origin/dev
 from_file "refuse:an access value" "M10 an access value in a comment line with -F" docs/c.md "$(printf 'Rotate a key\n\n# %s' "$L_TOKEN")"
-from_file "refuse:names a role" "M13 a role in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The %s session' "$ROLE")"
 from_file "refuse:channel code" "M14 a channel code in a comment line with -F" docs/c.md "$(printf 'Keep the session\n\n# Builds K-EQ-13')"
 from_file "refuse:cites a decision" "M15 a decision in a comment line with -F"     docs/c.md "$(printf 'Keep the session\n\n# As decided')"
 from_file "refuse:carries a dash" "M16 a dash in a comment line with -F"         docs/c.md "$(printf 'Keep the session\n\n# The store \342\200\224 one file')"
@@ -261,16 +243,6 @@ expect "refuse:not English" "I5 German line comment"              src/d.rs "// D
 expect "refuse:not English" "I5 German doc comment"               src/e.rs "/// Die Sitzung wird nicht mehr gehalten" "A comment in the source"
 expect "refuse:not English" "I5 German module comment"            src/f.rs "//! Die Sitzung wird nicht mehr gehalten" "A comment in the source"
 expect pass   "I6 English comment"                  src/g.rs "// The session ends after one hour" "A comment in the source"
-expect "refuse:names a role" "I7 comment names a role"             src/h.rs "// $ROLE_CAPITAL asked for this" "A comment in the source"
-expect "refuse:names a role" "I7 comment names a role inside an identifier" src/h.rs "// ${ROLE_UPPER}_FIXTURES hold the bytes" "A comment in the source"
-expect pass   "I7 comment with a name inside a longer word" src/h.rs "// keep x${ROLE}y as it is" "A comment in the source"
-expect "refuse:names a role" "I7 comment names a role in camel case" src/h.rs "// ${ROLE}Fixtures hold the bytes" "A comment in the source"
-expect pass   "I7 comment with a name before a small letter" src/h.rs "// keep ${ROLE_CAPITAL}er as it is" "A comment in the source"
-expect "refuse:names a role" "I7 comment names a role after an acronym" src/h.rs "// XML${ROLE_CAPITAL} holds the bytes" "A comment in the source"
-expect "refuse:names a role" "I7 comment names a role in capitals before a word" src/h.rs "// ${ROLE_UPPER}Fixtures hold the bytes" "A comment in the source"
-expect "refuse:names a role" "I7 comment names a role before a digit" src/h.rs "// ${ROLE}2 holds the bytes" "A comment in the source"
-expect pass   "I7 comment with a name after an umlaut" src/h.rs "// keep ü${ROLE} as it is" "A comment in the source"
-expect pass   "I7 comment with a name before an umlaut" src/h.rs "// keep ${ROLE}ä as it is" "A comment in the source"
 expect "refuse:a comment carries a dash" "I8 comment carries a dash"           src/i.rs "// The store — one file" "A comment in the source"
 # The header is read from a file of this tree, so the witness carries no name.
 expect pass   "I9 licence header of a new file"     src/j.rs "$(head -4 "$SOURCE/src/main.rs")" "A new file with its header"
@@ -356,7 +328,6 @@ expect pass   "I23 German behind slashes in a string"           src/n.rs "let a 
 expect pass   "I23 German behind slashes in a raw string without a quote" src/n.rs "$(printf 'let a = r#"one two\n// %s"#;' "$GERMAN")" "Add a line"
 expect pass   "I23 German behind slashes in a raw string"       src/n.rs "$(printf 'let a = r#"one " two\n// %s"#;' "$GERMAN")" "Add a line"
 expect "refuse:a comment carries a dash" "I23 dash in a comment behind code" src/n.rs "let a = 1; // one – two" "Add a line"
-expect "refuse:names a role" "I23 role in a comment behind code" src/n.rs "let a = 1; // $ROLE_CAPITAL asked" "Add a line"
 for file in a.yml a.yaml a.service a.timer a.sh a.toml a.py werkzeug/haken/pre-commit werkzeug/haken/pre-push werkzeug/haken/commit-msg .gitignore Dockerfile; do
     expect "refuse:not English" "I23 comment line in $file" "$file" "# $GERMAN" "Add a line"
 done
@@ -794,11 +765,10 @@ SILENT*--text*|the staged change of docs/a.md cannot be read
 *cat-file commit*|the commit HEAD cannot be read
 QUESTIONS
 rm -f "$DUMB"
-for list in tests/role-names.txt tests/role-names-allowed.txt; do
-    mv "$list" "$WORK/list"; verdict "refuse:is missing" "$(rules_ask none commit HEAD)" "P33 rules.py without $list"
-    : > "$list"; verdict "refuse:is empty" "$(rules_ask none commit HEAD)" "P33 rules.py with an empty $list"
-    mv "$WORK/list" "$list"
-done
+list=werkzeug/haken/muster.txt
+mv "$list" "$WORK/list"; verdict "refuse:is missing" "$(rules_ask none commit HEAD)" "P33 rules.py without $list"
+: > "$list"; verdict "refuse:holds no access pattern" "$(rules_ask none commit HEAD)" "P33 rules.py with an empty $list"
+mv "$WORK/list" "$list"
 "$GIT" reset -q --hard origin/dev
 }
 
@@ -1039,7 +1009,7 @@ for module in re subprocess hashlib; do printf 'raise SystemExit(0)\n' > "$WORK/
 verdict pass "$(PYTHONPATH="$WORK/modules" python3 -c "import subprocess; print('own')" | grep -q own || echo pass)" "N4 the lever: the modules of the caller end every run"
 export PYTHONPATH="$WORK/modules"
 expect "refuse:an access value" "N4 the commit hook reads no module of the caller" src/n4.rs 'let token = "abcdef0123456789abcdef0123";' "A constant in the source"
-expect "refuse:names a role" "N4 the message hook reads no module of the caller" docs/n4.md "one" "The $ROLE session adds a line"
+expect "refuse:cites a decision" "N4 the message hook reads no module of the caller" docs/n4.md "one" "Add a line as decided"
 unset PYTHONPATH
 mkdir -p src && printf 'let token = "abcdef0123456789abcdef0123";\n' > src/n4.rs && "$GIT" add src/n4.rs
 "$GIT" commit -q --no-verify -m "A constant in the source"
@@ -1054,9 +1024,9 @@ unset PYTHONPATH
 "$GIT" reset -q --hard origin/dev
 
 # --- What the hooks cannot know
-mv tests/role-names.txt "$WORK/role-names.txt"
-expect "refuse:the list of names is missing" "N1 the list of names is missing"     docs/j.md "one" "A line without the list"
-mv "$WORK/role-names.txt" tests/role-names.txt
+mv werkzeug/haken/muster.txt "$WORK/patterns"
+expect "refuse:the list of patterns is missing" "N1 the list of patterns is missing" docs/j.md "one" "A line without the list"
+mv "$WORK/patterns" werkzeug/haken/muster.txt
 printf 'one\n' > docs/k.md && "$GIT" add docs/k.md
 mkdir -p "$WORK/bin" && ln -sf "$GIT" "$WORK/bin/git"
 if env PATH="$WORK/bin:/usr/lib/git-core" "$GIT" commit -q -m "A line without python" >/dev/null 2>"$WORK/err"; then got=pass; else got=refuse; fi

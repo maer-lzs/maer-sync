@@ -66,8 +66,6 @@ EXEMPT = {
                                                 "as comment lines, the collection only knows its suffixes",
     "werkzeug/haken/crates.txt": "a list the hooks read; it carries the header as comment lines",
     "werkzeug/haken/muster.txt": "the patterns the hooks and the gate on the server read; it carries the header as comment lines",
-    "tests/role-names.txt": "a list the hooks and the name fence read; it carries the header as comment lines",
-    "tests/role-names-allowed.txt": "a list the name fence reads; it carries the header as comment lines",
     ".gitignore": "a list of patterns, and comments in it would be read as patterns",
     "README.md": "prose about the service; the LICENSE file covers the repository",
     "README.de.md": "the German twin of the README, prose about the service; the LICENSE file covers the repository",

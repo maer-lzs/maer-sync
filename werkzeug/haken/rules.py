@@ -74,54 +74,6 @@ def read_list(path, what):
 
 
 ROOT = top()
-NAMES = read_list(os.path.join(ROOT, "tests", "role-names.txt"), "list of names")
-ALLOWED_PHRASES = read_list(os.path.join(ROOT, "tests", "role-names-allowed.txt"), "list of allowed phrases")
-
-
-# Where a word begins and ends inside an identifier, as identifiers are
-# usually split: between a small and a capital letter (appName, nameFixtures),
-# and between two capitals when a small letter follows the second (XMLName,
-# NAMEFixtures). The case of each letter is read by the string methods, so the
-# boundaries hold in any script, not only in ASCII.
-def starts_word(text, start):
-    if start == 0 or not text[start - 1].isalpha():
-        return True
-    before, first = text[start - 1], text[start]
-    if before.islower() and first.isupper():
-        return True
-    return before.isupper() and first.isupper() and start + 1 < len(text) and text[start + 1].islower()
-
-
-def ends_word(text, end):
-    if end == len(text) or not text[end].isalpha():
-        return True
-    last, after = text[end - 1], text[end]
-    if last.islower() and after.isupper():
-        return True
-    return last.isupper() and after.isupper() and end + 1 < len(text) and text[end + 1].islower()
-
-
-class NameFinder:
-    """A name of the list counts where it stands as a word of its own: no
-    letter right before or after it, or a word boundary inside an identifier.
-    Inside a longer word it does not count. Only the name itself ignores
-    case. The fence tests/test_role_names.py uses this finder too."""
-
-    def __init__(self, names):
-        # A lookahead finds every start, so a match that fails its boundaries
-        # does not hide a later one that overlaps it.
-        self.each = [re.compile("(?=(" + re.escape(name) + "))", re.I) for name in names]
-
-    def search(self, text):
-        for pattern in self.each:
-            for match in pattern.finditer(text):
-                start, end = match.span(1)
-                if starts_word(text, start) and ends_word(text, end):
-                    return True
-        return False
-
-
-ROLES = NameFinder(NAMES)
 # A trailer names a tool or a session, a sentence that begins alike does not.
 TRAILER = re.compile(r"^(co-authored-by|signed-off-by: claude|claude-session:"
                      r"|[^A-Za-z\n]*generated with (\[|https?:|claude))", re.I | re.M)
@@ -201,14 +153,8 @@ def read_patterns(path):
 
 # Access values, the whole lines that are none (the digest of the contract,
 # the checksums of the lock files), the files whose added lines are not read
-# for values, names, dashes and language, and the paths no commit may carry.
+# for values, dashes and language, and the paths no commit may carry.
 ACCESS, EXCEPTIONS, CONTENT_EXEMPT, NEVER = read_patterns(os.path.join(ROOT, "werkzeug", "haken", "muster.txt"))
-
-
-def without_allowed(text):
-    for phrase in ALLOWED_PHRASES:
-        text = text.replace(phrase, " ")
-    return text
 
 
 def is_german(text):
@@ -244,8 +190,6 @@ def stored_message(text, editor):
 def check_message(text, editor=False):
     body = stored_message(text, editor)
     found = []
-    if ROLES.search(without_allowed(body)):
-        found.append("the message names a role or a person")
     if TRAILER.search(body):
         found.append("the message carries an attribution trailer")
     plain = TECHNICAL.sub(" ", body)
@@ -589,8 +533,6 @@ def check_file(path, source, change, rev=None):
         comment = comments.get(number)
         if comment is None or any(h.match(comment) for h in HEADER):
             continue
-        if ROLES.search(without_allowed(comment)):
-            found.append(f"a comment names a role or a person: {where}")
         if DASH.search(comment):
             found.append(f"a comment carries a dash: {where}")
         if is_german(comment):

@@ -43,7 +43,6 @@ cd "$REPO" || exit 2
 "$GIT" remote add origin "$ORIGIN"
 echo "witness repository of the server gate" > .wegwerf
 mkdir -p tests werkzeug/haken src docs
-cp "$SOURCE/tests/role-names.txt" "$SOURCE/tests/role-names-allowed.txt" tests/
 cp "$HAKEN/crates.txt" "$HAKEN/muster.txt" werkzeug/haken/
 echo "base" > docs/base.md
 # Pages that carried a value before there was a gate; a case moves them.
@@ -860,7 +859,7 @@ named() {
     verdict "${want%%:*}" "$(rules_verdict)" "S52 rules.py: $name"
     "$GIT" checkout -q -f dev
 }
-named "refused:a path with a control character" "$(printf 'docs/a\ntests/role-names.txt')" "$L_TOKEN" "a path of two lines"
+named "refused:a path with a control character" "$(printf 'docs/a\ntests/data.txt')" "$L_TOKEN" "a path of two lines"
 named "refused:a path with a control character" "$(printf 'docs/a\rb.md')" "a clean line" "a path with a carriage return"
 named "refused:an access value" "Cargo.lock,abruf/Cargo.lock" "$L_LOCK" "a path that reads like a list of files"
 named accepted "docs/märchen, zwei.md" "a clean line" "a path with an umlaut, a comma and a space"

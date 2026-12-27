@@ -57,8 +57,7 @@ class BeforeTheCommit(unittest.TestCase):
             (self.tree / path).parent.mkdir(parents=True, exist_ok=True)
             (self.tree / path).write_text(text, encoding="utf-8")
             (self.tree / path).chmod(0o755)
-        for name in ("werkzeug/tor.sh", "werkzeug/vor-dem-commit.sh", "werkzeug/haken/rules.py", "werkzeug/haken/muster.txt",
-                     "tests/role-names.txt", "tests/role-names-allowed.txt"):
+        for name in ("werkzeug/tor.sh", "werkzeug/vor-dem-commit.sh", "werkzeug/haken/rules.py", "werkzeug/haken/muster.txt"):
             shutil.copy(ROOT / name, self.tree / name)
         self.git("init", "-q")
         # The scripts are started from a folder of nobody.

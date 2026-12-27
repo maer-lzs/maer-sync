@@ -8,17 +8,45 @@ process. That the hooks ask them at all is witnessed over real commits by
 werkzeug/haken/test-haken.sh."""
 import io
 import os
+import pathlib
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-from tests import hookrules
+from tests import gitquery, hookrules
 
 HANDED_ON_NEVER = ("GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE "
                    "GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS").split()
 WORDS = """und nicht ist ein eine einen einem einer mit für fuer auf von zu dem des wird werden sind noch nur schon
     auch oder aber wenn weil dass zum zur bei nach aus wie sich mehr kein keine jetzt hier dort immer der das zeile
     sitzung steht geht bleibt""".split()
+
+
+class Loading(unittest.TestCase):
+    def test_a_git_tree_fails_when_the_rules_do_not_load(self):
+        # Skipping is right only in a copy without git. In a git tree a
+        # rules.py that does not load is a broken fence, and the fence fails.
+        gitquery.need_git()
+        case = "tests.test_rules.Tables.test_the_kind_of_a_file"
+        with tempfile.TemporaryDirectory() as work:
+            copy = pathlib.Path(work)
+            for name in ("tests/__init__.py", "tests/gitquery.py", "tests/hookrules.py", "tests/test_rules.py",
+                         "werkzeug/haken/rules.py", "werkzeug/haken/muster.txt"):
+                (copy / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(gitquery.ROOT / name, copy / name)
+            gitquery.in_tree(copy, "init", "-q", check=True)
+            gitquery.in_tree(copy, "add", "-A", check=True)
+            for gone, red in ((None, False), ("werkzeug/haken/muster.txt", True)):
+                with self.subTest(gone=gone):
+                    if gone:
+                        (copy / gone).unlink()
+                    done = subprocess.run([sys.executable, "-m", "unittest", case], cwd=copy, env=gitquery.apart(),
+                                          capture_output=True, text=True, timeout=60)
+                    self.assertEqual(done.returncode != 0, red, done.stderr[-400:])
+                    self.assertNotIn("skipped", done.stderr)
 
 
 class Tables(unittest.TestCase):
@@ -167,15 +195,6 @@ class Tables(unittest.TestCase):
         for path, kind in (("a/b.rs", ".rs"), ("a.b/c", ""), ("a/Dockerfile", "Dockerfile"), (".gitignore", ""), ("a.tar.gz", ".gz")):
             with self.subTest(path=path):
                 self.assertEqual(self.rules.kind_of(path), kind)
-
-    def test_a_name_inside_an_identifier(self):
-        find = self.rules.NameFinder(["abc"]).search
-        for text, found in (("abc", True), ("an abc.", True), ("xabc", False), ("abcx", False), ("xAbc", True), ("abcX", True), ("XMLAbc", True),
-                            ("XABC", False), ("ABCXy", True), ("ABCX", False), ("ABCx", False), ("aBCd", False), ("abc1", True), ("1abc", True),
-                            ("xabc abc", True), ("Abcx", False), ("ÄAbc", True), ("XAbc", True), ("XAB", False), ("ABCXY", False), ("äABC", True), ("Xabc", False), ("ABCxy", False), ("abCX", False)):
-            with self.subTest(text=text):
-                self.assertEqual(find(text), found)
-        self.assertFalse(self.rules.NameFinder(["a"]).search("XA"))
 
     def test_the_message_as_the_editor_leaves_it(self):
         scissors = self.rules.SCISSORS
