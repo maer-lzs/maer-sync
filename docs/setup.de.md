@@ -49,7 +49,7 @@ Danach hält `--offline` jeden späteren Build genau an das, was geholt wurde:
 
 Das Ergebnis landet in
 `ziel/abbau/<target>-unknown-linux-musl/release/maer-sync`, zum Beispiel
-`ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, etwa 4,7 MB.
+`ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, etwa 5,3 MB.
 
 Prüf, was du gebaut hast, denn ein Binary sagt noch nichts über sich selbst
 (siehe [Einen laufenden Wirt betreiben, Abschnitt „Wissen, welcher Build läuft“](operation.de.md#wissen-welcher-build-läuft)):

@@ -45,7 +45,7 @@ that, `--offline` holds every later build to exactly what was fetched:
 
 The result lands in
 `ziel/abbau/<target>-unknown-linux-musl/release/maer-sync`, for example
-`ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, about 4.7 MB.
+`ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, about 5.3 MB.
 
 Check what you built, because a binary says nothing about itself yet (see
 [Knowing which build is running](operation.md#knowing-which-build-is-running)):
