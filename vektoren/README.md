@@ -5,8 +5,7 @@
 **Die Dateien hier sind eine AUFZEICHNUNG, und sie wachsen nicht mehr.** Jede
 bis auf `noise-nk.json` wurde von einem Erzeuger gezogen, der die
 Python-Fassung des Dienstes fuhr und aufschrieb, was sie antwortete. Am
-24.09.2026 ging die Python-Fassung aus diesem Repo (ENTSCHEID des Betreibers),
-und mit ihr die Erzeuger und ihr Zeuge `tests/test_erzeuger.py`, der jede Datei
+24.09.2026 ging die Python-Fassung aus diesem Repo, und mit ihr die Erzeuger und ihr Zeuge `tests/test_erzeuger.py`, der jede Datei
 byte-gleich gegen einen frischen Lauf hielt. Der letzte Stand, an dem sie
 liefen, ist `6415e8c`; dort sind sie nachzulesen und zu fahren.
 
@@ -27,8 +26,8 @@ selbst gegen den Dienst.
 
 **Fuer die Ergaenzung session-pq-1 liegt `noise-nkhfs.json` daneben** (der hybride Handschlag von `/v2/session`, Noise NK mit ML-KEM-768): zwei Handschlaege mit Transportnachrichten und zwei Abweisungen. Auch sie stammt nicht von hier: die ML-KEM-Werte hat OpenSSL 3.5.10 erzeugt und RustCrypto ml-kem gegengeprueft, die Noise-Haelfte des Erzeugers hat zuerst beide veroeffentlichten NK-Vektoren aus `noise-nk.json` getroffen, und die X25519-Schluessel sind die von dort. Die Datei zaehlt Vektoren ab 1 (`refusals[].vector`), die Tests ab 0. `tests/handschlag_hybrid.rs` spielt sie gegen beide Seiten.
 
-**Eine Vektordatei ohne Erzeuger ist eine Behauptung** (Entscheid 18.09.2026), und so hat es gegolten, solange es die Python-Fassung gab.
-Die sieben Dateien der Scheiben 1 bis 3 haben ihren seit dem **19.09.2026**, und
+**Eine Vektordatei ohne Erzeuger ist eine Behauptung** und so hat es gegolten, solange es die Python-Fassung gab.
+Die sieben ersten Dateien haben ihren seit dem **19.09.2026**, und
 sie sind dabei **byte-gleich geblieben**: jeder Erzeuger zieht genau die Datei,
 die vorher von Hand danebenlag, mit derselben Fallzahl. Das ist das Ergebnis und
 nicht die Voraussetzung gewesen, denn eine Abweichung haette geheissen, dass eine
@@ -39,10 +38,10 @@ der Zahlen falsch war.
 veroeffentlichten Vektoren durch unsere eigene Rechnung zu ersetzen, und damit
 waere genau das weg, was sie wertvoll macht.
 
-Scheibe 1 von H3 ist nicht das Geruest, sondern **diese Zahlen**. Der Auftrag sagt
-es so: die Rahmen, die Abdruecke und der Noise-Handschlag muessen in Rust
-byte-gleich herauskommen, BEVOR ein Pfad gebaut wird. Damit das eine Messung
-wird und keine Selbstbestaetigung, liegen sie hier als Daten, getrennt von jeder
+Zuerst kamen **diese Zahlen**, dann der Dienst: Die Rahmen, die Abdruecke und der
+Noise-Handschlag mussten in Rust byte-gleich herauskommen, BEVOR ein Weg gebaut
+wurde. Damit das eine Messung
+ist und keine Selbstbestaetigung, liegen sie hier als Daten, getrennt von jeder
 Implementierung.
 
 ## Was hier liegt, und wie stark es jeweils ist
@@ -88,8 +87,7 @@ benannt, statt sie wegzureden.
 
 ## Der Kopf: eine Bedeutung, zwei erlaubte Schreibweisen
 
-**VERDIKT des Gegenlesers (18.09.2026), gemessen, nicht gemeint:** der Kopf ist
-ein JSON-Objekt in UTF-8 mit sortierten Schluesseln. Nicht-ASCII darf **roh
+**Gemessen am 18.09.2026:** der Kopf ist ein JSON-Objekt in UTF-8 mit sortierten Schluesseln. Nicht-ASCII darf **roh
 oder entwertet** geschrieben werden, gelesen wird die **Bedeutung**. Es gibt
 keine Byte-Kanonik, und die drei Umsetzungen schreiben heute schon verschieden:
 `core/frames.py` entwertet (`json.dumps`, Vorgabe `ensure_ascii`),
@@ -102,25 +100,20 @@ einem Umlaut in ZWEI gueltigen Schreibweisen (entwertet, 49 Byte Kopf; roh, 45)
 und EINER Bedeutung. Der Zeuge prueft, dass beide dieselbe Bedeutung ergeben
 und dass die eigene Schreibweise genau eine der beiden ist.
 
-**Warum der Satz hier steht und nicht im Vertrag.** Er stand kurz in
-`CONTRACT.md`, und das war falsch: Invariante 1 des Auftrags verlangt den
-Vertrag **byte-gleich** in beiden Repos, Fassung 5, Digest `547d9a75…`. Ein
-Satz dort hebt den Digest und laesst die App-Seite mit der alten Zahl stehen,
-ohne dass einer der beiden Zaeune es merkt, weil jede Seite nur ihre Datei
-gegen ihre eigene Konstante haelt. Die Vertragsfassung 6 mit diesem Satz ist
-ein eigener Schritt auf `main`, mit der App-Konstante im selben Zug. Hier
+**Der Satz steht hier und nicht in `CONTRACT.md`,** weil Dienst und App denselben
+Vertrag byte-gleich tragen: Er aendert sich nur auf beiden Seiten zugleich. Hier
 beschreibt der Satz nur, was die Vektoren zeigen.
 
 ## Wie die Zeugen gefahren werden
 
 **Auf dem Wirt liegt weiterhin keine Rust-Werkzeugkette**, weder `cargo` noch
-`rustc`, auf beiden Bauwirten (x86_64 und aarch64) geprueft. Das ist ein Entscheid und kein Mangel: gebaut
+`rustc`, auf beiden Bauwirten (x86_64 und aarch64) geprueft. Das ist Absicht und kein Mangel: gebaut
 wird im gepinnten Abbild ueber `werkzeug/bau.sh`, und auf dem Wirt bleibt
 nichts liegen.
 
 *(Bis zum 19.09.2026 stand hier, es koenne deshalb niemand eine Rust-Zeile gruen
 sehen. Das war einmal wahr und ist es seit der Bau-Vorrichtung nicht mehr; die
-Zeugen laufen, die Zahl steht im jeweiligen Bericht. Ein Satz ueber einen
+Zeugen laufen. Ein Satz ueber einen
 Zustand, den niemand misst, altert genau so.)*
 
 
@@ -195,7 +188,7 @@ case sets besides. `tests/settings_wire.rs` runs every case.
 
 Die Faelle teilen sich Speicher: `account` zweimal ist nur dann ein Fall, wenn
 das erste `account` davor lief. Die Tafel nennt deshalb je Fall ihren `lauf`,
-und `werkzeug/befehlsprobe.py` stellt ihn nach.
+und `tests/settings_wire.rs` faehrt jeden Lauf in dieser Ordnung.
 
 **Zwei Sorten Text gehoeren nicht uns, und beide sind benannt statt
 stillschweigend uebergangen.** Bei einem fehlenden Argument antwortet auf der
@@ -216,6 +209,6 @@ der Fall »leeres Geheimnis« das Gegenteil dessen prueft, wofuer er dasteht.
 
 Nicht eingefroren, und nicht wie die Dateien oben gemessen an einer zweiten Umsetzung des Dienstes. Je Quelle und Fall ein Ordner: `antwort.json` (oder `antwort.rdf`, `katalogzeile.csv`) ist eine echte Antwort der Quelle vom 25.11.2026, gekuerzt auf einen Titel, ohne Kopfzeilen; wo eine Antwort gebaut ist (eine Loeschung als Paar `vorher`/`nachher`, eine leere oder kaputte Antwort, ein Titel auf zwei Regalen), sagt es ihr Feld `_quelle`. `fall.json` nennt Quelle, Kalenderjahr, Sammlung und Regal; `erwartet.json` die Zeilen des Index oder den Fehler.
 
-**Wer die Erwartungen geschrieben hat:** derselbe Autor wie die Leser, aus den entschiedenen Regeln (Format K2 mit den Entscheiden vom 25.11.2026), vor dem Code, gegengelesen im Kanal. Die Gegenprobe ist hier keine zweite Fassung des Dienstes, sondern die zwei Geraeteseiten (Swift, Kotlin), die dieselben Ordner lesen; die Musopen-Felder `komponist`, `werk`, `interpret` und `satz` liefert die Swift-Seite aus ihrem Code. Weicht eine Seite ab, ist das ein Befund fuer alle drei, keine Datei zum Nachziehen.
+**Wer die Erwartungen geschrieben hat:** derselbe Autor wie die Leser, aus den Regeln des Index (Stand 25.11.2026), vor dem Code, und jemand anderes hat sie gegengelesen. Die Gegenprobe ist hier keine zweite Fassung des Dienstes, sondern die zwei Geraeteseiten (Swift, Kotlin), die dieselben Ordner lesen; die Musopen-Felder `komponist`, `werk`, `interpret` und `satz` liefert die Swift-Seite aus ihrem Code. Weicht eine Seite ab, ist das ein Befund fuer alle drei, keine Datei zum Nachziehen.
 
 `schellack/regale.json` ist die Liste der Themen-Regale aus der App (Schellack nur aus Regalen, nie die ganze Sammlung). Die Faelle `fremde-antwort` halten eine Antwort fest, die archive.org fuer eine andere Abfrage geliefert hat: am 25.11.2026 gab `services/search/v1/scrape` bei gleichem `fields` und `count` die zwischengespeicherte Antwort einer frueheren Abfrage zurueck, ohne Fehler. Der Leser prueft deshalb jede Antwort gegen ihre Abfrage (Sammlung, Regal).

@@ -58,8 +58,8 @@ wissen muss.
 - **Zehn Fehlversuche je Besitzername und Adresse in fünfzehn Minuten**, und
   der nächste ist `429` mit `Retry-After`. Sechzig von einer Adresse über alle
   Namen zusammen führen zum selben. Eine gelungene Anmeldung zählt nie, ein
-  Haushalt hinter einer Adresse meldet sich also an wie bisher. Zur Adresse
-  siehe Schritt 7.
+  Haushalt hinter einer Adresse meldet sich also an wie bisher. Welche Adresse
+  hinter einem Proxy zählt, steht in [„Von Hand einrichten“, Schritt 7](setup.de.md#7-einen-proxy-davorsetzen-und-den-socket-beweisen).
 - **`reset <owner>` macht ein Einmalpasswort und zeigt es einmal.** Es meldet
   niemanden an (`428`); es lässt ein Gerät nur ein neues Passwort setzen, und jedes
   Token des Kontos wird zurückgezogen. Wer den Dienst betreibt, kennt es, und genau

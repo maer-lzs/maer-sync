@@ -28,7 +28,7 @@ Digest.
 
 **Bis zum 24.09.2026 waren es zwei.** Die erste Umsetzung war Python, und
 die Rust-Umsetzung wurde gegen sie geschrieben: die Wegetabelle in `vektoren/wege.json`
-wurde gegen beide Seiten gemessen, 28 Fälle, 0 abweichend. Der Python-Build hat
+wurde gegen beide Seiten gemessen, und kein Fall wich ab. Der Python-Build hat
 dieses Repository am 24.09.2026 verlassen. Was er gemessen hat, bleibt als Beleg: die Dateien in
 `vektoren/` sind auf diesem Stand eingefroren, und die Rust-Suite hält sich weiter Fall für Fall
 an sie (siehe `vektoren/README.md`). Der letzte Commit, der den
@@ -44,13 +44,8 @@ Sechs Arten von Daten reisen zwischen den Geräten einer Person, und nur eine da
 Märs eigene, und kein Medienserver kennt sie. Es gibt keinen Server, den alle, die Mär
 nutzen, haben, und iCloud sperrt Android aus.
 
-Die volle Begründung und die Anforderungen, gegen die das gebaut ist, liegen im
-Lieferungen-Repo, `kontext/sync-dienst-anforderungen.md`, **das jemand, der
-dieses Repository liest, nicht hat.** Es bindet die Leute, die diesen Dienst geschrieben haben;
-es kann niemanden binden, der es nicht öffnen kann, und es hier bindend zu nennen, wäre
-ein Versprechen ohne Deckung. **Was jeden bindet, der DIESES Repository liest, ist
-`CONTRACT.md` neben dieser Datei, und diese Datei.** Das Anforderungsdokument ist
-für den Beleg genannt, nicht als Anweisung.
+**Was jeden bindet, der gegen diesen Dienst baut, ist `CONTRACT.md` neben dieser
+Datei.**
 
 ## Was der Kern entscheidet
 

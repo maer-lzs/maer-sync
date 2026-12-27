@@ -52,7 +52,7 @@ Das Ergebnis landet in
 `ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, etwa 4,7 MB.
 
 Prüf, was du gebaut hast, denn ein Binary sagt noch nichts über sich selbst
-(siehe [Einen laufenden Wirt betreiben, Abschnitt „Welcher Build läuft“](operation.de.md)):
+(siehe [Einen laufenden Wirt betreiben, Abschnitt „Wissen, welcher Build läuft“](operation.de.md#wissen-welcher-build-läuft)):
 
     ls -l ziel/abbau/*/release/maer-sync
     sha256sum ziel/abbau/*/release/maer-sync

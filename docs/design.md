@@ -28,7 +28,7 @@ digest.
 
 **Until 24.09.2026 there were two.** The first implementation was Python, and
 the Rust one was written against it: the route table in `vektoren/wege.json`
-was measured against both sides, 28 cases, 0 differing. The Python build left
+was measured against both sides, and no case differed. The Python build left
 this repository on 24.09.2026. What it measured stays as a record: the files in
 `vektoren/` are frozen at that state, and the Rust suite still holds itself to
 them case by case (see `vektoren/README.md`). The last commit that carries the
@@ -44,13 +44,8 @@ Six kinds of data travel between a person's devices, and only one of them
 Mär's own and no media server knows them. There is no server that all Mär
 users have, and iCloud blocks Android.
 
-The full reasoning, and the requirements this is built against, live in the
-deliveries repo, `kontext/sync-dienst-anforderungen.md`, **which a reader of
-this repository does not have.** It binds the people who wrote this service;
-it cannot bind a reader who cannot open it, and calling it binding here would
-be a promise without cover. **What binds anyone reading THIS repository is
-`CONTRACT.md` beside this file, and this file.** The requirements document is
-named for the record, not as an instruction.
+**What binds anyone who builds against this service is `CONTRACT.md` beside
+this file.**
 
 ## What the core decides
 
