@@ -146,7 +146,10 @@ def _plain_settings(path):
 def accesses_in(folder):
     """The files in this folder a program could take an access from, by path
     alone: what they hold is never part of the answer."""
-    keys = [p for p in (folder / ".ssh").rglob("*") if not p.is_dir() and not (p.parent.name == ".ssh" and SSH_PLAIN.fullmatch(p.name))]
+    ssh = folder / ".ssh"
+    # A link is named whatever it is called: its name says nothing about where it points.
+    keys = [ssh] if ssh.is_symlink() else [
+        p for p in ssh.rglob("*") if p.is_symlink() or not p.is_dir() and not (p.parent.name == ".ssh" and SSH_PLAIN.fullmatch(p.name))]
     settings = [p for pattern in GIT_SETTINGS for p in folder.glob(pattern) if not _plain_settings(p)]
     return [name for name in ACCESS_FILES if (folder / name).exists()] + sorted(str(p.relative_to(folder)) for p in keys + settings)
 
