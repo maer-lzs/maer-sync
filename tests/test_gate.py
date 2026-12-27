@@ -67,10 +67,10 @@ class BeforeTheCommit(unittest.TestCase):
         self.elsewhere = elsewhere.name
 
     def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.tree, check=True, capture_output=True, text=True).stdout
+        return gitquery.in_tree(self.tree, *args, check=True, capture_output=True, text=True).stdout
 
     def gate(self, **more):
-        env = dict(os.environ, **{"SERVICE": "ok 3", "FETCH": "ok 2", "FENCE": "ok", **more})
+        env = gitquery.apart(**{"SERVICE": "ok 3", "FETCH": "ok 2", "FENCE": "ok", **more})
         done = subprocess.run([str(self.tree / "werkzeug" / "vor-dem-commit.sh")], cwd=self.elsewhere, env=env,
                               capture_output=True, text=True, timeout=60)
         return done.returncode, done.stdout + done.stderr
@@ -130,7 +130,7 @@ class BeforeTheCommit(unittest.TestCase):
         self.assertRegex(out, "(?m)^step fences: exit 1, ")
 
     def test_the_gate_wants_a_log_and_leaves_nothing_else_behind(self):
-        env = dict(os.environ, SERVICE="ok 3", FETCH="ok 2", FENCE="ok")
+        env = gitquery.apart(SERVICE="ok 3", FETCH="ok 2", FENCE="ok")
         with tempfile.TemporaryDirectory() as work:
             for args, code in (([], 2), (["ziel.log"], 0)):
                 done = subprocess.run([str(self.tree / "werkzeug" / "tor.sh"), *args], cwd=self.elsewhere, env={**env, "TMPDIR": work},

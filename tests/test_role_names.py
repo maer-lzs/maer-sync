@@ -133,8 +133,8 @@ class RoleNameTests(unittest.TestCase):
                          "werkzeug/haken/rules.py", "werkzeug/haken/muster.txt"):
                 (copy / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / name, copy / name)
-            subprocess.run(["git", "init", "-q"], cwd=copy, check=True)
-            subprocess.run(["git", "add", "-A"], cwd=copy, check=True)
+            gitquery.in_tree(copy, "init", "-q", check=True)
+            gitquery.in_tree(copy, "add", "-A", check=True)
             intact = subprocess.run([sys.executable, "-m", "unittest", case],
                                     cwd=copy, capture_output=True, text=True)
             self.assertEqual(intact.returncode, 0, "the tree with intact lists fails: " + intact.stderr[-400:])

@@ -7,7 +7,6 @@
 import ast
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,7 +24,7 @@ class AskingGit(unittest.TestCase):
         self.tree = pathlib.Path(work.name)
 
     def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.tree, check=True, capture_output=True)
+        gitquery.in_tree(self.tree, *args, check=True, capture_output=True)
 
     def tree_with(self, *names):
         self.git("init", "-q")
@@ -111,9 +110,8 @@ class BuildingTrees(unittest.TestCase):
         theirs = self.work / "theirs"
         theirs.mkdir()
         (theirs / "a.txt").write_text("x\n", encoding="utf-8")
-        clean = {**{n: v for n, v in os.environ.items() if not n.startswith("GIT_")}, "HOME": str(self.work)}
         for command in (("init", "-q"), ("add", "-A")):
-            subprocess.run([shutil.which("git"), *command], cwd=theirs, env=clean, check=True)
+            gitquery.in_tree(theirs, *command, check=True)
 
         def held():
             return {str(p.relative_to(theirs)): p.read_bytes() for p in theirs.rglob("*") if p.is_file()}

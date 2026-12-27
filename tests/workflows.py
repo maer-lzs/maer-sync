@@ -13,7 +13,7 @@ within its reach. What the reader refuses, both refuse.
 import re
 import subprocess
 
-from tests import workflow_yaml
+from tests import gitquery, workflow_yaml
 
 #: The folders Forgejo and the public mirror read, at any depth.
 WORKFLOW_DIRS = (".forgejo/workflows", ".gitea/workflows", ".github/workflows")
@@ -132,8 +132,8 @@ def _step_faults(step, carried):
 
 def _plain_settings(path):
     """Whether git can read this file and every setting in it is a plain one."""
-    done = subprocess.run(("git", "config", "--file", str(path), "--no-includes", "--null", "--list"),
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    done = gitquery.in_tree(path.parent, "config", "--file", str(path), "--no-includes", "--null", "--list",
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     if done.returncode:
         return False
     for entry in done.stdout.decode("utf-8", "replace").split("\0")[:-1]:

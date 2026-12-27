@@ -18,7 +18,7 @@ import sys
 import tempfile
 import unittest
 
-from tests import workflows, workflow_yaml
+from tests import gitquery, workflows, workflow_yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DROP = "exec env -i " + " ".join(f'"{name}=${name}"' for name in workflows.KEPT)
@@ -194,7 +194,7 @@ class TheFoldersThatStay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             for command in (("init", "-q", "."), ("remote", "add", "origin", "https://h.example/a.git")):
                 (pathlib.Path(work) / "lauf-1-1").mkdir(exist_ok=True)
-                subprocess.run(("git", *command), cwd=work + "/lauf-1-1", check=True, timeout=60)
+                gitquery.in_tree(work + "/lauf-1-1", *command, check=True, timeout=60)
             self.assertTrue((pathlib.Path(work) / "lauf-1-1/.git/config").is_file())
             self.assertEqual([], workflows.accesses_in(pathlib.Path(work)))
 

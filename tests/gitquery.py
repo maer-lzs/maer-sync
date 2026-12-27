@@ -12,7 +12,9 @@ that has a tree of its own and gets no answer from it (another owner, a broken
 index) is a fault, and so is a tree that tracks nothing: both FAIL. An empty
 list never comes back, since a fence over it would pass and have read nothing.
 
-Every fence that asks git goes through here.
+Every fence that asks git goes through here, and so does every witness that
+builds a tree of its own: in_tree() and apart() keep it away from the
+repository a variable names and from the settings of the person who runs it.
 """
 import os
 import pathlib
@@ -29,6 +31,19 @@ def _git(root, *args):
         return subprocess.run(["git", *args], cwd=root, env=env, capture_output=True)
     except OSError:
         raise unittest.SkipTest("no git program here, so the repository cannot be asked") from None
+
+
+def apart(**more):
+    """The environment for a tree a witness builds: no variable of git, no
+    settings of a person or of the host."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    nowhere = os.path.join(os.devnull, "none")
+    return {**env, "HOME": nowhere, "XDG_CONFIG_HOME": nowhere, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **more}
+
+
+def in_tree(folder, *args, **more):
+    """git in a tree a witness built."""
+    return subprocess.run(["git", *args], cwd=folder, env=apart(), **more)
 
 
 def need_git():

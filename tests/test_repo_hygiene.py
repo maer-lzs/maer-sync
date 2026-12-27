@@ -107,11 +107,11 @@ class RepoHygieneTests(unittest.TestCase):
         if not gitquery.is_a_checkout():
             self.skipTest("not a checkout, so no ignore file is expected here")
         with tempfile.TemporaryDirectory() as work:
-            subprocess.run(["git", "init", "-q", work], check=True)
+            gitquery.in_tree(work, "init", "-q", check=True)
             (pathlib.Path(work) / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
             paths = [*NEVER, ".venv/lib/a.py", "ziel/abbau/a", *KEPT]
-            asked = subprocess.run(["git", "check-ignore", "--no-index", "--stdin"], cwd=work,
-                                   input="\n".join(paths), capture_output=True, text=True)
+            asked = gitquery.in_tree(work, "check-ignore", "--no-index", "--stdin",
+                                     input="\n".join(paths), capture_output=True, text=True)
             self.assertEqual(asked.stdout.split("\n")[:-1], paths[:-len(KEPT)], asked.stderr)
 
 
