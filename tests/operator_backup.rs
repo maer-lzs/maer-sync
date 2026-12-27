@@ -641,9 +641,19 @@ fn two_copies_to_one_place_do_not_touch_each_other() {
 #[test]
 fn many_new_keys_at_once_lose_none() {
     let p = Place::with_two();
+    // On a slow disk the last of them wait longer for the store than the service
+    // does, and are refused. That is an answer and loses nothing, so they ask again;
+    // a refused one that left a key behind would be found at the end.
+    let new_key = || {
+        for _ in 0..20 {
+            let o = p.run(&["key", "--new"]);
+            if o.status.success() || !said(&o).contains("locked") { return o; }
+        }
+        panic!("refused twenty times, one after the other");
+    };
     let made: Vec<String> = std::thread::scope(|s| {
         let all: Vec<_> = (0..8).map(|_| s.spawn(|| {
-            let o = p.run(&["key", "--new"]);
+            let o = new_key();
             assert_eq!(o.status.code(), Some(0), "{}", said(&o));
             said(&o).lines().find_map(|l| l.strip_prefix("a new identity was made: ")).unwrap().to_string()
         })).collect();
