@@ -51,11 +51,13 @@ cp docs/older.txt docs/older
 mkdir third && echo "terms of somebody else" > third/LICENSE
 printf '%s\n' "# read before a release" "user docs/base.md" "legal third/" "house docs/documents.txt" > docs/documents.txt
 "$GIT" add -A && "$GIT" commit -q -m "Base of the witness repository"
-# doc_lines <rev>: what a note says of each document of the register there.
+# doc_lines <rev>: what a note says of each document of the register there. One
+# that is not there gets a sum nothing has.
 doc_lines() {
-    local path
+    local path none
+    none="$(printf '3%.0s' $(seq 40))"
     "$GIT" show "$1:docs/documents.txt" | sed -n 's/^[a-z][a-z]* //p' | while IFS= read -r path; do
-        echo "$("$GIT" rev-parse "$1:${path%/}") holds $path"
+        echo "$("$GIT" rev-parse -q --verify "$1:${path%/}" || echo "$none") holds $path"
     done
 }
 # checked [rev] [read] [since]: the note that all documents were checked there.
@@ -1097,7 +1099,8 @@ done
 "$GIT" checkout -q -B main "$line"; doc_note HEAD "$WHOLE"; note green
 verdict accepted "$(push_result origin main $LAUF $DOCS)" "S57 main and its notes in one push"
 add_line docs/base.md "once more" "Correct a page again"; note green
-verdict "refused:no note of checked documents" "$(push_result origin main $LAUF)" "S57 the next commit without a note of its own"
+"$GIT" push -q --no-verify origin $LAUF 2> /dev/null
+verdict "refused:no note of checked documents" "$(push_result origin main)" "S57 the next commit without a note of its own"
 "$GIT" tag -a -m "Too early" too-early HEAD
 verdict "refused:no note of checked documents" "$(push_result origin too-early)" "S57 a tag beside what main holds"
 checked HEAD "$line"; "$GIT" push -q --no-verify origin $DOCS 2> /dev/null

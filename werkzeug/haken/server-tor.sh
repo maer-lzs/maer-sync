@@ -23,9 +23,12 @@
 #   - a tag whose target, past every tag object, is no commit;
 #   - the deletion of dev, or a push to dev that is not a fast-forward;
 #   - a head of a branch other than main without the note of a green run of
-#     push.sh for exactly its tree, with at least one case (main and tags
-#     are guarded by the protection rules of the server, which only the
-#     owner may pass).
+#     push.sh for exactly its tree, with at least one case;
+#   - a head of main, or the commit of a new tag, without that note or without
+#     the note that every document of docs/documents.txt was checked in the
+#     form it has there and no code changed after it was read (see
+#     check_documents). Who may move main and tags at all, the protection
+#     rules of the server say.
 # A new commit is one that no branch and no tag of the server reaches before
 # the push (git rev-list --not --branches --tags), on a branch and on a tag
 # alike. The old commits Forgejo keeps under refs/pull/* are not part of it:
@@ -116,23 +119,34 @@ cat > "$TMP/updates" && [ -s "$TMP/updates" ] \
 [ "$(git rev-parse --is-shallow-repository)" = false ] \
     || { echo "tor: refused: not measurable: the history of the server is cut short" >&2; exit 1; }
 
-# The notes of the runs: as this push leaves them, or as the server holds them.
-notes=""
+# The notes of the runs and those of the documents: as this push leaves them,
+# or as the server holds them. Notes of the documents that this push takes away
+# are none.
+notes=""; checked=""
 while read -r old new ref || [ -n "$ref" ]; do
     [ "$ref" = refs/notes/lauf ] && [ "$new" != "$ZERO" ] && notes="$new"
+    [ "$ref" = refs/notes/documents ] && checked="$new"
 done < "$TMP/updates"
 [ -n "$notes" ] || notes="$(git rev-parse -q --verify refs/notes/lauf)"
 [ -n "$notes" ] && git ls-tree -r --name-only "$notes" > "$TMP/notes"
+[ -n "$checked" ] || checked="$(git rev-parse -q --verify refs/notes/documents)"
+[ "$checked" != "$ZERO" ] || checked=""
+if [ -n "$checked" ]; then
+    git ls-tree -r --name-only "$checked" > "$TMP/checked" \
+        || { echo "tor: refused: not measurable: the notes of the documents" >&2; exit 1; }
+fi
 
-note_of() {
-    [ -s "$TMP/notes" ] || return 1
+# note_in <notes> <their list> <commit>: the note, 1 when there is none and 2
+# when it cannot be read.
+note_in() {
+    [ -s "$2" ] || return 1
     local path
     while IFS= read -r path; do
-        if [ "${path//\//}" = "$1" ]; then
-            git cat-file blob "$notes:$path"
-            return
+        if [ "${path//\//}" = "$3" ]; then
+            git cat-file blob "$1:$path" || return 2
+            return 0
         fi
-    done < "$TMP/notes"
+    done < "$2"
     return 1
 }
 
@@ -287,10 +301,102 @@ tree_of() {
 # One line of the note says all of it: a note can hold more than one run.
 has_green_note() {
     local text tree
-    text="$(note_of "$1")" || return 1
+    text="$(note_in "$notes" "$TMP/notes" "$1")" || return 1
     tree="$(git rev-parse "$1^{tree}")" && [ -n "$tree" ] || return 1
     printf '%s\n' "$text" | grep -E "(^| )kind=final( |$)" | grep -E "(^| )result=green( |$)" \
         | grep -E "(^| )cases=[1-9][0-9]*( |$)" | grep -qE "(^| )tree=$tree( |$)"
+}
+
+# Whether git knows this name as a commit. A name is the whole sum, nothing else.
+is_commit() {
+    [[ "$1" =~ ^[0-9a-f]{40}$ ]] && [ "$(git cat-file -t "$1" 2>/dev/null)" = commit ]
+}
+
+# The entries of the register in this commit, one path on each line of
+# $TMP/entries. A line reads "<kind> <path>", and a folder ends with a slash.
+read_register() {
+    local commit="$1" where="$2" reason="the register of documents" line path
+    git cat-file blob "$commit:docs/documents.txt" > "$TMP/register" 2>/dev/null && [ -s "$TMP/register" ] \
+        || { refuse "$reason" "$where holds none that can be read"; return 1; }
+    whole "$TMP/register" || { refuse "not readable" "$where docs/documents.txt"; return 1; }
+    : > "$TMP/entries"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            ''|'#'*) continue ;;
+            'user '[!\ ]*|'technical '[!\ ]*|'legal '[!\ ]*|'house '[!\ ]*) path="${line#* }" ;;
+            *) refuse "$reason" "$where: a line of another form"; return 1 ;;
+        esac
+        lines_match -xF -e "$path" "$TMP/entries"
+        case $? in 0) refuse "$reason" "$where: $path twice"; return 1 ;; 1) ;; *) refuse "not measurable" "$where"; return 1 ;; esac
+        printf '%s\n' "$path" >> "$TMP/entries"
+    done < "$TMP/register"
+    lines_match -xF -e docs/documents.txt "$TMP/entries" || { refuse "$reason" "$where: it does not name itself"; return 1; }
+}
+
+# Whether an entry of the register covers this path.
+is_registered() {
+    local entry
+    while IFS= read -r entry; do
+        case "$entry" in */) case "$1" in "$entry"*) return 0 ;; esac ;; *) [ "$entry" = "$1" ] && return 0 ;; esac
+    done < "$TMP/entries"
+    return 1
+}
+
+# Whether every document was checked in the form this commit holds, and whether
+# the code is the one that was read. The note at the commit says it:
+#   read=<commit>             up to here the code was read
+#   since=<commit or "none">  what was checked the last time
+#   <sum> <holds|corrected> <path>, for each entry of the register
+# The sum is the one git gives the file or, for a folder, all below it. After
+# the code was read only documents may change, and not the register, which says
+# what a document is.
+check_documents() {
+    local ref="$1" commit="$2" where reason="the note of the documents" read="" since="" line n=0 rest path kind sum before
+    where="$ref at $(short "$commit")"
+    has_green_note "$commit" || { refuse "no note of a green run" "$where"; return 0; }
+    [ -n "$checked" ] || { refuse "no note of checked documents" "$where"; return 0; }
+    note_in "$checked" "$TMP/checked" "$commit" > "$TMP/note-lines"
+    case $? in 0) ;; 1) refuse "no note of checked documents" "$where"; return 0 ;; *) refuse "not measurable" "$where"; return 0 ;; esac
+    whole "$TMP/note-lines" || { refuse "not readable" "$where"; return 0; }
+    read_register "$commit" "$where" || return 0
+
+    : > "$TMP/named"
+    while IFS= read -r line || [ -n "$line" ]; do
+        n=$((n + 1))
+        case "$n:$line" in 1:read=*) read="${line#read=}"; continue ;; 2:since=*) since="${line#since=}"; continue ;; esac
+        # A note without one of the first two lines is told by what it lacks.
+        [ -n "$read" ] && [ -n "$since" ] || break
+        [[ "$line" =~ ^[0-9a-f]{40}\ (holds|corrected)\ [^\ ] ]] || { refuse "$reason" "$where: a line of another form"; return 0; }
+        rest="${line#* }"; path="${rest#* }"
+        lines_match -xF -e "$path" "$TMP/entries"
+        case $? in 0) ;; 1) refuse "$reason" "$where: $path is not in the register"; return 0 ;; *) refuse "not measurable" "$where"; return 0 ;; esac
+        lines_match -xF -e "$path" "$TMP/named"
+        case $? in 0) refuse "$reason" "$where: $path twice"; return 0 ;; 1) ;; *) refuse "not measurable" "$where"; return 0 ;; esac
+        printf '%s\n' "$path" >> "$TMP/named"
+    done < "$TMP/note-lines"
+    is_commit "$read" && git merge-base --is-ancestor "$read" "$commit" \
+        || { refuse "$reason" "$where: read= names no commit on the way there"; return 0; }
+    [ "$since" = none ] || { is_commit "$since" && git merge-base --is-ancestor "$since" "$read"; } \
+        || { refuse "$reason" "$where: since= names no commit before read="; return 0; }
+
+    while IFS= read -r path <&3; do
+        case "$path" in */) kind=tree ;; *) kind=blob ;; esac
+        sum="$(git rev-parse -q --verify "$commit:${path%/}")" && [ -n "$sum" ] && [ "$(git cat-file -t "$sum")" = "$kind" ] \
+            || { refuse "the register of documents" "$where: no $path there"; return 0; }
+        lines_match -xF -e "$sum holds $path" -e "$sum corrected $path" "$TMP/note-lines"
+        case $? in 0) ;; 1) refuse "a document nobody checked" "$where: $path" ;; *) refuse "not measurable" "$where"; return 0 ;; esac
+    done 3< "$TMP/entries"
+
+    git diff-tree -r -z --name-only --no-renames --ignore-submodules=none "$read" "$commit" > "$TMP/later" \
+        || { refuse "not measurable" "$where"; return 0; }
+    # No difference at all is the answer only for the same tree twice.
+    [ -s "$TMP/later" ] || { sum="$(tree_of "$commit")" && before="$(tree_of "$read")" && [ -n "$sum" ] && [ "$sum" = "$before" ]; } \
+        || { refuse "not measurable" "$where"; return 0; }
+    while IFS= read -r -d '' path; do
+        [ "$path" != docs/documents.txt ] && is_registered "$path" && continue
+        refuse "changed after it was read" "$where: $(printf '%q' "$path")"
+        return 0
+    done < "$TMP/later"
 }
 
 # The tags the server holds before the push: a tag object among them is not new.
@@ -337,6 +443,7 @@ while read -r old new ref || [ -n "$ref" ]; do
             [ "$target" = commit ] || { refuse "not a commit" "$ref is a $target"; continue; }
             check_tag_objects "$ref" "$new"
             check_new_commits "$ref" "$new"
+            [ "$refused" -ne 0 ] || check_documents "$ref" "$(git rev-parse "$new^{commit}")"
             continue ;;
         refs/replace/*) [ "$new" = "$ZERO" ] || refuse "a replacement" "$ref"; continue ;;
         *) continue ;;
@@ -351,7 +458,10 @@ while read -r old new ref || [ -n "$ref" ]; do
     fi
     git cat-file -e "$new" 2>/dev/null || { refuse "not measurable" "$ref"; continue; }
     check_new_commits "$ref" "$new"
-    if [ "$branch" != main ] && ! has_green_note "$new"; then
+    if [ "$branch" = main ]; then
+        # One fault is enough to refuse, and the reason stays the first one.
+        [ "$refused" -ne 0 ] || check_documents "$ref" "$new"
+    elif ! has_green_note "$new"; then
         refuse "no note of a green run" "$ref at $(short "$new")"
     fi
 done < "$TMP/updates"

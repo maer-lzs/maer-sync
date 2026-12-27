@@ -56,6 +56,22 @@ Wirt, nicht im Bau-Abbild der Rust-Suite. Ihnen genügt die Standardbibliothek.
 sie `tests/gitquery.py` (kann diese Kopie die Frage beantworten?),
 `tests/hookrules.py` (die Regeln der Haken) und `tests/workflows.py`.
 
+**Vor `main` und vor einem Tag werden die Dokumente gelesen.** `docs/documents.txt`
+nennt sie alle, jedes mit seiner Art; `tests/documents.py` sagt, was ein Dokument
+ist, und hält das Verzeichnis an den Dateien fest. Wer sie geprüft hat, legt an
+den Commit einen Vermerk in `refs/notes/documents`:
+
+    read=<Commit, bis zu dem der Code gelesen ist>
+    since=<Commit der vorigen Prüfung, oder none>
+    <Summe> <holds|corrected> <Pfad>      je Eintrag des Verzeichnisses
+
+Die Summe ist die von git (`git rev-parse <Commit>:<Pfad>`), bei einem Ordner
+die über alles darunter. Das Tor am Server (`haken/server-tor.sh`) lässt einen
+Commit nur nach `main` und einen Tag nur auf ihn, wenn der Vermerk jedes
+Dokument in genau dieser Form nennt, nach `read` kein Code und nicht das
+Verzeichnis selbst geändert wurde und der Vermerk des grünen Laufs dabei ist.
+Es beweist, dass jemand den Vermerk gesetzt hat, nicht wer.
+
 **Die Crates stehen in `Cargo.toml` und `Cargo.lock`, und jede ist einzeln
 entschieden.** Eine neue Crate ist ein Entscheid vor dem Commit, nicht ein
 Commit mit Begruendung: Kandidat mit Baum, Lizenz und Pflegestand vorlegen,
