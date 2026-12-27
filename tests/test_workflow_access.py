@@ -167,6 +167,10 @@ class TheFoldersThatStay(unittest.TestCase):
              '[remote "folder"]\n\turl = /srv/a.git\n'
              '[user]\n\tname = A Name\n\temail = a@h.example\n[safe]\n\tdirectory = *\n')
 
+    #: What git adds for a new repository on a file system that takes two
+    #: spellings of a name for one.
+    PLAIN_THERE = "[core]\n\tignorecase = true\n\tprecomposeunicode = true\n"
+
     @staticmethod
     def put(folder, name, text):
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
@@ -187,7 +191,7 @@ class TheFoldersThatStay(unittest.TestCase):
     def test_plain_settings_of_git_are_not_named(self):
         for name in self.SETTINGS:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as work:
-                self.put(pathlib.Path(work), name, self.PLAIN)
+                self.put(pathlib.Path(work), name, self.PLAIN + self.PLAIN_THERE)
                 self.assertEqual([], workflows.accesses_in(pathlib.Path(work)))
 
     def test_what_git_itself_writes_is_not_named(self):
