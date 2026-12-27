@@ -48,11 +48,29 @@ echo "base" > docs/base.md
 # Pages that carried a value before there was a gate; a case moves them.
 { printf 'api_key = "%s"\n' "$(printf 'q%.0s' $(seq 20))"; seq 20; } > docs/older.txt
 cp docs/older.txt docs/older
+mkdir third && echo "terms of somebody else" > third/LICENSE
+printf '%s\n' "# read before a release" "user docs/base.md" "legal third/" "house docs/documents.txt" > docs/documents.txt
 "$GIT" add -A && "$GIT" commit -q -m "Base of the witness repository"
+# doc_lines <rev>: what a note says of each document of the register there.
+doc_lines() {
+    local path
+    "$GIT" show "$1:docs/documents.txt" | sed -n 's/^[a-z][a-z]* //p' | while IFS= read -r path; do
+        echo "$("$GIT" rev-parse "$1:${path%/}") holds $path"
+    done
+}
+# checked [rev] [read] [since]: the note that all documents were checked there.
+checked() {
+    local rev="${1:-HEAD}"
+    doc_note "$rev" "read=$("$GIT" rev-parse "${2:-$rev}")
+since=${3:-none}
+$(doc_lines "$rev")"
+}
+doc_note() { "$GIT" notes --ref=documents add -f -m "$2" "$1" 2> /dev/null; }
+"$GIT" notes --ref=lauf add -m "kind=final result=green cases=1 tree=$("$GIT" rev-parse "HEAD^{tree}")" HEAD && checked
 # The base goes up before the gate is in place, and so does a branch that a
 # case deletes later.
 "$GIT" branch -q main && "$GIT" branch -q gone
-"$GIT" push -q origin dev main gone || { echo "not measured: the base cannot be pushed"; exit 2; }
+"$GIT" push -q origin dev main gone refs/notes/lauf refs/notes/documents || { echo "not measured: the base cannot be pushed"; exit 2; }
 # Two old commits that only refs/pull/* keeps, as Forgejo keeps the heads of
 # pull requests after a history is rewritten: one by another author, one
 # with an access value. They go up before the gate, off every branch.
@@ -200,6 +218,11 @@ direct() {
     if [ $? -eq 0 ]; then echo accepted; else echo "refused:$(sed -n 's/^tor: refused: \([a-z -]*\): .*/\1/p' "$WORK/out" | sort -u | paste -sd, -)"; fi
 }
 
+# with_notes <updates>: the same push, which brings the notes of the clone too.
+with_notes() {
+    printf '%s\n0 %s refs/notes/lauf\n0 %s refs/notes/documents' "$1" "$("$GIT" rev-parse refs/notes/lauf)" "$("$GIT" rev-parse refs/notes/documents)"
+}
+
 part_first() {
 # S1 first: a clean commit with the note of a green run goes through, and the
 # gate said so. When it does not, every refusal below could be a broken gate.
@@ -259,8 +282,8 @@ verdict "refused:deletes dev" "$(push_result origin :dev)" "S7 the deletion of d
 fresh; "$GIT" commit -q --amend -m "A rewritten head"; note green
 verdict "refused:not a fast-forward" "$(push_result --force origin dev refs/notes/lauf)" "S7 a push to dev that is not a fast-forward"
 verdict accepted "$(push_result origin :gone)" "S7 the deletion of another branch"
-fresh main; add_line docs/release.md "a release line" "Cut a release"
-verdict accepted "$(push_result origin main)" "S7 a clean commit on main without a note (the protection of the branch is a setting of the server)"
+fresh main; add_line docs/release.md "a release line" "Cut a release"; note green; checked
+verdict accepted "$(push_result origin main refs/notes/lauf refs/notes/documents)" "S7 a clean commit on main with its notes (the protection of the branch is a setting of the server)"
 "$GIT" tag -a -m "A release" v0.0.1 main
 verdict accepted "$(push_result origin v0.0.1)" "S7 a tag (the protection of tags is a setting of the server)"
 
@@ -702,9 +725,10 @@ for BREAK in 'git for-each-ref*' 'git rev-list*' 'git rev-parse --is-shallow*' '
     verdict refused "$(gate_alone)" "S47 a failing tool: $BREAK"
 done
 BREAK=none
-"$GIT" tag -a -m "A release" s47 HEAD
+"$GIT" tag -a -m "A release" s47 HEAD; checked
 tag_alone() {
-    printf '%s %s refs/tags/s47\n' 0 "$("$GIT" rev-parse s47)" \
+    printf '%s %s refs/tags/s47\n0 %s refs/notes/lauf\n0 %s refs/notes/documents\n' 0 \
+        "$("$GIT" rev-parse s47)" "$("$GIT" rev-parse refs/notes/lauf)" "$("$GIT" rev-parse refs/notes/documents)" \
         | PATH="$WORK/broken:$PATH" GIT_DIR="$ORIGIN" GIT_ALTERNATE_OBJECT_DIRECTORIES="$REPO/.git/objects" \
           "$ORIGIN/hooks/pre-receive" > "$WORK/out" 2>&1
     if [ $? -eq 0 ]; then echo accepted; elif grep -q "tor: refused: " "$WORK/out"; then echo refused; else echo "unknown"; fi
@@ -770,7 +794,7 @@ verdict accepted "$(direct "0 $("$GIT" rev-parse old-tag) refs/tags/another-name
 verdict accepted "$(direct "$("$GIT" rev-parse old-tag) $(printf '0%.0s' $(seq 40)) refs/tags/old-tag")" "S50 a tag that goes"
 "$GIT" --git-dir="$ORIGIN" update-ref -d refs/tags/old-tag; "$GIT" tag -d old-tag > /dev/null
 # What the caller sets for git moves no answer, and nothing stays behind.
-fresh; add_line docs/s50.md "a clean line"; CLEAN="$old $("$GIT" rev-parse HEAD) refs/heads/main"
+fresh; add_line docs/s50.md "a clean line"; note green; checked; CLEAN="$(with_notes "$old $("$GIT" rev-parse HEAD) refs/heads/main")"
 mkdir "$WORK/left"
 for name in GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE \
     GIT_DIFF_OPTS GIT_EXTERNAL_DIFF GIT_ATTR_SOURCE; do
@@ -944,6 +968,148 @@ fresh; : > docs/empty.md; "$GIT" add -A; "$GIT" commit -q -m "Add an empty page"
 verdict accepted "$(push_result origin dev refs/notes/lauf)" "S56 an empty file and a change of mode"
 }
 
+part_documents() {
+# S57: main and a new tag take a commit only when every document of the
+# register was checked as it stands there, and no code changed after it was read.
+local LAUF=refs/notes/lauf DOCS=refs/notes/documents READ line got zero file text
+zero="$(printf '0%.0s' $(seq 40))"
+fresh; add_line src/one.rs "// code" "Add code"; READ="$("$GIT" rev-parse HEAD)"
+add_line docs/base.md "a corrected line" "Correct a page"; note green; checked HEAD "$READ" "$("$GIT" rev-parse "$READ^")"
+S57="$old $("$GIT" rev-parse HEAD) refs/heads/main"
+verdict accepted "$(direct "$(with_notes "$S57")")" "S57 the lever: all is checked, and only a document changed after the code was read"
+verdict accepted "$(direct "$(with_notes "0 $("$GIT" rev-parse HEAD) refs/tags/light")")" "S57 a light tag on it"
+"$GIT" tag -a -m "A release" s57 HEAD; "$GIT" tag -a -m "A release" s57-outer s57
+verdict accepted "$(direct "$(with_notes "0 $("$GIT" rev-parse s57-outer) refs/tags/s57-outer")")" "S57 a tag on a tag on it"
+verdict "refused:no note of checked documents" "$(direct "$S57
+0 $("$GIT" rev-parse $LAUF) $LAUF")" "S57 main without the note"
+verdict "refused:no note of checked documents" "$(direct "0 $("$GIT" rev-parse s57-outer) refs/tags/s57-outer
+0 $("$GIT" rev-parse $LAUF) $LAUF")" "S57 a tag without the note"
+verdict "refused:no note of checked documents" "$(direct "$S57
+0 $("$GIT" rev-parse $LAUF) $LAUF
+1 $zero $DOCS")" "S57 a push that takes the notes away"
+verdict "refused:no note of a green run" "$(direct "$S57
+0 $("$GIT" rev-parse $DOCS) $DOCS")" "S57 main without the note of a green run"
+verdict accepted "$(direct "$old $("$GIT" rev-parse HEAD) refs/heads/dev
+0 $("$GIT" rev-parse $LAUF) $LAUF")" "S57 dev without the note"
+verdict accepted "$(direct "0 $("$GIT" rev-parse HEAD) refs/heads/another
+0 $("$GIT" rev-parse $LAUF) $LAUF")" "S57 another branch without the note"
+# Every step whose tool fails, and every one that ends well and says nothing.
+for BREAK in 'git ls-tree*' 'git cat-file blob*:docs/documents.txt' "git cat-file blob $("$GIT" rev-parse $DOCS)*" 'git rev-parse *:docs/base.md' 'git rev-parse *:third' \
+    'git diff-tree *--name-only*' 'git merge-base*' 'git cat-file -t*' 'tr *' 'grep *entries*' 'grep *note-lines*'; do
+    got="$(direct "$(with_notes "$S57")")"; case "$got" in refused:?*) got=refused ;; esac
+    verdict refused "$got" "S57 a failing tool: $BREAK"
+done
+BREAK_WITH=0
+for BREAK in 'git cat-file blob*:docs/documents.txt' "git cat-file blob $("$GIT" rev-parse $DOCS)*" 'git rev-parse *:docs/base.md' 'git cat-file -t*' 'git diff-tree *--name-only*'; do
+    got="$(direct "$(with_notes "$S57")")"; case "$got" in refused:?*) got=refused ;; esac
+    verdict refused "$got" "S57 no answer: $BREAK"
+done
+BREAK=none; BREAK_WITH=2
+
+# Each fault of a note, with its reason and what it is about.
+WHOLE="$("$GIT" notes --ref=documents show HEAD)"
+told() { # told <reason> <detail> <name>
+    got="$(direct "$(with_notes "$S57")")"
+    grep -qF -e "$2" "$WORK/out" || got="$got, and not about $2"
+    verdict "refused:$1" "$got" "S57 $3"
+}
+faulty_note() { doc_note HEAD "$3"; told "$1" "$2" "$4"; }
+edited() { printf '%s\n' "$WHOLE" | sed "$1"; }
+other="$(printf '3%.0s' $(seq 40))"
+faulty_note "a document nobody checked" docs/base.md "$(edited '/docs.base/d')" "a document the note leaves out"
+faulty_note "a document nobody checked" third/ "$(edited '/third/d')" "a folder the note leaves out"
+faulty_note "a document nobody checked" docs/documents.txt "$(edited '/documents.txt/d')" "the register itself left out"
+faulty_note "a document nobody checked" docs/base.md "$(edited "/docs.base/s/^[0-9a-f]*/$other/")" "a document in another form"
+faulty_note "the note of the documents" docs/base.md "$WHOLE
+$(edited '/docs.base/!d')" "a document named twice"
+faulty_note "the note of the documents" docs/base.md "$WHOLE
+$(edited "/docs.base/!d; s/^[0-9a-f]*/$other/")" "a document named twice, once in another form"
+faulty_note "the note of the documents" src/one.rs "$WHOLE
+$("$GIT" rev-parse HEAD:src/one.rs) holds src/one.rs" "something the register does not name"
+faulty_note "the note of the documents" "a line of another form" "$(edited '/docs.base/s/ holds / fine /')" "a verdict nobody knows"
+faulty_note "the note of the documents" "a line of another form" "$WHOLE
+and a word on top" "a line of another form"
+faulty_note "the note of the documents" "a line of another form" "$(edited '/docs.base/s/^.//')" "a sum that is too short"
+faulty_note "the note of the documents" "read" "$(edited 1d)" "no commit up to which the code was read"
+faulty_note "the note of the documents" "read" "$(edited '1s/=.*/=main/')" "a name in the place of that commit"
+faulty_note "the note of the documents" "read" "$(edited "1s/=.*/=$other/")" "a commit nobody has"
+faulty_note "the note of the documents" "read" "$(edited "1s/=.*/=$("$GIT" rev-parse "HEAD^{tree}")/")" "a tree in the place of that commit"
+faulty_note "the note of the documents" "since" "$(edited 2d)" "no word on the last check"
+faulty_note "the note of the documents" "since" "$(edited "2s/=.*/=$("$GIT" rev-parse HEAD)/")" "a last check that comes after the reading"
+faulty_note "the note of the documents" "since" "$(edited "2s/=.*/=$other/")" "a last check nobody has"
+side="$("$GIT" commit-tree -p "$old" -m "Beside it" "HEAD^{tree}")"
+faulty_note "the note of the documents" "read" "$(edited "1s/=.*/=$side/")" "code that was read on another line"
+blob="$(printf '%s\n\0\n' "$WHOLE" | "$GIT" hash-object -w --stdin)"
+"$GIT" notes --ref=documents add -f -C "$blob" HEAD 2> /dev/null
+told "not readable" "$("$GIT" rev-parse --short HEAD)" "a note with a NUL byte"
+doc_note HEAD "$(edited 's/ holds docs/ corrected docs/')"
+verdict accepted "$(direct "$(with_notes "$S57")")" "S57 a document that was corrected and checked"
+
+# With many notes git keeps them in folders.
+doc_note HEAD "$WHOLE"; line="$("$GIT" rev-parse HEAD)"
+inner="$(printf '100644 blob %s\t%s\n' "$("$GIT" notes --ref=documents list "$line")" "${line:2}" | "$GIT" mktree)"
+outer="$(printf '040000 tree %s\t%s\n' "$inner" "${line:0:2}" | "$GIT" mktree)"
+"$GIT" update-ref $DOCS "$("$GIT" commit-tree -p $DOCS -m "Notes in folders" "$outer")"
+verdict accepted "$(direct "$(with_notes "$S57")")" "S57 a note in a folder of the notes"
+
+# What changes after the check, on a commit of its own that takes the old note along.
+later() { # later <reason> <detail> <name>: the commit as it stands, with a note that fits its documents
+    "$GIT" add -A; "$GIT" commit -q -m "A later change"; note green; checked HEAD "$READ"
+    S57="$old $("$GIT" rev-parse HEAD) refs/heads/main"; told "$1" "$2" "$3"; "$GIT" reset -q --hard "$line"
+}
+"$GIT" rm -q --cached docs/older.txt; rm docs/older.txt; later "changed after it was read" docs/older.txt "a page outside the register that goes"
+echo "// more" >> src/one.rs; later "changed after it was read" src/one.rs "code changed after it was read"
+echo "// new" > src/two.rs; later "changed after it was read" src/two.rs "code added after it was read"
+"$GIT" mv src/one.rs src/moved.rs; later "changed after it was read" src/moved.rs "code moved after it was read"
+"$GIT" mv src/one.rs third/one.rs; later "changed after it was read" src/one.rs "code moved into a folder of documents"
+"$GIT" rm -q src/one.rs; later "changed after it was read" src/one.rs "code taken away after it was read"
+chmod 755 src/one.rs; later "changed after it was read" src/one.rs "code whose mode changed after it was read"
+echo "user docs/older.txt" >> docs/documents.txt; later "changed after it was read" docs/documents.txt "the register changed after the code was read"
+echo "user docs/gone.md" >> docs/documents.txt; "$GIT" commit -qam "Name a page that is not there"; READ="$("$GIT" rev-parse HEAD)"
+echo "a line" >> docs/base.md; later "the register of documents" docs/gone.md "a register that names a page nobody has"
+"$GIT" checkout -q -f "$line"; READ="$line"
+for text in "" "# nothing here" "nice docs/base.md" "$("$GIT" show HEAD:docs/documents.txt)
+user docs/base.md" "user docs/base.md" "$("$GIT" show HEAD:docs/documents.txt)
+user third"; do
+    printf '%s\n' "$text" > docs/documents.txt; "$GIT" commit -qam "Another register"; READ="$("$GIT" rev-parse HEAD)"
+    note green; checked HEAD; S57="$old $READ refs/heads/main"
+    told "the register of documents" "$("$GIT" rev-parse --short HEAD)" "a register that does not hold: $(printf '%s' "$text" | tail -1)"
+    "$GIT" reset -q --hard "$line"
+done
+"$GIT" rm -q docs/documents.txt; "$GIT" commit -q -m "No register"; note green
+doc_note HEAD "$WHOLE"; S57="$old $("$GIT" rev-parse HEAD) refs/heads/main"
+told "the register of documents" "$("$GIT" rev-parse --short HEAD)" "a commit without a register"
+"$GIT" reset -q --hard "$line"
+
+# A document and a licence that change after the check bring a commit without a
+# note of its own; the old note does not stand for them, wherever it is put.
+for file in docs/base.md third/LICENSE; do
+    echo "a late line" >> "$file"; "$GIT" commit -qam "A late change"; note green
+    S57="$old $("$GIT" rev-parse HEAD) refs/heads/main"
+    "$GIT" notes --ref=documents remove HEAD 2> /dev/null
+    told "no note of checked documents" "$("$GIT" rev-parse --short HEAD)" "the note stands at the commit before: $file"
+    doc_note HEAD "$WHOLE"
+    told "a document nobody checked" "${file%LICENSE}" "the note of the commit before, put here: $file"
+    "$GIT" reset -q --hard "$line"
+done
+
+# Through a real push, and with the note already there.
+"$GIT" checkout -q -B main "$line"; doc_note HEAD "$WHOLE"; note green
+verdict accepted "$(push_result origin main $LAUF $DOCS)" "S57 main and its notes in one push"
+add_line docs/base.md "once more" "Correct a page again"; note green
+verdict "refused:no note of checked documents" "$(push_result origin main $LAUF)" "S57 the next commit without a note of its own"
+"$GIT" tag -a -m "Too early" too-early HEAD
+verdict "refused:no note of checked documents" "$(push_result origin too-early)" "S57 a tag beside what main holds"
+checked HEAD "$line"; "$GIT" push -q --no-verify origin $DOCS 2> /dev/null
+verdict accepted "$(push_result origin main)" "S57 the note went ahead"
+verdict accepted "$(push_result origin too-early)" "S57 the tag, once the note is there"
+S57="$old $("$GIT" rev-parse HEAD) refs/heads/main"
+verdict accepted "$(direct "$S57")" "S57 the lever: the server holds both notes"
+verdict "refused:no note of checked documents" "$(direct "$S57
+$("$GIT" rev-parse $DOCS) $zero $DOCS")" "S57 a push that takes away the notes the server holds"
+"$GIT" checkout -q -f dev
+}
+
 part_busybox() {
 # S49: the server has the tools of BusyBox, whose grep differs from the one a
 # clone has. The rules hold with them too.
@@ -955,6 +1121,10 @@ if command -v busybox > /dev/null; then
     fresh; old="$("$GIT" rev-parse origin/dev)"
     add_line src/contract.rs "$L_DIGEST" "Hold the contract to its digest"; note green
     verdict accepted "$(gate_alone)" "S49 with BusyBox a clean commit"
+    checked; S49="$(with_notes "$old $("$GIT" rev-parse HEAD) refs/heads/main")"
+    verdict accepted "$(direct "$S49")" "S49 with BusyBox main with its notes"
+    doc_note HEAD "$("$GIT" notes --ref=documents show HEAD | sed '/docs.base/d')"
+    verdict "refused:a document nobody checked" "$(direct "$(with_notes "${S49%%$'\n'*}")")" "S49 with BusyBox main with a document nobody checked"
     { cat "$WORK/muster.whole"; echo "access (token"; } > "$ORIGIN/hooks/pre-receive.muster"
     got="$(gate_alone)"; grep -q "tor: refused: no patterns" "$WORK/out" && got="$got:no patterns"
     verdict "refused:no patterns" "$got" "S49 with BusyBox a pattern nobody can read"
@@ -1006,7 +1176,7 @@ if [ "$failures" -ne 0 ] && [ "${ALL_CASES:-}" != 1 ]; then
     exit 1
 fi
 
-read -r -a parts <<< "${PARTS:-rules alike new tags objects headers files notes tools answers stored table merges names moves silence busybox}"
+read -r -a parts <<< "${PARTS:-rules alike new tags objects headers files notes tools answers stored table merges names moves silence documents busybox}"
 run_parts "${parts[@]}"
 echo "cases: $cases, failures: $failures"
 [ "$failures" -eq 0 ]
