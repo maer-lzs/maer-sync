@@ -187,6 +187,40 @@ fn a_backup_that_fails_drops_nothing() {
     assert!(p.backups().is_empty() && p.named("im-entstehen").is_empty());
 }
 
+/// From the moment the backup has its name it stays, whatever fails after that. A
+/// file the answer does not name is one the operator does not know of.
+#[test]
+fn a_dropping_that_fails_after_its_backup_names_it() {
+    for (what, sql, why, away) in [
+        ("the deleting", "CREATE TRIGGER held BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'held up'); END",
+         "held up", "DROP TRIGGER held"),
+        ("the end of it", "CREATE TABLE held (o TEXT, k TEXT, s TEXT, v INTEGER, \
+FOREIGN KEY (o, k, s, v) REFERENCES documents (owner, kind, scope, version) DEFERRABLE INITIALLY DEFERRED); \
+INSERT INTO held VALUES ('anna', 'choices', '', 1)", "FOREIGN KEY constraint failed", "DROP TABLE held"),
+    ] {
+        let (p, s) = Place::in_use();
+        s.db.execute_batch(sql).unwrap();
+        let before = rows(&s.db);
+        let o = p.run(&["anna", "--yes"]);
+        assert_eq!(o.status.code(), Some(1), "{what}: {}", said(&o));
+        assert_eq!(rows(&s.db), before, "{what}");
+        assert!(p.named("im-entstehen").is_empty(), "{what}: no working file is left");
+        // The deleting comes before the backup gets its name, the end after it.
+        let kept = p.backups();
+        let stays = match &kept[..] {
+            [] => String::new(),
+            [one] => { assert_eq!(rows_in(one), before, "{what}"); format!("; the backup made before it stays at {}", one.display()) }
+            more => panic!("{what}: {more:?}"),
+        };
+        assert_eq!(kept.len(), usize::from(what == "the end of it"), "{what}");
+        assert_eq!(said(&o), format!("refused: {why}{stays}; nothing was dropped\n"), "{what}");
+        s.db.execute_batch(away).unwrap();
+        let o = p.run(&["anna", "--yes"]);
+        assert_eq!(o.status.code(), Some(0), "{what}: {}", said(&o));
+        assert_eq!(rows(&s.db), without_older(&before, |r| r.0 == "anna"), "{what}");
+    }
+}
+
 #[test]
 fn what_a_device_writes_after_the_backup_stays() {
     for moment in [Moment::BackedUp, Moment::Compared] {

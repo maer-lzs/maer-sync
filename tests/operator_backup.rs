@@ -849,6 +849,45 @@ fn an_account_that_is_gone_when_its_turn_comes_leaves_no_second_backup() {
     assert!(p.holding("before-remove").is_empty() && p.holding("im-entstehen").is_empty());
 }
 
+/// From the moment the backup has its name it stays, whatever fails after that. A
+/// file the answer does not name is one the operator does not know of.
+#[test]
+fn a_removal_that_fails_after_its_backup_names_it() {
+    for (what, sql, why) in [
+        ("the deleting", "CREATE TRIGGER held BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'held up'); END", "held up"),
+        ("the end of it", "CREATE TABLE held (owner TEXT REFERENCES accounts(owner) DEFERRABLE INITIALLY DEFERRED); \
+INSERT INTO held VALUES ('anna')", "FOREIGN KEY constraint failed"),
+    ] {
+        let (p, s) = in_use();
+        s.db.execute_batch(sql).unwrap();
+        let before = all_under(&s.db, "anna");
+        let o = p.run(&["account-remove", "anna"]);
+        assert_eq!(o.status.code(), Some(1), "{what}: {}", said(&o));
+        assert_eq!(all_under(&s.db, "anna"), before, "{what}");
+        let kept: Vec<String> = p.holding("before-remove").into_keys().collect();
+        assert_eq!(kept.len(), 1, "{what}: one backup, and no working file: {kept:?}");
+        let kept = p.0.join(&kept[0]);
+        assert_eq!(all_under(&rusqlite::Connection::open(&kept).unwrap(), "anna"), before, "{what}");
+        assert_eq!(said(&o), format!("refused: {why}; the backup made before it stays at {}; nothing removed\n", kept.display()), "{what}");
+    }
+}
+
+/// The name is there, and then its folder cannot be put to the disk.
+#[test]
+fn a_copy_with_its_name_is_named_when_its_folder_fails() {
+    let (p, mut s) = in_use();
+    let folder = p.0.join("by-another-name");
+    std::os::unix::fs::symlink("copies", &folder).unwrap();
+    std::fs::create_dir_all(p.0.join("copies")).unwrap();
+    let to = folder.join("copy.sqlite");
+    let mut copy = s.copy_beside(to.to_str().unwrap()).unwrap();
+    copy.link = |file, name| std::fs::hard_link(file, name).and_then(|()| std::fs::remove_file(Path::new(name).parent().unwrap()));
+    let why = s.remove_account_held_in("anna", copy).err().expect("the folder is gone").to_string();
+    assert!(why.ends_with(&format!("; the backup made before it stays at {}", to.display())), "{why}");
+    assert_eq!(accounts_in(&p.0.join("copies/copy.sqlite")), ["anna", "bodo"], "it is there");
+    assert_eq!(accounts_in(&p.store()), ["anna", "bodo"], "nothing is removed");
+}
+
 #[test]
 fn a_new_file_belongs_to_its_owner_alone() {
     let p = Place::with_two();
