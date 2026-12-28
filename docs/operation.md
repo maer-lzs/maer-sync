@@ -175,6 +175,7 @@ restore, and prints its name. Until you delete it, and every earlier backup from
 the time of the text, the text is not gone. What a device writes after the
 backup was made stays; the command says how many older versions that leaves, and
 a second run drops them. Cut off halfway, it has dropped all of them or none.
+When it fails after the backup was made, the answer names that file, and it stays.
 
 ## Knowing which build is running
 

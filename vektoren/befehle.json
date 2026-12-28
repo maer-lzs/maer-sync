@@ -277,7 +277,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "forget-versions ohne Namen",
+      "name": "forget-versions without a name",
       "befehl": [
         "forget-versions"
       ],
@@ -289,7 +289,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "forget-versions auf eines, das es nicht gibt",
+      "name": "forget-versions on one that is not there",
       "befehl": [
         "forget-versions",
         "nobody"
@@ -302,7 +302,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "forget-versions ohne aeltere Fassung",
+      "name": "forget-versions without an older version",
       "befehl": [
         "forget-versions",
         "anna",

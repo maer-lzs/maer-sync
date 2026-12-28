@@ -174,6 +174,7 @@ wiederhergestellt wurde, und gibt ihren Namen aus. Bis du sie löschst, und jede
 Sicherung aus der Zeit des Textes, ist der Text nicht weg. Was ein Gerät nach der
 Sicherung schreibt, bleibt; der Befehl sagt, wie viele ältere Versionen das übrig lässt,
 und ein zweiter Lauf entfernt sie. Mittendrin abgebrochen, hat er alle entfernt oder keine.
+Scheitert er nach der Sicherung, nennt die Antwort diese Datei, und sie bleibt.
 
 ## Wissen, welcher Build läuft
 

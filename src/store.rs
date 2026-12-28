@@ -197,21 +197,29 @@ impl CopyBeside {
     }
 
     /// Never over anything either: a name that is taken is counted up. Gives back
-    /// the name it got.
+    /// the name it got, also when only what comes after it fails.
     pub fn put_at_a_new_name(self) -> Result<String, StoreError> {
-        self.put(|c| free_name(&c.target, ".sqlite", |name| c.name_it(name)))
-            .map(|(name, ())| name).map_err(|e| no_second_name(&e))
+        self.to_the_disk().map_err(|e| no_second_name(&e))?;
+        let (name, ()) = free_name(&self.target, ".sqlite", |name| self.name_it(name)).map_err(|e| no_second_name(&e))?;
+        self.folder_to_the_disk().map_err(|e| {
+            backup_stays(&name, format!("the folder of the backup could not be put to the disk ({e})"))
+        })?;
+        Ok(name)
     }
 
     /// The bytes are on the disk before the name: a name that survives a power
     /// cut its content did not survive would trade a good backup for an empty one.
     fn put<T>(&self, step: impl FnOnce(&Self) -> std::io::Result<T>) -> std::io::Result<T> {
-        let folder = std::path::Path::new(&self.target).parent()
-            .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
         self.to_the_disk()?;
         let got = step(self)?;
-        std::fs::File::open(folder)?.sync_all()?;
+        self.folder_to_the_disk()?;
         Ok(got)
+    }
+
+    fn folder_to_the_disk(&self) -> std::io::Result<()> {
+        let folder = std::path::Path::new(&self.target).parent()
+            .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        std::fs::File::open(folder)?.sync_all()
     }
 
     fn to_the_disk(&self) -> std::io::Result<()> { std::fs::File::open(&self.beside)?.sync_all() }
@@ -255,6 +263,12 @@ fn no_second_name(e: &std::io::Error) -> StoreError {
     }
     StoreError::Refused(format!("the copy could not be given its name with a hard link, the one step that never \
 replaces another file; does the file system know hard links? ({e})"))
+}
+
+/// What failed after a backup got its name, and where that backup is. It is not
+/// taken away: after an end that failed it is the sure way back.
+fn backup_stays(backup: &str, why: impl std::fmt::Display) -> StoreError {
+    StoreError::Refused(format!("{why}; the backup made before it stays at {backup}"))
 }
 
 /// Make a file nobody has yet, readable for its owner alone: `path`, or with
@@ -996,8 +1010,8 @@ OR EXISTS (SELECT 1 FROM documents WHERE owner=?1)", params![owner], |r| r.get(0
         }
         drop(held);
         let backup = copy.put_at_a_new_name()?;
-        let (accounts, documents) = Self::drop_all_under(&tx, owner)?;
-        tx.commit()?;
+        let (accounts, documents) = Self::drop_all_under(&tx, owner).and_then(|gone| Ok(tx.commit().map(|()| gone)?))
+            .map_err(|e| backup_stays(&backup, e))?;
         Ok(Some(Removed { accounts, documents, backup }))
     }
 
@@ -1038,7 +1052,7 @@ AND version < (SELECT max(version) FROM documents WHERE owner=?1 AND kind=?2 AND
             params![of.owner, of.kind, of.scope], |r| r.get(0))?;
         let backup = copy.put_at_a_new_name()?;
         at(Moment::Placed);
-        tx.commit()?;
+        tx.commit().map_err(|e| backup_stays(&backup, e))?;
         Ok(Some(Forgotten { versions, left: left as usize, backup }))
     }
 
