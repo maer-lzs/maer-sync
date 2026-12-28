@@ -4,7 +4,7 @@
   "hinweis_maskierung": "<abdruck>, <pfad>, <zeit> und <geheimnis> stehen fuer Werte, die je Lauf wechseln oder nicht in eine Datei gehoeren. Ausgang und Satz sind roh.",
   "faelle": [
     {
-      "name": "key auf leerem Speicher macht keinen",
+      "name": "key on an empty store makes none",
       "befehl": [
         "key"
       ],
@@ -16,7 +16,7 @@
       "vorbedingung": "kein Speicher, kein Schluessel"
     },
     {
-      "name": "key --new legt einen an",
+      "name": "key --new makes one",
       "befehl": [
         "key",
         "--new"
@@ -29,7 +29,7 @@
       "vorbedingung": "kein Speicher, kein Schluessel"
     },
     {
-      "name": "key zeigt ihn danach",
+      "name": "key shows it afterwards",
       "befehl": [
         "key"
       ],
@@ -41,7 +41,7 @@
       "vorbedingung": "der Schluessel aus dem Lauf davor liegt"
     },
     {
-      "name": "key --new UND --adopt zugleich",
+      "name": "key --new AND --adopt at once",
       "befehl": [
         "key",
         "--new",
@@ -54,7 +54,7 @@
       "lauf": 2
     },
     {
-      "name": "account ohne Namen",
+      "name": "account without a name",
       "befehl": [
         "account"
       ],
@@ -66,7 +66,7 @@
       "lauf": 3
     },
     {
-      "name": "account legt eines an",
+      "name": "account makes one",
       "befehl": [
         "account",
         "anna"
@@ -79,7 +79,7 @@
       "lauf": 3
     },
     {
-      "name": "account zweimal derselbe Name",
+      "name": "account with the same name twice",
       "befehl": [
         "account",
         "anna"
@@ -92,7 +92,7 @@
       "lauf": 3
     },
     {
-      "name": "account mit leerem Geheimnis",
+      "name": "account with an empty secret",
       "befehl": [
         "account",
         "bodo"
@@ -105,7 +105,7 @@
       "lauf": 3
     },
     {
-      "name": "account-remove nimmt es weg",
+      "name": "account-remove takes it away",
       "befehl": [
         "account-remove",
         "anna"
@@ -117,7 +117,7 @@
       "lauf": 3
     },
     {
-      "name": "account-remove auf eines, das es nicht gibt",
+      "name": "account-remove on one that is not there",
       "befehl": [
         "account-remove",
         "niemand"
@@ -130,7 +130,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "backup ohne Speicher",
+      "name": "backup without a store",
       "befehl": [
         "backup",
         "<pfad>/kopie.sqlite"
@@ -144,7 +144,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "ein Konto anlegen, damit es etwas zu sichern gibt",
+      "name": "an account, so there is something to back up",
       "befehl": [
         "account",
         "anna"
@@ -157,7 +157,7 @@
       "lauf": 4
     },
     {
-      "name": "backup mit Speicher",
+      "name": "backup with a store",
       "befehl": [
         "backup",
         "<pfad>/kopie.sqlite"
@@ -170,7 +170,7 @@
       "vorbedingung": "ein Speicher mit einem Konto"
     },
     {
-      "name": "backup ohne Ziel",
+      "name": "backup without a target",
       "befehl": [
         "backup"
       ],
@@ -182,7 +182,7 @@
       "lauf": 4
     },
     {
-      "name": "backup mit einem Dokument, die Probe kann messen",
+      "name": "backup with a document, so the rehearsal can measure",
       "befehl": [
         "backup",
         "<pfad>/kopie.sqlite"
@@ -196,7 +196,7 @@
       "vorbedingung": "ein Speicher mit einem Konto UND einem Schriftstueck"
     },
     {
-      "name": "backup in ein Verzeichnis, das es nicht gibt",
+      "name": "backup into a folder that is not there",
       "befehl": [
         "backup",
         "<pfad>/gibtsnicht/k.sqlite"
@@ -209,7 +209,7 @@
       "lauf": 6
     },
     {
-      "name": "account ohne Ort fuer den Speicher",
+      "name": "account without a place for the store",
       "befehl": [
         "account",
         "probe"
@@ -226,7 +226,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "health ohne Adresse",
+      "name": "health without an address",
       "befehl": [
         "health"
       ],
@@ -241,7 +241,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "after-restore ohne Speicher",
+      "name": "after-restore without a store",
       "befehl": [
         "after-restore"
       ],
@@ -253,7 +253,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "after-restore auf einem Speicher mit Dokumenten",
+      "name": "after-restore on a store with documents",
       "befehl": [
         "after-restore"
       ],
@@ -265,7 +265,7 @@
       "gemessen_an": "maer-sync, Rust"
     },
     {
-      "name": "after-restore ein zweites Mal",
+      "name": "after-restore a second time",
       "befehl": [
         "after-restore"
       ],

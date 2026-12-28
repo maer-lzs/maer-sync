@@ -1,0 +1,4 @@
+# Every file is handed out as the bytes that were committed: the contract and
+# the vectors are compared by their digest, and a git that turns line endings
+# around would make them foreign ones.
+* -text

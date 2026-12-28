@@ -245,8 +245,10 @@ siehe [Im Container betreiben](container.de.md).
 berechtigt“ und nicht „falsches Netz“; siehe den Vertrag, der diesen
 Unterschied ausbuchstabiert, weil man ihn leicht falsch herum liest.
 
-**Nur hinter TLS.** Das Token reist in einem Header, und über unverschlüsseltes http
-ist ein Header für alles lesbar, was zwischen dem Gerät und dem Dienst liegt.
+**Lass den Proxy mit seinem Zertifikat davor (TLS).** Über unverschlüsseltes http ist ein Gerät versiegelt, das in
+einer Sitzung spricht. Auf den fünf älteren Wegen reist das Token aber in einem
+lesbaren Header, und den ersten Kontakt kann jemand anderes beantworten. Was
+geschützt ist und was nicht, steht in [Betrieb](operation.de.md).
 
 ### 8. Es von selbst starten lassen
 

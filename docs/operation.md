@@ -198,11 +198,16 @@ answers 200 with `{"ok":true}` and says nothing else.
 
 ## Operation
 
-**Only behind TLS.** The token rides in a header, and over plain http a
-header is readable by everything between the device and the service. The
-service itself binds to `127.0.0.1` and a proxy with a certificate stands
-in front of it; that proxy has to carry the WebSocket upgrade on
-`/v1/changes`.
+**Put a proxy with a certificate in front (TLS, so that the address begins
+with `https`).** The service itself binds to `127.0.0.1`; the proxy has to
+carry the WebSocket upgrade on `/v1/changes`.
+
+**Over plain http not everything lies open, and not everything is covered.**
+A device that speaks inside a session sends its token and its documents
+sealed. On the five older ways the token rides in a header that everything
+between the device and the service can read; `MAER_SYNC_PLAIN_WAYS=off`
+closes them. On first contact somebody on the way can answer with a key of
+their own, see `/v2/key` below. TLS covers all of it.
 
     MAER_SYNC_DB=maer-sync.sqlite       # the store
     MAER_SYNC_KEY=<beside the store>    # the static key file, default identity.key

@@ -15,7 +15,7 @@ import re
 REGISTER = "docs/documents.txt"
 KINDS = ("user", "technical", "legal", "house")
 #: What lies at the root and is part of a build. All else there is read.
-BUILD = {".gitignore", "Cargo.lock", "Cargo.toml", "Dockerfile", "compose.yaml"}
+BUILD = {".gitattributes", ".gitignore", "Cargo.lock", "Cargo.toml", "Dockerfile", "compose.yaml"}
 CODE = (".rs", ".py", ".sh")
 TERMS = re.compile(r"(licen[cs]e|notice|copying|unlicense|copyright)([-._].*)?", re.IGNORECASE)
 

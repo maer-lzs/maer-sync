@@ -197,11 +197,17 @@ antwortet mit 200 und `{"ok":true}` und sagt sonst nichts.
 
 ## Betrieb
 
-**Nur hinter TLS.** Das Token reist in einem Header, und über unverschlüsseltes http ist ein
-Header für alles lesbar, was zwischen dem Gerät und dem Dienst sitzt. Der
-Dienst selbst bindet an `127.0.0.1`, und ein Proxy mit einem Zertifikat steht
-davor; dieser Proxy muss das WebSocket-Upgrade auf
-`/v1/changes` durchreichen.
+**Setz einen Proxy mit einem Zertifikat davor (TLS, die Adresse beginnt dann
+mit `https`).** Der Dienst selbst bindet an `127.0.0.1`; der Proxy muss das
+WebSocket-Upgrade auf `/v1/changes` durchreichen.
+
+**Über unverschlüsseltes http liegt nicht alles offen, und nicht alles ist geschützt.**
+Ein Gerät, das in einer Sitzung spricht, schickt sein Token und seine
+Dokumente versiegelt. Auf den fünf älteren Wegen reist das Token in einem
+Header, den alles zwischen dem Gerät und dem Dienst lesen kann;
+`MAER_SYNC_PLAIN_WAYS=off` schließt sie. Beim ersten Kontakt kann jemand
+auf dem Weg mit einem eigenen Schlüssel antworten, siehe `/v2/key` weiter
+unten. TLS deckt das alles ab.
 
     MAER_SYNC_DB=maer-sync.sqlite       # the store
     MAER_SYNC_KEY=<beside the store>    # the static key file, default identity.key

@@ -67,6 +67,7 @@ EXEMPT = {
                                                 "as comment lines, the collection only knows its suffixes",
     "werkzeug/haken/crates.txt": "a list the hooks read; it carries the header as comment lines",
     "werkzeug/haken/muster.txt": "the patterns the hooks and the gate on the server read; it carries the header as comment lines",
+    ".gitattributes": "one line for git and the reason it stands there; the LICENSE file covers it",
     ".gitignore": "a list of patterns, and comments in it would be read as patterns",
     "README.md": "prose about the service; the LICENSE file covers the repository",
     "README.de.md": "the German twin of the README, prose about the service; the LICENSE file covers the repository",

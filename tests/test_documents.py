@@ -40,7 +40,7 @@ class DocumentTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(documents.is_document(name))
                 self.assertEqual(found(files=[*FILES, name]), [f"{name}: a document that is not in the register"])
-        for name in ["src/main.rs", "Cargo.toml", "Cargo.lock", ".gitignore", "Dockerfile", "compose.yaml", "werkzeug/haken/muster.txt",
+        for name in ["src/main.rs", "Cargo.toml", "Cargo.lock", ".gitattributes", ".gitignore", "Dockerfile", "compose.yaml", "werkzeug/haken/muster.txt",
                      "tests/test_license.py", "src/license.rs", "docs/example.py", "docs/example.sh", "vektoren/wege.json", ".forgejo/workflows/ci.yml"]:
             with self.subTest(name=name):
                 self.assertFalse(documents.is_document(name))
