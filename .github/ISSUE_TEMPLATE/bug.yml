@@ -1,0 +1,65 @@
+# Mär — an audio player for self-hosted open ecosystems
+# Copyright (C) 2026 Laurenz Schröder
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+name: Something does not work
+description: Installing, updating, signing in or syncing goes wrong
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everything here is public. Please leave out passwords, tokens, server addresses and names, in screenshots too.
+        A security problem does not belong here: use "Report a security problem" on the page before.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened instead
+      description: Please copy the wording of an error message, including the code in parentheses.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      description: One step per line. If it happens only now and then, say how often.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Mär Sync
+      description: The tag of the image or of the source, for example v0.5.0
+    validations:
+      required: true
+  - type: dropdown
+    id: way
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker or Compose
+        - By hand with systemd
+        - Another way
+    validations:
+      required: true
+  - type: input
+    id: proxy
+    attributes:
+      label: What stands in front of it?
+      description: For example nginx, Caddy, Tailscale, or nothing.
+    validations:
+      required: false
+  - type: input
+    id: app
+    attributes:
+      label: App and its version
+      description: For example Mär 3.20 on iOS
+    validations:
+      required: false
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines from the log
+      description: Only the lines around the problem. Read them first and remove account names and addresses.
+    validations:
+      required: false

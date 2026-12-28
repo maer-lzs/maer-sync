@@ -1,0 +1,32 @@
+# Mär — an audio player for self-hosted open ecosystems
+# Copyright (C) 2026 Laurenz Schröder
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+name: An idea or a wish
+description: Something Mär Sync should be able to do
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everything here is public. Please leave out passwords, tokens, server addresses and names, in screenshots too.
+        A security problem does not belong here: use "Report a security problem" on the page before.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation helps more than a finished solution.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+    validations:
+      required: false
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+    validations:
+      required: false

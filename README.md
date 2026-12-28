@@ -109,6 +109,12 @@ What it asks, what it stores and how to switch it off: [docs/catalog.md](docs/ca
 
 Every page also in German: [README.de.md](README.de.md).
 
+## Questions, errors and ideas
+
+Open an [issue on GitHub](https://github.com/maer-lzs/maer-sync/issues/new/choose). Issues are public, so please leave out passwords, tokens and server addresses. Report a security problem [privately](SECURITY.md).
+
+This repository on GitHub is a mirror, the work happens elsewhere. A pull request cannot be merged there, so please start with an issue.
+
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). Additional terms under GPL-3.0 section 7 apply, see [LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS). The fetch program carries the licence texts of the crates it adds to those of the service, listed in [abruf/FREMDTEILE.md](abruf/FREMDTEILE.md).

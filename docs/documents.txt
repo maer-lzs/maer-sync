@@ -4,6 +4,7 @@
 # (werkzeug/haken/server-tor.sh), and tests/documents.py says what a document is.
 user README.md
 user README.de.md
+user SECURITY.md
 user docs/accounts.md
 user docs/accounts.de.md
 user docs/catalog.md

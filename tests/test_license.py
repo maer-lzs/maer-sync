@@ -49,7 +49,8 @@ SOURCE_DIRS = ("tests", "src", "werkzeug", "vektoren", "abruf")
 #: Files outside those folders, or without a suffix the collection knows,
 #: that are source too, each named on purpose. The workflow calls the gate,
 #: so it belongs to the measurement.
-ROOT_FILES = ("Dockerfile", "compose.yaml", "Cargo.toml", "abruf/Cargo.toml", ".forgejo/workflows/ci.yml")
+ROOT_FILES = ("Dockerfile", "compose.yaml", "Cargo.toml", "abruf/Cargo.toml", ".forgejo/workflows/ci.yml",
+              ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/idea.yml", ".github/ISSUE_TEMPLATE/config.yml")
 
 #: Exempt, each with the reason at the entry — not in a list elsewhere.
 EXEMPT = {
@@ -69,6 +70,7 @@ EXEMPT = {
     ".gitignore": "a list of patterns, and comments in it would be read as patterns",
     "README.md": "prose about the service; the LICENSE file covers the repository",
     "README.de.md": "the German twin of the README, prose about the service; the LICENSE file covers the repository",
+    "SECURITY.md": "prose about reporting a security problem; the LICENSE file covers the repository",
     "CONTRACT.md": "byte-identical in both repositories with a fence on each side, "
                    "so a header here is a change to the app's repository too",
     "Cargo.lock": "cargo writes this file; a header would be rewritten away, and the "

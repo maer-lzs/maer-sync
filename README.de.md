@@ -109,6 +109,12 @@ Was es fragt, was es speichert und wie du es wieder abschaltest: [docs/catalog.d
 
 Alle Seiten auch auf Englisch: [README.md](README.md).
 
+## Fragen, Fehler und Ideen
+
+Öffne ein [Issue auf GitHub](https://github.com/maer-lzs/maer-sync/issues/new/choose). Issues sind öffentlich, lass also bitte Passwörter, Tokens und Serveradressen weg. Ein Sicherheitsproblem meldest du [vertraulich](SECURITY.md).
+
+Dieses Repository auf GitHub ist ein Spiegel, gearbeitet wird an anderer Stelle. Ein Pull Request lässt sich dort nicht mergen, fang deshalb bitte mit einem Issue an.
+
 ## Lizenz
 
 GPL-3.0-or-later, siehe [LICENSE](LICENSE). Zusätzlich gelten Bedingungen nach GPL-3.0 Abschnitt 7, siehe [LICENSE-ADDITIONAL-TERMS](LICENSE-ADDITIONAL-TERMS). Das Abrufprogramm trägt die Lizenztexte der Crates, die es zu denen des Dienstes hinzufügt, aufgeführt in [abruf/FREMDTEILE.md](abruf/FREMDTEILE.md).
