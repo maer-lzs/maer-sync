@@ -1347,3 +1347,158 @@ fn an_empty_file_and_a_backup_that_was_cut_off_give_way() {
         assert_eq!(back.sizes().unwrap().len(), 1, "{what}");
     }
 }
+
+// ------------------------------ the name is there, its folder is not on the disk
+
+/// Rights that let a file be renamed inside the folder and keep the folder from
+/// being opened: only the last step of laying a file down fails then.
+struct Unreadable(PathBuf);
+
+impl Unreadable {
+    fn made(folder: &Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let held = Unreadable(folder.to_path_buf());
+        assert!(std::fs::File::open(folder).is_err(), "the lever holds: the folder cannot be opened");
+        std::fs::write(folder.join("lever"), b"").expect("the lever holds: files can still be made");
+        std::fs::rename(folder.join("lever"), folder.join("lever-2")).expect("the lever holds: and renamed");
+        std::fs::remove_file(folder.join("lever-2")).unwrap();
+        held
+    }
+}
+
+impl Drop for Unreadable {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+    }
+}
+
+#[test]
+fn a_copy_whose_folder_fails_is_said_to_be_there() {
+    let (over, _) = Place::with_good_backup();
+    over.document("g2", b"later");
+    let first = Place::new();
+    first.account("anna");
+    for (what, p, scopes) in [("over the one before it", over, 2), ("the first one of an empty store", first, 0)] {
+        let o = {
+            let _held = Unreadable::made(&p.0.join("copies"));
+            p.backup()
+        };
+        assert_eq!(o.status.code(), Some(1), "{what}: {}", said(&o));
+        let kept = Store::open_reading(p.copy().to_str().unwrap()).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(kept.sizes().unwrap().len(), scopes, "{what}: the new copy lies there");
+        assert!(said(&o).contains(&format!("the copy lies whole at {}, but its folder could not be put to the disk (",
+                                           p.copy().display())), "{what}: {}", said(&o));
+        assert!(!said(&o).contains("did not get written"), "{what}: {}", said(&o));
+        assert_eq!(p.beside_the_copy(), ["copy.sqlite"], "{what}: no working file is left");
+    }
+}
+
+#[test]
+fn a_copy_that_does_not_reach_its_name_is_not_said_to_be_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let no_rename = |copies: &Path| std::fs::set_permissions(copies, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let no_file = |copies: &Path| {
+        for e in std::fs::read_dir(copies).unwrap().map(|e| e.unwrap().path()) {
+            if e.file_name().unwrap() != "copy.sqlite" { std::fs::remove_file(e).unwrap(); }
+        }
+    };
+    let troubles: [(&str, &dyn Fn(&Path)); 2] = [("no name can change", &no_rename), ("the working file is gone", &no_file)];
+    for (what, trouble) in troubles {
+        let (p, good) = Place::with_good_backup();
+        p.document("g2", b"later");
+        let s = Store::open_reading(p.store().to_str().unwrap()).unwrap();
+        let copies = p.0.join("copies");
+        let v = maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut |at| {
+            if at == Moment::BackedUp { trouble(&copies); }
+        });
+        std::fs::set_permissions(&copies, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!v.passed(), "{what}: {}", v.reason);
+        assert!(v.reason.contains("the copy did not get written: "), "{what}: {}", v.reason);
+        assert!(std::fs::read(p.copy()).unwrap() == good, "{what}: the good backup is untouched");
+    }
+}
+
+/// What `key` says, and whether the key and the store fit.
+fn key_fits(p: &Place) -> (bool, String) {
+    let o = p.run(&["key"]);
+    (o.status.success(), said(&o))
+}
+
+fn print_of(p: &Place) -> String {
+    let key = maer_sync::kennung::read_key(&p.0.join("identity.key")).unwrap().expect("a key lies there");
+    maer_sync::identity::fingerprint(&maer_sync::identity::public_of(&key)).unwrap()
+}
+
+#[test]
+fn a_new_key_whose_folder_fails_is_the_one_the_store_expects() {
+    for (what, old) in [("over an old one", true), ("the first one", false)] {
+        let p = Place::new();
+        p.account("anna");
+        if old { assert!(p.run(&["key", "--new"]).status.success(), "{what}"); }
+        let before = std::fs::read(p.0.join("identity.key")).ok();
+        let o = {
+            let _held = Unreadable::made(&p.0);
+            p.run(&["key", "--new"])
+        };
+        assert_ne!(std::fs::read(p.0.join("identity.key")).ok(), before, "{what}: the new key took the place");
+        let (fits, says) = key_fits(&p);
+        assert!(fits && says.contains("is the one this store expects"), "{what}: {says}");
+        let mut s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        maer_sync::kennung::open_identity(&mut s, &p.0.join("identity.key")).unwrap_or_else(|e| panic!("{what}: {}", e.0));
+
+        assert_eq!(o.status.code(), Some(1), "{what}: {}", said(&o));
+        assert!(said(&o).contains(&print_of(&p)), "{what}: {}", said(&o));
+        assert!(said(&o).contains("could not be put to the disk ("), "{what}: {}", said(&o));
+        assert!(!said(&o).contains("cannot be written"), "{what}: {}", said(&o));
+        let kept = p.holding("identity.key.was-");
+        assert_eq!(kept.len(), usize::from(old), "{what}");
+        for (name, held) in kept {
+            assert_eq!(Some(held), before, "{what}");
+            assert!(said(&o).contains(&name), "{what}: {}", said(&o));
+        }
+    }
+}
+
+/// Nobody has pinned this key yet, so the start may stop. The next one takes
+/// the key that lies there.
+#[test]
+fn a_first_start_whose_folder_fails_says_where_the_key_lies_and_the_next_one_serves() {
+    let p = Place::new();
+    let mut s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    let place = p.0.join("identity.key");
+    let said = {
+        let _held = Unreadable::made(&p.0);
+        maer_sync::kennung::open_identity(&mut s, &place).expect_err("the folder is not on the disk").0
+    };
+    let laid = maer_sync::kennung::read_key(&place).unwrap().expect("the key lies there");
+    assert!(maer_sync::kennung::open_identity(&mut s, &place).unwrap().0 == laid, "the next start serves with it");
+    assert!(said.contains(&format!("the key lies at {}, but its folder could not be put to the disk (", place.display())), "{said}");
+}
+
+#[test]
+fn a_new_key_the_store_does_not_take_names_the_command_that_makes_them_fit() {
+    let p = Place::new();
+    assert!(p.run(&["key", "--new"]).status.success());
+    let before = std::fs::read(p.0.join("identity.key")).unwrap();
+    let sql = |words: &str| Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap().db.execute_batch(words).unwrap();
+    sql("CREATE TRIGGER t BEFORE UPDATE ON meta BEGIN SELECT RAISE(ABORT, 'not now'); END");
+    let o = p.run(&["key", "--new"]);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(std::fs::read(p.0.join("identity.key")).unwrap() != before, "the lever holds: the new key took the place");
+    let kept: Vec<_> = p.holding("identity.key.was-").into_iter().collect();
+    assert!(kept.len() == 1 && kept[0].1 == before, "nothing is deleted");
+    assert!(!key_fits(&p).0, "the lever holds: they do not fit");
+
+    let says = said(&o);
+    assert!(says.contains("the store cannot be written (not now)"), "{says}");
+    assert!(says.contains("do not fit together"), "{says}");
+    assert!(says.contains(&print_of(&p)) && says.contains(&kept[0].0), "{says}");
+    let command = says.split('`').find(|w| w.starts_with("maer-sync ")).unwrap_or_else(|| panic!("no command: {says}"));
+    sql("DROP TRIGGER t");
+    let words: Vec<&str> = command.split(' ').skip(1).collect();
+    assert_eq!(p.run(&words).status.code(), Some(0), "{command}");
+    let (fits, says) = key_fits(&p);
+    assert!(fits, "{command}: {says}");
+}

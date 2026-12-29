@@ -4,6 +4,7 @@
 # Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 """The guides and the compose file against the code they speak about."""
+import json
 import pathlib
 import re
 import unittest
@@ -120,6 +121,26 @@ class GuideTests(unittest.TestCase):
         for page in pages("design"):
             for name in sorted(commands) + kinds:
                 self.assertIn(f"`{name}`", read(page), page)
+
+
+class CasesOfTheCommands(unittest.TestCase):
+    """The text about the table of commands names its cases as the table does."""
+
+    #: Quoted there and no case: what a program says, and a field of the table.
+    NO_CASE = {"satz_von: argparse", "the copy did not get written:", "unable to open database file",
+               "unable to open database: <pfad>"}
+
+    def quoted(self, text):
+        section = text.split("\n## `befehle.json`", 1)[1].split("\n## ", 1)[0]
+        found = [" ".join((a or b).split()) for a, b in re.findall(r"`([^`]+)`|»([^«]+)«", section)]
+        return [q for q in found if " " in q]
+
+    def test_every_case_the_text_names_is_in_the_table(self):
+        table = json.loads(read("vektoren/befehle.json"))
+        names = {case["name"] for case in table["faelle"]}
+        quoted = self.quoted(read("vektoren/README.md"))
+        self.assertGreater(len([q for q in quoted if q not in self.NO_CASE]), 1, "no case was read")
+        self.assertEqual([], [q for q in quoted if q not in names | self.NO_CASE])
 
 
 if __name__ == "__main__":
