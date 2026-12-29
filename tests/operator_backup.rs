@@ -1085,6 +1085,9 @@ fn a_backup_that_does_not_get_its_place_leaves_the_one_before_byte_for_byte() {
             if at == when { trouble(&p); }
         });
         assert!(!v.passed(), "{what}: {}", v.reason);
+        if when == Moment::BackedUp {
+            assert!(v.reason.contains("the copy did not get written: "), "{what}: {}", v.reason);
+        }
         assert!(std::fs::read(p.copy()).unwrap() == before, "{what}: {}", v.reason);
     }
 }
@@ -1350,27 +1353,34 @@ fn an_empty_file_and_a_backup_that_was_cut_off_give_way() {
 
 // ------------------------------ the name is there, its folder is not on the disk
 
-/// Rights that let a file be renamed inside the folder and keep the folder from
-/// being opened: only the last step of laying a file down fails then.
-struct Unreadable(PathBuf);
-
-impl Unreadable {
-    fn made(folder: &Path) -> Self {
-        use std::os::unix::fs::PermissionsExt;
+impl Place {
+    /// Run the binary while `folder` lets a file be renamed inside it and cannot be
+    /// opened itself: only the last step of laying a file down fails then. Root
+    /// may open every folder, so for root the binary runs as somebody else, who
+    /// owns the place for that time.
+    fn run_with_a_closed(&self, folder: &Path, words: &[&str]) -> Output {
+        use std::os::unix::{fs::{chown, MetadataExt, PermissionsExt}, process::CommandExt};
+        const SOMEBODY: u32 = 65534;
+        fn give(at: &Path, to: u32) {
+            if at.is_dir() { for e in std::fs::read_dir(at).unwrap() { give(&e.unwrap().path(), to); } }
+            chown(at, Some(to), Some(to)).unwrap();
+        }
+        let owner = std::fs::metadata(&self.0).unwrap().uid();
+        let mut command = self.command(&self.store(), &self.0.join("tmp"), words);
+        if owner == 0 {
+            // The folder of the build may be closed for others.
+            let theirs = self.0.join("tmp/maer-sync");
+            std::fs::copy(env!("CARGO_BIN_EXE_maer-sync"), &theirs).unwrap();
+            give(&self.0, SOMEBODY);
+            command = Command::new(theirs);
+            command.args(words).env("MAER_SYNC_DB", self.store()).env("TMPDIR", self.0.join("tmp"))
+                .current_dir(&self.0).uid(SOMEBODY).gid(SOMEBODY);
+        }
         std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o300)).unwrap();
-        let held = Unreadable(folder.to_path_buf());
-        assert!(std::fs::File::open(folder).is_err(), "the lever holds: the folder cannot be opened");
-        std::fs::write(folder.join("lever"), b"").expect("the lever holds: files can still be made");
-        std::fs::rename(folder.join("lever"), folder.join("lever-2")).expect("the lever holds: and renamed");
-        std::fs::remove_file(folder.join("lever-2")).unwrap();
-        held
-    }
-}
-
-impl Drop for Unreadable {
-    fn drop(&mut self) {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+        let o = command.output();
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if owner == 0 { give(&self.0, 0); }
+        o.expect("the binary runs")
     }
 }
 
@@ -1381,10 +1391,7 @@ fn a_copy_whose_folder_fails_is_said_to_be_there() {
     let first = Place::new();
     first.account("anna");
     for (what, p, scopes) in [("over the one before it", over, 2), ("the first one of an empty store", first, 0)] {
-        let o = {
-            let _held = Unreadable::made(&p.0.join("copies"));
-            p.backup()
-        };
+        let o = p.run_with_a_closed(&p.0.join("copies"), &["backup", p.copy().to_str().unwrap()]);
         assert_eq!(o.status.code(), Some(1), "{what}: {}", said(&o));
         let kept = Store::open_reading(p.copy().to_str().unwrap()).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert_eq!(kept.sizes().unwrap().len(), scopes, "{what}: the new copy lies there");
@@ -1392,31 +1399,6 @@ fn a_copy_whose_folder_fails_is_said_to_be_there() {
                                            p.copy().display())), "{what}: {}", said(&o));
         assert!(!said(&o).contains("did not get written"), "{what}: {}", said(&o));
         assert_eq!(p.beside_the_copy(), ["copy.sqlite"], "{what}: no working file is left");
-    }
-}
-
-#[test]
-fn a_copy_that_does_not_reach_its_name_is_not_said_to_be_there() {
-    use std::os::unix::fs::PermissionsExt;
-    let no_rename = |copies: &Path| std::fs::set_permissions(copies, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let no_file = |copies: &Path| {
-        for e in std::fs::read_dir(copies).unwrap().map(|e| e.unwrap().path()) {
-            if e.file_name().unwrap() != "copy.sqlite" { std::fs::remove_file(e).unwrap(); }
-        }
-    };
-    let troubles: [(&str, &dyn Fn(&Path)); 2] = [("no name can change", &no_rename), ("the working file is gone", &no_file)];
-    for (what, trouble) in troubles {
-        let (p, good) = Place::with_good_backup();
-        p.document("g2", b"later");
-        let s = Store::open_reading(p.store().to_str().unwrap()).unwrap();
-        let copies = p.0.join("copies");
-        let v = maer_sync::befehle::backup_and_rehearse_with(&s, p.copy().to_str().unwrap(), &mut |at| {
-            if at == Moment::BackedUp { trouble(&copies); }
-        });
-        std::fs::set_permissions(&copies, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(!v.passed(), "{what}: {}", v.reason);
-        assert!(v.reason.contains("the copy did not get written: "), "{what}: {}", v.reason);
-        assert!(std::fs::read(p.copy()).unwrap() == good, "{what}: the good backup is untouched");
     }
 }
 
@@ -1438,10 +1420,7 @@ fn a_new_key_whose_folder_fails_is_the_one_the_store_expects() {
         p.account("anna");
         if old { assert!(p.run(&["key", "--new"]).status.success(), "{what}"); }
         let before = std::fs::read(p.0.join("identity.key")).ok();
-        let o = {
-            let _held = Unreadable::made(&p.0);
-            p.run(&["key", "--new"])
-        };
+        let o = p.run_with_a_closed(&p.0, &["key", "--new"]);
         assert_ne!(std::fs::read(p.0.join("identity.key")).ok(), before, "{what}: the new key took the place");
         let (fits, says) = key_fits(&p);
         assert!(fits && says.contains("is the one this store expects"), "{what}: {says}");
@@ -1466,15 +1445,14 @@ fn a_new_key_whose_folder_fails_is_the_one_the_store_expects() {
 #[test]
 fn a_first_start_whose_folder_fails_says_where_the_key_lies_and_the_next_one_serves() {
     let p = Place::new();
-    let mut s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+    p.account("anna");
+    let o = p.run_with_a_closed(&p.0, &[]);
+    assert_eq!(o.status.code(), Some(3), "{}", said(&o));
     let place = p.0.join("identity.key");
-    let said = {
-        let _held = Unreadable::made(&p.0);
-        maer_sync::kennung::open_identity(&mut s, &place).expect_err("the folder is not on the disk").0
-    };
     let laid = maer_sync::kennung::read_key(&place).unwrap().expect("the key lies there");
+    let mut s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
     assert!(maer_sync::kennung::open_identity(&mut s, &place).unwrap().0 == laid, "the next start serves with it");
-    assert!(said.contains(&format!("the key lies at {}, but its folder could not be put to the disk (", place.display())), "{said}");
+    assert!(said(&o).contains(&format!("the key lies at {}, but its folder could not be put to the disk (", place.display())), "{}", said(&o));
 }
 
 #[test]
