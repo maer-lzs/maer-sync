@@ -50,7 +50,8 @@ SOURCE_DIRS = ("tests", "src", "werkzeug", "vektoren", "abruf")
 #: that are source too, each named on purpose. The workflow calls the gate,
 #: so it belongs to the measurement.
 ROOT_FILES = ("Dockerfile", "compose.yaml", "Cargo.toml", "abruf/Cargo.toml", ".forgejo/workflows/ci.yml",
-              ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/idea.yml", ".github/ISSUE_TEMPLATE/config.yml")
+              ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/idea.yml",
+              ".github/ISSUE_TEMPLATE/question.yml", ".github/ISSUE_TEMPLATE/config.yml")
 
 #: Exempt, each with the reason at the entry — not in a list elsewhere.
 EXEMPT = {

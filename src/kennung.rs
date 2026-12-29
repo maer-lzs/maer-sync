@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use crate::authorization::{hex, zufall};
 use crate::clock;
-use crate::identity::{decide, fingerprint, public_of, refused_beside, Standing};
+use crate::identity::{ADOPT, decide, fingerprint, public_of, refused_beside, Standing};
 use crate::store::{new_file, Store};
 use crate::wege::{base64, base64_lesen};
 
@@ -65,7 +65,16 @@ restore the file or move it aside deliberately.", pfad.display(), roh.len())));
 
 /// Lay down a key, for its owner alone, in the place of whatever is there.
 pub fn write_key(path: &Path, private: &[u8; 32]) -> Result<(), RefusedToServe> {
-    lay_beside(path, private)?.put_in_place()
+    lay_beside(path, private)?.take_its_place()?;
+    settle(path).map_err(RefusedToServe)
+}
+
+/// The last step, when a key has its place: whatever fails here, it lies there.
+fn settle(place: &Path) -> Result<(), String> {
+    let folder = place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    std::fs::File::open(folder).and_then(|f| f.sync_all()).map_err(|e| format!(
+        "the key lies at {}, but its folder could not be put to the disk ({e}); \
+after a power cut the place may be as it was before", place.display()))
 }
 
 /// A key that is whole and on the disk, but not yet at its place. Dropped
@@ -92,10 +101,8 @@ fn lay_beside<'a>(place: &'a Path, private: &[u8; 32]) -> Result<Beside<'a>, Ref
 }
 
 impl Beside<'_> {
-    fn put_in_place(self) -> Result<(), RefusedToServe> {
-        let folder = self.place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fn take_its_place(self) -> Result<(), RefusedToServe> {
         std::fs::rename(&self.file, self.place)
-            .and_then(|()| std::fs::File::open(folder)?.sync_all())
             .map_err(|e| RefusedToServe(format!("{} cannot be written ({e})", self.place.display())))
     }
 }
@@ -222,19 +229,41 @@ device will have to accept again, run `key --new`.", pfad.display())));
     Ok((gefunden, war))
 }
 
+/// A new identity: what was there before it, and where the old key file is kept.
+#[derive(Debug)]
+pub struct NewIdentity {
+    pub fingerprint: String,
+    pub before: Option<String>,
+    pub kept: Option<String>,
+    /// Set when the change stands and only the folder of the key could not be put
+    /// to the disk.
+    pub unsettled: Option<String>,
+}
+
 /// Make a new identity, on purpose.
 ///
 /// **The old key file is KEPT** as a copy with a date in its name: a slip can
 /// then be taken back. A name that is taken is counted up. The old key stays at
 /// its place until the new one takes it, so there is always one.
-pub fn make_new(laden: &mut Store, pfad: &Path)
-    -> Result<(String, Option<String>, Option<String>), RefusedToServe>
-{
-    alone(laden, |laden| new_identity(laden, pfad))
+///
+/// **From then on the change goes to its end.** The store is told about the new
+/// key also when the folder could not be put to the disk: a key and a store that
+/// do not fit start no service.
+pub fn make_new(laden: &mut Store, pfad: &Path) -> Result<NewIdentity, RefusedToServe> {
+    let mut placed = None;
+    alone(laden, |laden| new_identity(laden, pfad, &mut placed)).map_err(|e| match placed {
+        None => e,
+        Some((new, kept)) => RefusedToServe(format!(
+            "{}; the new key {new} already lies at {}, so the key and the store do not fit together. {}\
+Once the store can be written, run `{ADOPT}` to go on with the new key.", e.0, pfad.display(),
+            kept.map(|k| format!("The previous one was kept at {k}. ")).unwrap_or_default())),
+    })
 }
 
-fn new_identity(laden: &mut Store, pfad: &Path)
-    -> Result<(String, Option<String>, Option<String>), RefusedToServe>
+/// `placed` is set as soon as the new key has its place: its fingerprint, and
+/// where the old file is kept.
+fn new_identity(laden: &mut Store, pfad: &Path, placed: &mut Option<(String, Option<String>)>)
+    -> Result<NewIdentity, RefusedToServe>
 {
     let war = laden.remembered_key()
         .map_err(|e| RefusedToServe(format!("the store cannot be read ({e})")))?;
@@ -257,8 +286,10 @@ fn new_identity(laden: &mut Store, pfad: &Path)
         })?;
         behalten = Some(ziel);
     }
-    fresh.put_in_place()?;
+    fresh.take_its_place()?;
+    *placed = Some((gefunden.clone(), behalten.clone()));
+    let unsettled = settle(pfad).err();
     laden.remember_key(&gefunden)
         .map_err(|e| RefusedToServe(format!("the store cannot be written ({e})")))?;
-    Ok((gefunden, war, behalten))
+    Ok(NewIdentity { fingerprint: gefunden, before: war, kept: behalten, unsettled })
 }

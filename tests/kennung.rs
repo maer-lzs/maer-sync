@@ -250,7 +250,9 @@ fn new_makes_a_key_and_keeps_the_old_file_beside_it() {
     let (_, war) = open_identity(&mut laden, &w.schluessel()).expect("erster Start");
     let vorher_text = std::fs::read_to_string(w.schluessel()).expect("lesen");
 
-    let (gefunden, vorher, behalten) = make_new(&mut laden, &w.schluessel()).expect("drehen");
+    let made = make_new(&mut laden, &w.schluessel()).expect("drehen");
+    let (gefunden, vorher, behalten) = (made.fingerprint, made.before, made.kept);
+    assert_eq!(made.unsettled, None);
     assert_eq!(vorher.as_deref(), Some(war.as_str()));
     assert_ne!(gefunden, war);
     assert_eq!(laden.remembered_key().expect("lesen").as_deref(), Some(gefunden.as_str()));

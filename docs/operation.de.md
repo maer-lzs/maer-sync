@@ -203,9 +203,10 @@ WebSocket-Upgrade auf `/v1/changes` durchreichen.
 
 **Über unverschlüsseltes http liegt nicht alles offen, und nicht alles ist geschützt.**
 Ein Gerät, das in einer Sitzung spricht, schickt sein Token und seine
-Dokumente versiegelt. Auf den fünf älteren Wegen reist das Token in einem
-Header, den alles zwischen dem Gerät und dem Dienst lesen kann;
-`MAER_SYNC_PLAIN_WAYS=off` schließt sie. Beim ersten Kontakt kann jemand
+Dokumente versiegelt. Ein Gerät, das keine Sitzung kennt, schickt sein Token
+und seine Dokumente im Klartext, und alles zwischen ihm und dem Dienst kann sie
+lesen; `MAER_SYNC_PLAIN_WAYS=off` weist solche Anfragen ab. Das Anmelden geht
+nie auf diesem Weg: Es braucht eine Sitzung. Beim ersten Kontakt kann jemand
 auf dem Weg mit einem eigenen Schlüssel antworten, siehe `/v2/key` weiter
 unten. TLS deckt das alles ab.
 
@@ -213,7 +214,7 @@ unten. TLS deckt das alles ab.
     MAER_SYNC_KEY=<beside the store>    # the static key file, default identity.key
     MAER_SYNC_BIND=127.0.0.1:8081       # one address, host and port together
     MAER_SYNC_MAX_BODY_BYTES=67108864   # host protection, 413 above it
-    MAER_SYNC_PLAIN_WAYS=on             # off: the five older ways answer only inside a session
+    MAER_SYNC_PLAIN_WAYS=on             # off: documents, changes and the catalog answer only inside a session
     MAER_SYNC_TRUSTED_PROXIES=127.0.0.1,::1   # whose X-Real-IP is believed
     MAER_SYNC_KATALOG=                  # empty: no catalog; a path: read this catalog file
 
@@ -321,7 +322,7 @@ ihn durch dieselben Türen, durch die eine unverschlüsselte Anfrage geht, und d
 versiegelt zurück. Niemand zwischen dem Gerät und diesem Prozess liest das Token, den
 Pfad oder das Dokument. Die genaue Form steht in `CONTRACT.md`.
 
-**Die fünf älteren Wege antworten weiter im Klartext, bis du sie abschaltest.**
+**Anfragen außerhalb einer Sitzung werden beantwortet, bis du sie abschaltest.**
 Ein Gerät, das nicht aktualisiert wurde, spricht im Klartext, und es muss weiter abgleichen,
 bis es aktualisiert ist. Wenn jedes Gerät innen spricht, setz `MAER_SYNC_PLAIN_WAYS=off`:
 eine unverschlüsselte Anfrage bekommt dann ein `426` mit einem Satz, und `/v1/health`,

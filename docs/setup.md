@@ -231,8 +231,8 @@ not "wrong network"; see the contract, which spells that difference out
 because it is easy to read the wrong way.
 
 **Keep the proxy with its certificate in front (TLS).** Over plain http a device that speaks inside a session
-is sealed, but on the five older ways the token rides in a readable header,
-and the first contact can be answered by somebody else. What is covered and
+is sealed, but a device that knows no session sends its token and its documents
+in the clear, and the first contact can be answered by somebody else. What is covered and
 what is not stands in [operation](operation.md).
 
 ### 8. Let it start by itself

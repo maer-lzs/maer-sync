@@ -180,7 +180,7 @@ aus einer geglueckten Sicherung eine gescheiterte, und sein Zeitplan alarmiert
 auf die falsche.
 
 **Cases with `gemessen_an` were measured on the Rust program**, because it
-answers differently on purpose or because they are newer: `backup ohne Speicher`
+answers differently on purpose or because they are newer: »backup without a store«
 makes nothing and ends with 2 (the Python build laid down an empty store and
 copied that), a removal asks for the account before it makes a backup, and a
 setting that cannot hold ends the command with 6. `umgebung` names what such a
@@ -203,7 +203,8 @@ des Textes, nicht im Verhalten.
 **Der Gutfall faehrt die Tafel gegen die Fassung, aus der sie stammt.** Genau
 das hat einen Fehler in der Maskierung gefangen: ein LEERES Geheimnis stand
 als `<geheimnis>` da, und beim Abspielen wurde ein gueltiges eingesetzt, womit
-der Fall »leeres Geheimnis« das Gegenteil dessen prueft, wofuer er dasteht.
+der Fall »account with an empty secret« das Gegenteil dessen prueft, wofuer er
+dasteht.
 
 ## `katalog/`: Antworten der Katalog-Quellen (seit 25.11.2026)
 

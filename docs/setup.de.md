@@ -246,8 +246,8 @@ berechtigt“ und nicht „falsches Netz“; siehe den Vertrag, der diesen
 Unterschied ausbuchstabiert, weil man ihn leicht falsch herum liest.
 
 **Lass den Proxy mit seinem Zertifikat davor (TLS).** Über unverschlüsseltes http ist ein Gerät versiegelt, das in
-einer Sitzung spricht. Auf den fünf älteren Wegen reist das Token aber in einem
-lesbaren Header, und den ersten Kontakt kann jemand anderes beantworten. Was
+einer Sitzung spricht. Ein Gerät, das keine Sitzung kennt, schickt sein Token und
+seine Dokumente aber im Klartext, und den ersten Kontakt kann jemand anderes beantworten. Was
 geschützt ist und was nicht, steht in [Betrieb](operation.de.md).
 
 ### 8. Es von selbst starten lassen

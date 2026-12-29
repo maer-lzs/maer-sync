@@ -18,7 +18,7 @@ use crate::kennung::{adopt, make_new, read_key, standing};
 use crate::identity::{ADOPT, fingerprint, public_of};
 use crate::restore::{restore_verdict, RestoreVerdict};
 use crate::settings;
-use crate::store::{CopyBeside, Forgotten, Of, Removed, Store};
+use crate::store::{CopyBeside, Forgotten, Of, Removed, Store, StoreError};
 pub use crate::store::Moment;
 
 /// A setting, or the end of the command that reads it.
@@ -78,6 +78,7 @@ fn one_backup(lebend: &Store, kopie: &str, at: &mut dyn FnMut(Moment)) -> Restor
             let placed = if urteil.passed() { beside.put_in_place() } else { beside.put_where_nothing_lies().map(|_| ()) };
             match placed {
                 Ok(()) => urteil,
+                Err(e @ StoreError::Unsettled(_)) => restore_verdict(None, None, Some(&e.to_string())),
                 Err(e) => restore_verdict(None, None, Some(&format!("the copy did not get written: {e}"))),
             }
         }
@@ -576,15 +577,18 @@ pub fn befehl_key(uebernehmen: bool, neu: bool) -> i32 {
     }
     match make_new(&mut laden, &pfad) {
         Err(e) => { eprintln!("refused: {}", e.0); 1 }
-        Ok((gefunden, war, behalten)) => {
-            println!("a new identity was made: {gefunden}");
-            if let Some(w) = war {
+        Ok(made) => {
+            println!("a new identity was made: {}", made.fingerprint);
+            if let Some(w) = made.before {
                 println!("{}", cost_of_another_key(&w));
             }
-            if let Some(b) = behalten {
+            if let Some(b) = made.kept {
                 println!("the previous key file was kept at {b}, not overwritten");
             }
-            0
+            match made.unsettled {
+                None => 0,
+                Some(why) => { eprintln!("{why}"); 1 }
+            }
         }
     }
 }

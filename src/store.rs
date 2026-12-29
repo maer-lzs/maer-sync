@@ -100,6 +100,8 @@ pub enum StoreError {
     Gate(String),
     /// The store refuses, and says why. An answer and no fault.
     Refused(String),
+    /// A copy has its name, and its folder could not be put to the disk.
+    Unsettled(String),
 }
 
 impl StoreError {
@@ -116,7 +118,7 @@ impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StoreError::Sql(e) => e.fmt(f),
-            StoreError::AheadOfService(s) | StoreError::Gate(s) | StoreError::Refused(s) => s.fmt(f),
+            StoreError::AheadOfService(s) | StoreError::Gate(s) | StoreError::Refused(s) | StoreError::Unsettled(s) => s.fmt(f),
         }
     }
 }
@@ -176,11 +178,18 @@ impl CopyBeside {
     /// file is whole. For a copy that came back fitting, over the backup before it,
     /// and for nothing else: the name comes from the operator, and beside the store
     /// lies the key of the service, which is in no backup.
+    ///
+    /// The bytes are on the disk before the name: a name that survives a power
+    /// cut its content did not survive would trade a good backup for an empty one.
     pub fn put_in_place(self) -> Result<(), StoreError> {
         let failed = |why: String| StoreError::Refused(format!("unable to put the copy in place: {why}"));
         let stays = |why: &str| failed(format!("{} {why} and stays as it is; name another file", self.target));
         match gives_way(&self.target) {
-            Ok(true) => self.put(|c| std::fs::rename(&c.beside, &c.target)).map_err(|e| failed(e.to_string())),
+            Ok(true) => {
+                self.to_the_disk().and_then(|()| std::fs::rename(&self.beside, &self.target))
+                    .map_err(|e| failed(e.to_string()))?;
+                self.settle()
+            }
             Ok(false) => Err(stays("is neither a database nor empty")),
             Err(e) => Err(stays(&format!("cannot be read ({e})"))),
         }
@@ -189,8 +198,8 @@ impl CopyBeside {
     /// The same, but never over anything. False when something lies there: then
     /// nothing was changed, and the copy is gone.
     pub fn put_where_nothing_lies(self) -> Result<bool, StoreError> {
-        match self.put(|c| c.name_it(&c.target)) {
-            Ok(()) => Ok(true),
+        match self.to_the_disk().and_then(|()| self.name_it(&self.target)) {
+            Ok(()) => self.settle().map(|()| true),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(e) => Err(no_second_name(&e)),
         }
@@ -207,13 +216,11 @@ impl CopyBeside {
         Ok(name)
     }
 
-    /// The bytes are on the disk before the name: a name that survives a power
-    /// cut its content did not survive would trade a good backup for an empty one.
-    fn put<T>(&self, step: impl FnOnce(&Self) -> std::io::Result<T>) -> std::io::Result<T> {
-        self.to_the_disk()?;
-        let got = step(self)?;
-        self.folder_to_the_disk()?;
-        Ok(got)
+    /// The last step, when the copy has its name: whatever fails here, it lies there.
+    fn settle(&self) -> Result<(), StoreError> {
+        self.folder_to_the_disk().map_err(|e| StoreError::Unsettled(format!(
+            "the copy lies whole at {}, but its folder could not be put to the disk ({e}); \
+after a power cut it may be gone", self.target)))
     }
 
     fn folder_to_the_disk(&self) -> std::io::Result<()> {

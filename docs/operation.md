@@ -204,16 +204,17 @@ carry the WebSocket upgrade on `/v1/changes`.
 
 **Over plain http not everything lies open, and not everything is covered.**
 A device that speaks inside a session sends its token and its documents
-sealed. On the five older ways the token rides in a header that everything
-between the device and the service can read; `MAER_SYNC_PLAIN_WAYS=off`
-closes them. On first contact somebody on the way can answer with a key of
-their own, see `/v2/key` below. TLS covers all of it.
+sealed. A device that knows no session sends its token and its documents in
+the clear, and everything between it and the service can read them;
+`MAER_SYNC_PLAIN_WAYS=off` turns such requests away. Signing in never works
+that way: it needs a session. On first contact somebody on the way can answer
+with a key of their own, see `/v2/key` below. TLS covers all of it.
 
     MAER_SYNC_DB=maer-sync.sqlite       # the store
     MAER_SYNC_KEY=<beside the store>    # the static key file, default identity.key
     MAER_SYNC_BIND=127.0.0.1:8081       # one address, host and port together
     MAER_SYNC_MAX_BODY_BYTES=67108864   # host protection, 413 above it
-    MAER_SYNC_PLAIN_WAYS=on             # off: the five older ways answer only inside a session
+    MAER_SYNC_PLAIN_WAYS=on             # off: documents, changes and the catalog answer only inside a session
     MAER_SYNC_TRUSTED_PROXIES=127.0.0.1,::1   # whose X-Real-IP is believed
     MAER_SYNC_KATALOG=                  # empty: no catalog; a path: read this catalog file
 
@@ -322,7 +323,7 @@ it through the same doors a plain request goes through, and the reply comes
 back sealed. Nobody between the device and this process reads the token, the
 path or the document. The exact shape stands in `CONTRACT.md`.
 
-**The five older ways keep answering in the clear until you turn them off.**
+**Requests outside a session are answered until you turn them off.**
 A device that was not updated speaks in the clear, and it must keep syncing
 until it is. When every device speaks inside, set `MAER_SYNC_PLAIN_WAYS=off`:
 a plain request then gets a `426` with a sentence, and `/v1/health`,
