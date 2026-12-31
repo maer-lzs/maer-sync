@@ -278,6 +278,31 @@ fn a_copy_of_the_disk_is_told_that_it_is_one() {
 }
 
 #[test]
+fn the_command_names_the_accounts_whose_passwords_are_back() {
+    let files = Files::new("floor-passwords");
+    let s = with_accounts(&files, "s");
+    s.db.execute("UPDATE accounts SET owner='bo\u{1b}[2J\ndo' WHERE owner='bodo'", []).unwrap();
+    s.settle().unwrap();
+    let o = command(&files.path("s"), &["after-restore"]);
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert_eq!(o.status.code(), Some(0), "{o:?}");
+    assert!(said.starts_with("from here on every document gets versions no device has seen; nothing else was changed\n"), "{said}");
+    assert!(said.contains("reset <owner>"), "{said}");
+    let last = said.lines().last().unwrap();
+    assert!(last.starts_with("accounts: anna bo") && !last.contains('\u{1b}'), "a name writes no line of its own: {said:?}");
+    assert_eq!(said.lines().count(), 3, "{said}");
+}
+
+#[test]
+fn a_store_without_accounts_has_no_password_to_name() {
+    let files = Files::new("floor-no-accounts");
+    let s = open(&files.path("s"));
+    s.settle().unwrap();
+    let o = command(&files.path("s"), &["after-restore"]);
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).lines().count()), (Some(0), 1), "{o:?}");
+}
+
+#[test]
 fn a_backup_the_command_was_run_on_leaps_once() {
     let files = Files::new("floor-command-mark");
     let mut s = with_accounts(&files, "s");
