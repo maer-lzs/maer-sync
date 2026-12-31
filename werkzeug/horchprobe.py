@@ -39,7 +39,9 @@ class Line:
         self.wait = wait
         self.s = socket.create_connection((host, port), timeout=10)
         if secure:
-            self.s = ssl.create_default_context().wrap_socket(self.s, server_hostname=host)
+            tls = ssl.create_default_context()
+            tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            self.s = tls.wrap_socket(self.s, server_hostname=host)
         key = base64.b64encode(os.urandom(16)).decode()
         self.expected = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
         lines = [f"GET {path} HTTP/1.1", f"Host: {host}:{port}", "Upgrade: websocket", "Connection: Upgrade",
