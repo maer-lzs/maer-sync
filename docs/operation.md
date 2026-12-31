@@ -221,9 +221,10 @@ carry the WebSocket upgrade on `/v1/changes`.
 A device that speaks inside a session sends its token and its documents
 sealed. A device that knows no session sends its token and its documents in
 the clear, and everything between it and the service can read them;
-`MAER_SYNC_PLAIN_WAYS=off` turns such requests away. Signing in never works
-that way: it needs a session. On first contact somebody on the way can answer
-with a key of their own, see `/v2/key` below. TLS covers all of it.
+`MAER_SYNC_PLAIN_WAYS=off` turns such requests away, after they have gone
+over the line. Signing in never works that way: it needs a session. On first
+contact somebody on the way can answer with a key of their own, see `/v2/key`
+below. TLS covers all of it.
 
     MAER_SYNC_DB=maer-sync.sqlite       # the store
     MAER_SYNC_KEY=<beside the store>    # the static key file, default identity.key

@@ -220,10 +220,10 @@ WebSocket-Upgrade auf `/v1/changes` durchreichen.
 Ein Gerät, das in einer Sitzung spricht, schickt sein Token und seine
 Dokumente versiegelt. Ein Gerät, das keine Sitzung kennt, schickt sein Token
 und seine Dokumente im Klartext, und alles zwischen ihm und dem Dienst kann sie
-lesen; `MAER_SYNC_PLAIN_WAYS=off` weist solche Anfragen ab. Das Anmelden geht
-nie auf diesem Weg: Es braucht eine Sitzung. Beim ersten Kontakt kann jemand
-auf dem Weg mit einem eigenen Schlüssel antworten, siehe `/v2/key` weiter
-unten. TLS deckt das alles ab.
+lesen; `MAER_SYNC_PLAIN_WAYS=off` weist solche Anfragen ab, nachdem sie über
+die Leitung gegangen sind. Das Anmelden geht nie auf diesem Weg: Es braucht
+eine Sitzung. Beim ersten Kontakt kann jemand auf dem Weg mit einem eigenen
+Schlüssel antworten, siehe `/v2/key` weiter unten. TLS deckt das alles ab.
 
     MAER_SYNC_DB=maer-sync.sqlite       # the store
     MAER_SYNC_KEY=<beside the store>    # the static key file, default identity.key
