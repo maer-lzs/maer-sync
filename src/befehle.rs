@@ -78,8 +78,8 @@ fn one_backup(lebend: &Store, kopie: &str, at: &mut dyn FnMut(Moment)) -> Restor
             let placed = if urteil.passed() { beside.put_in_place() } else { beside.put_where_nothing_lies().map(|_| ()) };
             match placed {
                 Ok(()) => urteil,
-                Err(e @ StoreError::Unsettled(_)) => restore_verdict(None, None, Some(&e.to_string())),
-                Err(e) => restore_verdict(None, None, Some(&format!("the copy did not get written: {e}"))),
+                Err(e @ StoreError::Unsettled(_)) => urteil.but(&e.to_string()),
+                Err(e) => urteil.but(&format!("the copy did not get written: {e}")),
             }
         }
         (urteil, None) => urteil,

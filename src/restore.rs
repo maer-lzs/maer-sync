@@ -31,6 +31,9 @@ pub struct RestoreVerdict {
 impl RestoreVerdict {
     /// Only `FITS` passes. `NOT_MEASURED` does NOT.
     pub fn passed(&self) -> bool { self.outcome == FITS }
+    /// The rehearsal was through, and the copy did not get its place for sure:
+    /// what was found stays in the answer, and nothing passes.
+    pub fn but(self, why: &str) -> Self { Self::neu(NOT_MEASURED, format!("{}; {why}", self.reason)) }
     fn neu(outcome: &str, reason: String) -> Self {
         Self { outcome: outcome.to_string(), reason }
     }

@@ -236,11 +236,7 @@ impl CopyBeside {
 after a power cut it may be gone", self.target)))
     }
 
-    fn folder_to_the_disk(&self) -> std::io::Result<()> {
-        let folder = std::path::Path::new(&self.target).parent()
-            .filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-        std::fs::File::open(folder)?.sync_all()
-    }
+    fn folder_to_the_disk(&self) -> std::io::Result<()> { folder_to_the_disk(self.target.as_ref()) }
 
     fn to_the_disk(&self) -> std::io::Result<()> { std::fs::File::open(&self.beside)?.sync_all() }
 
@@ -252,6 +248,13 @@ after a power cut it may be gone", self.target)))
         let _ = std::fs::remove_file(&self.beside);
         Ok(())
     }
+}
+
+/// Put the folder of a file to the disk: only then a new name in it survives a
+/// power cut.
+pub(crate) fn folder_to_the_disk(file: &std::path::Path) -> std::io::Result<()> {
+    let folder = file.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    std::fs::File::open(folder)?.sync_all()
 }
 
 /// Whether a backup may take this place: nothing lies there, an empty file, or

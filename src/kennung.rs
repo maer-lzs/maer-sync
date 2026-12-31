@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use crate::authorization::{hex, zufall};
 use crate::clock;
 use crate::identity::{ADOPT, decide, fingerprint, public_of, refused_beside, Standing};
-use crate::store::{new_file, Store};
+use crate::store::{folder_to_the_disk, new_file, Store};
 use crate::wege::{base64, base64_lesen};
 
 pub const KEY_NAME: &str = "identity.key";
@@ -71,8 +71,7 @@ pub fn write_key(path: &Path, private: &[u8; 32]) -> Result<(), RefusedToServe> 
 
 /// The last step, when a key has its place: whatever fails here, it lies there.
 fn settle(place: &Path) -> Result<(), String> {
-    let folder = place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    std::fs::File::open(folder).and_then(|f| f.sync_all()).map_err(|e| format!(
+    folder_to_the_disk(place).map_err(|e| format!(
         "the key lies at {}, but its folder could not be put to the disk ({e}); \
 after a power cut the place may be as it was before", place.display()))
 }
@@ -253,16 +252,33 @@ pub fn make_new(laden: &mut Store, pfad: &Path) -> Result<NewIdentity, RefusedTo
     let mut placed = None;
     alone(laden, |laden| new_identity(laden, pfad, &mut placed)).map_err(|e| match placed {
         None => e,
-        Some((new, kept)) => RefusedToServe(format!(
-            "{}; the new key {new} already lies at {}, so the key and the store do not fit together. {}\
-Once the store can be written, run `{ADOPT}` to go on with the new key.", e.0, pfad.display(),
-            kept.map(|k| format!("The previous one was kept at {k}. ")).unwrap_or_default())),
+        Some(Placed { new, kept, recorded, unsettled }) => {
+            let lies = format!("{}; the new key {new} already lies at {}", e.0, pfad.display());
+            let kept = kept.map(|k| format!("The previous one was kept at {k}. ")).unwrap_or_default();
+            let on = if recorded {
+                format!(", so the key and the store do not fit together. {kept}\
+Once the store can be written, run `{ADOPT}` to go on with the new key.")
+            } else {
+                format!(". {kept}This store has never recorded a key: once it can be written, the next start records it.")
+            };
+            RefusedToServe(format!("{lies}{on}{}", unsettled.map(|u| format!(" Also, {u}.")).unwrap_or_default()))
+        }
     })
 }
 
-/// `placed` is set as soon as the new key has its place: its fingerprint, and
-/// where the old file is kept.
-fn new_identity(laden: &mut Store, pfad: &Path, placed: &mut Option<(String, Option<String>)>)
+/// The new key has its place, and what an answer needs when a later step fails.
+struct Placed {
+    new: String,
+    /// Where the old file is kept.
+    kept: Option<String>,
+    /// Whether the store expects another key: only then it does not fit the new one.
+    recorded: bool,
+    /// The folder of the key could not be put to the disk.
+    unsettled: Option<String>,
+}
+
+/// `placed` is set as soon as the new key has its place.
+fn new_identity(laden: &mut Store, pfad: &Path, placed: &mut Option<Placed>)
     -> Result<NewIdentity, RefusedToServe>
 {
     let war = laden.remembered_key()
@@ -287,8 +303,8 @@ fn new_identity(laden: &mut Store, pfad: &Path, placed: &mut Option<(String, Opt
         behalten = Some(ziel);
     }
     fresh.take_its_place()?;
-    *placed = Some((gefunden.clone(), behalten.clone()));
     let unsettled = settle(pfad).err();
+    *placed = Some(Placed { new: gefunden.clone(), kept: behalten.clone(), recorded: war.is_some(), unsettled: unsettled.clone() });
     laden.remember_key(&gefunden)
         .map_err(|e| RefusedToServe(format!("the store cannot be written ({e})")))?;
     Ok(NewIdentity { fingerprint: gefunden, before: war, kept: behalten, unsettled })
