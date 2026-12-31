@@ -221,6 +221,8 @@ command **after the next update**, once the new image is built:
     docker compose run --rm maer-sync after-restore
 
     from here on every document gets versions no device has seen; nothing else was changed
+    the passwords and sign-ins of the copy count again, also those ended since it was made; to end them: maer-sync reset <owner>
+    accounts: someone
 
     docker compose up -d --no-build maer-sync
 

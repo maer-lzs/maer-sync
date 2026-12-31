@@ -1281,6 +1281,13 @@ AND version < (SELECT max(version) FROM documents WHERE owner=?1 AND kind=?2 AND
         Ok(Salz { salt: schein, rounds: crate::authorization::MIN_ROUNDS, form })
     }
 
+    /// The names of all accounts, in order.
+    pub fn owners(&self) -> Result<Vec<String>, StoreError> {
+        let mut s = self.db.prepare("SELECT owner FROM accounts ORDER BY owner")?;
+        let rows = s.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// The state of an account, or nothing.
     pub fn konto(&self, owner: &str) -> Result<Option<Konto>, StoreError> {
         Ok(self.db

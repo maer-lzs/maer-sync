@@ -488,15 +488,26 @@ pub fn befehl_reset(owner: Option<&str>) -> i32 {
 ///
 /// A copy that `backup` made says so itself, and its first write needs no
 /// command. It happens under the lock every write takes, so it holds beside a
-/// running service; run twice, it costs numbers and nothing else.
+/// running service; run twice, it costs numbers and nothing else. It signs nobody
+/// out: what happened after the copy was made, the store cannot know. It names the
+/// accounts, and the operator decides.
 pub fn befehl_after_restore() -> i32 {
     let mut laden = match Store::open_existing(&set!(settings::store()), crate::store::DEFAULT_KEEP, None) {
         Ok(l) => l,
         Err(e) => { eprintln!("the store cannot be opened: {e}"); return 2; }
     };
     match laden.raise_versions() {
-        Err(e) => { eprintln!("refused: {e}"); 1 }
-        Ok(()) => { println!("from here on every document gets versions no device has seen; nothing else was changed"); 0 }
+        Err(e) => { eprintln!("refused: {e}"); return 1; }
+        Ok(()) => println!("from here on every document gets versions no device has seen; nothing else was changed"),
+    }
+    match laden.owners() {
+        Err(e) => { eprintln!("the accounts cannot be read: {e}"); 1 }
+        Ok(owners) if owners.is_empty() => 0,
+        Ok(owners) => {
+            println!("the passwords and sign-ins of the copy count again, also those ended since it was made; to end them: maer-sync reset <owner>");
+            println!("accounts: {}", owners.iter().map(|o| crate::protokoll::field(o)).collect::<Vec<_>>().join(" "));
+            0
+        }
     }
 }
 
