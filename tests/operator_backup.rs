@@ -1087,6 +1087,7 @@ fn a_backup_that_does_not_get_its_place_leaves_the_one_before_byte_for_byte() {
         assert!(!v.passed(), "{what}: {}", v.reason);
         if when == Moment::BackedUp {
             assert!(v.reason.contains("the copy did not get written: "), "{what}: {}", v.reason);
+            assert!(v.reason.starts_with("2 documents, "), "{what}: {}", v.reason);
         }
         assert!(std::fs::read(p.copy()).unwrap() == before, "{what}: {}", v.reason);
     }
@@ -1390,7 +1391,8 @@ fn a_copy_whose_folder_fails_is_said_to_be_there() {
     over.document("g2", b"later");
     let first = Place::new();
     first.account("anna");
-    for (what, p, scopes) in [("over the one before it", over, 2), ("the first one of an empty store", first, 0)] {
+    for (what, p, scopes, found) in [("over the one before it", over, 2, "2 documents, 13 bytes, came back unchanged"),
+                                     ("the first one of an empty store", first, 0, "the backup held no documents")] {
         let o = p.run_with_a_closed(&p.0.join("copies"), &["backup", p.copy().to_str().unwrap()]);
         assert_eq!(o.status.code(), Some(1), "{what}: {}", said(&o));
         let kept = Store::open_reading(p.copy().to_str().unwrap()).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1398,6 +1400,7 @@ fn a_copy_whose_folder_fails_is_said_to_be_there() {
         assert!(said(&o).contains(&format!("the copy lies whole at {}, but its folder could not be put to the disk (",
                                            p.copy().display())), "{what}: {}", said(&o));
         assert!(!said(&o).contains("did not get written"), "{what}: {}", said(&o));
+        assert!(said(&o).contains(found) && !said(&o).contains("stopped"), "{what}: the rehearsal was through: {}", said(&o));
         assert_eq!(p.beside_the_copy(), ["copy.sqlite"], "{what}: no working file is left");
     }
 }
@@ -1479,4 +1482,30 @@ fn a_new_key_the_store_does_not_take_names_the_command_that_makes_them_fit() {
     assert_eq!(p.run(&words).status.code(), Some(0), "{command}");
     let (fits, says) = key_fits(&p);
     assert!(fits, "{command}: {says}");
+}
+
+/// The store has never recorded a key: the next start records the one that lies
+/// there, so nothing has to be made to fit.
+#[test]
+fn a_first_key_the_store_does_not_take_is_recorded_by_the_next_start() {
+    for folder_fails in [false, true] {
+        let p = Place::new();
+        p.account("anna");
+        let sql = |words: &str| Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap().db.execute_batch(words).unwrap();
+        sql("CREATE TRIGGER t BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'not now'); END");
+        let new = ["key", "--new"];
+        let o = if folder_fails { p.run_with_a_closed(&p.0, &new) } else { p.run(&new) };
+        let says = said(&o);
+        assert_eq!(o.status.code(), Some(1), "{says}");
+        assert!(says.contains("the store cannot be written (not now)") && says.contains(&print_of(&p)), "{says}");
+        assert!(!says.contains("do not fit") && !says.contains("--adopt"), "{says}");
+        assert!(says.contains("the next start records it"), "{says}");
+        assert_eq!(says.contains("could not be put to the disk ("), folder_fails, "{says}");
+
+        sql("DROP TRIGGER t");
+        let laid = maer_sync::kennung::read_key(&p.0.join("identity.key")).unwrap().expect("the key lies there");
+        let mut s = Store::open(p.store().to_str().unwrap(), DEFAULT_KEEP, None).unwrap();
+        assert!(maer_sync::kennung::open_identity(&mut s, &p.0.join("identity.key")).unwrap().0 == laid, "the next start serves with it");
+        assert!(key_fits(&p).0, "and it is recorded");
+    }
 }
