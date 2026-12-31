@@ -370,3 +370,29 @@ fn a_backup_told_to_the_key_file_leaves_the_running_service_its_key() {
     assert!(std::fs::read(&key).unwrap() == before, "the key was replaced");
     assert_eq!(Device::new(r.at).sign_in("anna").0, 200);
 }
+
+#[test]
+fn signing_out_closes_the_sockets_of_this_token_and_no_other() {
+    let r = start("127.0.0.1", "127.0.0.1");
+    let (mine, other) = (r.token("anna"), r.token("anna"));
+    let mut clear = listen(connect(r.at), &mine);
+    on_the_list(&mut connect(r.at), &mine, "clear", || heard(&mut clear));
+    let mut stays = listen(connect(r.at), &other);
+    on_the_list(&mut connect(r.at), &other, "stays", || heard(&mut stays));
+    let (mut sealed, _receive) = sealed_listener(&r, &mine);
+
+    assert_eq!(Device::new(r.at).ask("POST", "/v1/sign-out", Some(&mine), b"").0, 200);
+    // Nobody writes from here on until both are closed: no announcement closes them.
+    for (which, socket) in [("clear", &mut clear), ("sealed", &mut sealed)] {
+        let code = loop {
+            match socket.read() {
+                Ok(Message::Close(said)) => break said.map(|c| u16::from(c.code)),
+                Ok(_) => {}
+                Err(e) => panic!("{which}: ended without a close: {e}"),
+            }
+        };
+        assert_eq!(code, Some(4401), "{which}");
+    }
+    put(&mut connect(r.at), &other, "after", None);
+    while !heard(&mut stays).contains("\"scope\":\"after\"") {}
+}
