@@ -266,6 +266,16 @@ impl App {
         }
     }
 
+    /// Every listener of this one token is off the list, and what closes it.
+    /// Whoever asks has to send that: no announcement finds them any more.
+    pub fn hang_up(&mut self, owner: &str, digest: &str) -> Vec<(String, Tat)> {
+        let theirs: Vec<String> = self.listeners.audience(owner).into_iter()
+            .filter(|id| self.zustellarten.get(id).is_some_and(|l| l.digest == digest))
+            .collect();
+        for id in &theirs { self.leave(owner, id); }
+        theirs.into_iter().map(|id| (id, Tat::Schliessen(NICHT_BERECHTIGT))).collect()
+    }
+
     fn schliessen(h: &mut Horcher, grund: u16) -> Vec<Tat> {
         h.zustand = Zustand::Zu;
         vec![Tat::Schliessen(grund)]

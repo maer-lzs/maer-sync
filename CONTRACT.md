@@ -1,6 +1,6 @@
 # The contract between Mär and the Mär sync service
 
-**Version: 6**, with the additions `katalog-1` and `session-pq-1`
+**Version: 6**, with the additions `katalog-1`, `session-pq-1` and `sign-out-1`
 
 The app and the service live in two repositories now. This file is what keeps
 them meaning the same thing, and it exists in BOTH of them, byte for byte.
@@ -37,8 +37,8 @@ paths: /v1/health /v1/token /v1/doc /v1/docs /v1/changes /v2/key /v1/session /v1
 headers: Authorization X-Maer-Format If-Match X-Maer-Declared-Shrink ETag X-Maer-Session X-Maer-Contract X-Maer-Refusal Retry-After
 kinds: stands claim stats playlists choices feedauth
 status: 200 400 401 404 405 409 410 412 413 426 428 429 503
-additions: katalog-1 session-pq-1
-additions-paths: /v1/katalog /v2/session
+additions: katalog-1 session-pq-1 sign-out-1
+additions-paths: /v1/katalog /v2/session /v1/sign-out /v1/own-token
 additions-headers: If-None-Match
 additions-status: 304
 -->
@@ -93,6 +93,8 @@ four it touches, with its witness.
 | `/v1/salt?owner=<owner>` | the salt and the stretching an owner's password is derived with |
 | `/v1/password` | sets a new password: the current credential proves who asks, the new one arrives only as a proof |
 | `/v2/session` | addition `session-pq-1`: the same as `/v1/session`, with the hybrid handshake (X25519 plus ML-KEM-768, below). A session name from either handshake is carried on either path |
+| `/v1/sign-out` | addition `sign-out-1`: ends the one token the request was made with (below) |
+| `/v1/own-token` | addition `sign-out-1`: gives a device a token of its own when the one it holds was issued to another (below) |
 | `/v1/katalog/<source>` | addition `katalog-1`: the catalog index of one source, read only: the full state in pages, or with `seit` the rows since a version (below) |
 
 **`/v2/key` and `/v1/session` carry no token, and that is the pattern rather
@@ -331,7 +333,7 @@ sealed bytes of the same JSON text.
 **Close codes, once a socket is open:** `4410` no such session, `4401` the
 first frame carried no valid token, `4400` the first frame was not sealed.
 `4401` also closes an open socket, sealed or plain, whose token was withdrawn,
-at the next announcement. `1011` means the service could not answer: nothing
+at the next announcement, and at once when the token signed out (`sign-out-1`). `1011` means the service could not answer: nothing
 was decided about the token, and the device connects again later. `4426` stands
 for plain sockets that are off (below); that is known before a socket opens, so
 it arrives as the `403` of the next sentence. **A socket that may not open is
@@ -467,6 +469,73 @@ The ML-KEM seed is the 64 bytes `d || z` of FIPS 203. Every side holds both
 lengths of the table with a witness at both vectors: vector 0 carries a
 payload of 16 bytes (1264 bytes on the wire), vector 1 none (1248).
 
+## Signing out (addition sign-out-1 to version 6)
+
+**A device takes back its own token, and only that one.** `POST /v1/sign-out`
+stands behind the same gate and the same token as the document paths. The token
+in the `Authorization` header is the one that ends; the request names no device, no owner and no other token, and a service
+passes over whatever stands in the body. There is no way here to sign another
+device out: ending every other token is what `/v1/password` does.
+
+- `200` with `{"ok":true}`: the token has ended. From then on it is answered
+  `401` everywhere, without `X-Maer-Refusal`.
+- `401`: this token does not hold: it was taken back before, was withdrawn, or
+  was never one. A second call ends here and is no error.
+- `404`: this service does not carry the addition.
+- Any method but `POST` is `405`.
+
+**Open sockets of this token are closed with `4401` at once**, sealed and
+plain. Every other socket stays open, those of the same owner too. No document
+is written or removed and no announcement goes out: the other devices of the
+account notice nothing.
+
+**What signing out does not do.** It ends one token on the service. It is no
+help against a stolen copy: whoever holds a copy may have traded it for a token
+of its own (below) before the device signed out, and the service cannot tell a
+new phone from a thief. **Against a stolen token helps a change of password,
+which withdraws every token of the owner, and nothing else.**
+
+**A token of its own.** A backup may carry a token onto a second device. Both
+then hold the same one, and signing one of them out would sign out the other.
+`POST /v1/own-token`, with the token in the `Authorization` header as
+everywhere, and
+
+    {"device": "<device>"}
+
+asks whether this token was issued to that device name.
+
+- `200` with `{"own":true}`: it was. Nothing changes.
+- `200` with `{"own":false,"token":"<token>"}`: it was issued to another name.
+  The new token belongs to the same owner and to the name given. **The token
+  asked with keeps holding**, because another device may still use it.
+- `400`: the body names no device, or an empty one.
+- `401`, `404` and `405` as on `/v1/sign-out`.
+
+The path answers only inside a session, a plain request is `426`: its answer
+carries a token. A device whose answer was lost asks again and gets another
+token; the one nobody received ends with the next change of password.
+
+**What a device does with it.** It asks once for each token it holds, at the
+first start with a network, and names the lasting id it also signs in with. While
+that id cannot be read it does not ask. It stores the new token before it uses
+it, and opens its changes socket again with it. When the new token cannot be
+stored, the old one stays in use. A token from its own sign in is its own
+without asking, and a device whose tokens never travel need not ask.
+
+**What a device does to sign out.** It removes the token first, and with that
+the person is signed out. Only then the call to `/v1/sign-out` goes out beside
+it, once, for five seconds at most, with the token held in memory only; when the
+app ends before, the call is lost and the token holds on the service until the
+password changes. The call goes the way the documents go, inside a session where
+there is one. It does not go out
+
+- when the token is not known to be the device's own,
+- when the service key does not match the one held, or a change of it waits for
+  an answer.
+
+No answer to it reaches a person, and a `401` to a request still under way with
+the removed token is not shown as a refused sign in.
+
 ## The headers
 
 | header | direction | meaning |
@@ -509,7 +578,7 @@ a credential removed).
 | 410 | on `/v1/session` or `/v2/session` with a name: that session has ended; handshake again and retry once. On a catalog delta: `seit` is older than the service still answers; read the full state |
 | 412 | `If-Match` named a version that has moved |
 | 413 | the body is larger than the host accepts |
-| 426 | the plain ways are off on this service; speak inside a session. On the three sign-in paths always |
+| 426 | the plain ways are off on this service; speak inside a session. On the three sign-in paths and on `/v1/own-token` always |
 | 428 | on `/v1/token` with `secret`: the operator set this password; it only changes itself on `/v1/password` |
 | 429 | on `/v1/token` and `/v1/password`: too many failed attempts for this owner from this address, or from this address over all names; wait for `Retry-After` |
 | 503 | this service has no static key, so it cannot answer a handshake. On a catalog path: the catalog cannot be read right now; ask again after `Retry-After`. With `Retry-After` on any other path: the service is busy, nothing was decided about the request; send it again after that time |

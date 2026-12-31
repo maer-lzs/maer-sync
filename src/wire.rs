@@ -41,7 +41,7 @@ use crate::horcher::{Tat, Wort};
 use crate::load::{self, NotRead, Place, Places, Pot};
 use crate::protokoll::{woher, Access, Art, Zeile};
 use crate::store::StoreError;
-use crate::wege::{busy, leer, Anfrage, Ansage, Antwort, App, Step};
+use crate::wege::{busy, leer, Anfrage, Antwort, App, Step};
 
 /// A body that is there, its last part first. `http-body-util` would be a crate
 /// more for these lines.
@@ -247,7 +247,8 @@ if that is your proxy, name it in {}, or all devices behind it count as one addr
         (self.log)(&format!("{} {} maer.sync {}{}", clock::stamp(), z.stufe.name(), z.satz, dauer));
     }
 
-    /// Give announcements to everybody who listens for their owner.
+    /// Give what an answer brings to everybody who listens: its announcements to
+    /// the listeners of their owner, and the close to those it signed out.
     ///
     /// The caller holds the service, from the write to the last wire: sealing
     /// counts the messages of a session, so they have to go out in the order
@@ -255,14 +256,17 @@ if that is your proxy, name it in {}, or all devices behind it count as one addr
     ///
     /// A wire that is gone is dropped and nothing is repeated: an announcement
     /// makes things faster and is never the only truth.
-    fn ansagen_austeilen(&self, app: &mut App, ansagen: &[Ansage]) {
-        for ansage in ansagen {
-            let zustellungen = app.zustellen(ansage);
-            let mut draehte = self.draehte.lock().unwrap();
-            for (id, tat) in zustellungen {
-                if draehte.get(&id).is_some_and(|w| w.send(tat).is_err()) {
-                    draehte.remove(&id);
-                }
+    fn send_out(&self, app: &mut App, gab: &mut Antwort) {
+        for ansage in &gab.ansagen { self.hand_out(app.zustellen(ansage)); }
+        self.hand_out(std::mem::take(&mut gab.closes));
+    }
+
+    fn hand_out(&self, deeds: Vec<(String, Tat)>) {
+        if deeds.is_empty() { return; }
+        let mut draehte = self.draehte.lock().unwrap();
+        for (id, tat) in deeds {
+            if draehte.get(&id).is_some_and(|w| w.send(tat).is_err()) {
+                draehte.remove(&id);
             }
         }
     }
@@ -339,12 +343,12 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
         if !allowed.kept && app.allowance(&method, &pfad, &kopfzeilen).kept {
             return Step::Done(busy());
         }
-        let step = app.begin(Anfrage {
+        let mut step = app.begin(Anfrage {
             method, path: pfad, query: frage, headers: kopfzeilen,
             body: read.bytes, innen: false, client: Some(von), sitzung: None, adresse: None,
         });
-        if let Step::Done(gab) = &step {
-            dienst.ansagen_austeilen(app, &gab.ansagen);
+        if let Step::Done(gab) = &mut step {
+            dienst.send_out(app, gab);
         }
         step
     });
@@ -364,8 +368,8 @@ async fn bedienen(dienst: Arc<Dienst>, anfrage: Request<Incoming>, von: String, 
                 };
                 drop(turn);
                 service.decide(beginn, |app| {
-                    let gab = app.finish(*parked, checked);
-                    service.ansagen_austeilen(app, &gab.ansagen);
+                    let mut gab = app.finish(*parked, checked);
+                    service.send_out(app, &mut gab);
                     gab
                 })
             }).await;

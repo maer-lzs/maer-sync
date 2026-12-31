@@ -58,6 +58,11 @@ know about it.
   must set a new password. With the first change of password that ends.
 - **A password change withdraws every other token of the owner**, and a
   device holding one is told why (`X-Maer-Refusal: password-changed`).
+- **A device that signs out ends its own token** (`/v1/sign-out`), and the other
+  devices notice nothing. That is no help against a stolen token: only a change
+  of password or `reset` is. A device that came by its token through a backup
+  first takes one of its own (`/v1/own-token`), so the former device can sign
+  out alone; `devices` shows it as `form=own-token` with its time.
 - **Ten failed attempts per owner name and address in fifteen minutes**, and
   the next one is `429` with `Retry-After`. Sixty from one address over all
   names do the same. A sign-in that succeeds never counts, so a household

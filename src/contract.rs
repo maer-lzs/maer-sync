@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use sha2::{Digest, Sha256};
 
 /// The SHA-256 digest of CONTRACT.md, the bytes both repositories hold.
-pub const DIGEST: &str = "4fd8389aecb073e53e8f52e972a24789beec3a72554a961982ca1baf6118d0fe";
+pub const DIGEST: &str = "d00929d4b458b3c807726f8b6b2ae77c3eeb7142fb5ea339d6400024b6d92f74";
 
 /// The version this build speaks.
 pub const VERSION: &str = "6";
@@ -23,7 +23,7 @@ pub const VERSION: &str = "6";
 /// The additions to this version the service carries. An addition adds
 /// paths a device of the version never calls and never raises `VERSION`
 /// (CONTRACT.md, "An addition does not bump the version").
-pub const ADDITIONS: &[&str] = &["katalog-1", "session-pq-1"];
+pub const ADDITIONS: &[&str] = &["katalog-1", "session-pq-1", "sign-out-1"];
 
 pub fn digest_of(bytes: &[u8]) -> String {
     crate::authorization::hex(&Sha256::digest(bytes))

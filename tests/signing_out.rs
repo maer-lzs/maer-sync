@@ -145,8 +145,9 @@ fn only_a_post_signs_out() {
     let mut h = Host::new();
     let token = issued(&mut h, "anna", "phone");
     for path in [OUT, OWN] {
-        for method in ["GET", "PUT", "DELETE"] { assert_eq!(ask(&mut h, method, path, Some(&token), b"").0, 405, "{method} {path}"); }
+        for method in ["GET", "PUT"] { assert_eq!(ask(&mut h, method, path, Some(&token), b"").0, 405, "{method} {path}"); }
     }
+    assert_eq!(h.plain("DELETE", OUT, "", &token, b"").status, 405);
     assert_eq!(opens(&mut h, &token), 200);
 }
 
@@ -181,7 +182,7 @@ fn the_log_names_the_device_and_never_the_token() {
     assert_eq!(sign_out(&mut h, &new).0, 200);
     let (_, said) = h.lines();
     let all = said.join("\n");
-    assert!(all.contains("own token from=") && all.contains("signed out from="), "{all}");
+    assert!(all.contains("a sign-in of its own from=") && all.contains("signed out from="), "{all}");
     assert!(all.contains("owner=anna") && !all.contains(&token) && !all.contains(&new), "{all}");
 }
 

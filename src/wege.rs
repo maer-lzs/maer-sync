@@ -29,7 +29,7 @@ use crate::protokoll::{field, woher, Access, Zeile};
 use crate::sitzungsladen::{SessionStore, SitzungsFehler};
 use crate::load::{BUSY_SECONDS, SIGN_IN_BODY, SMALL_BODY};
 use crate::signin::{Check, Checked, NewPassword, Offer};
-use crate::store::{Anmeldung, Store, StoreError};
+use crate::store::{Anmeldung, OwnToken, Store, StoreError};
 use crate::versuche::Entry;
 
 use serde_json::{json, Value};
@@ -130,6 +130,8 @@ pub struct Antwort {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub ansagen: Vec<Ansage>,
+    /// The listeners a sign-out took off the list, each with its close.
+    pub closes: Vec<(String, crate::horcher::Tat)>,
     /// Whether this request has shown who asks: a token was taken, or a
     /// sign-in brought one. The status alone does not say it.
     pub proves: bool,
@@ -156,7 +158,7 @@ fn antwort(status: u16, art: &str, body: Vec<u8>, extra: Vec<(String, String)>) 
         ("content-length".to_string(), body.len().to_string()),
     ];
     headers.extend(extra);
-    Antwort { status, headers, body, ansagen: Vec::new(), proves: false, share: None }
+    Antwort { status, headers, body, ansagen: Vec::new(), closes: Vec::new(), proves: false, share: None }
 }
 
 fn als_json(status: u16, wert: Value, extra: Vec<(String, String)>) -> Antwort {
@@ -605,6 +607,10 @@ impl App {
                 _ => falsche_methode(&a.method),
             };
         }
+        // Its answer carries a token, so it is given only inside a session as well.
+        if a.path == "/v1/own-token" && !a.innen {
+            return grund(426, "a token is given only inside a session");
+        }
         // This gate stands BEFORE the token: with the plain ways closed a request
         // WITH a good token is 426 too, and so is an unknown path. It is said, because
         // a device that still speaks in the clear has to learn it.
@@ -612,7 +618,57 @@ impl App {
             return grund(426, "this service speaks only inside a session");
         }
 
+        if a.path == "/v1/sign-out" { return self.sign_out(a); }
         self.for_token(a, |app, owner, digest| app.for_owner(a, owner, digest))
+    }
+
+    /// `/v1/sign-out`: the token of this request ends, and nothing else.
+    ///
+    /// It does not go through `for_token`, which asks for the token once more when
+    /// the answer is there: here it is gone by then, on purpose.
+    fn sign_out(&mut self, a: &Anfrage) -> Antwort {
+        let header = a.headers.get("authorization").map(|s| s.as_str());
+        let owner = match self.store.caller(header) {
+            Ok(c) => c.owner,
+            Err(e) => return self.failed("looking up who asks", &e),
+        };
+        let (Some(owner), Some(token)) = (owner, crate::authorization::bearer(header)) else {
+            return self.unauthorized(a);
+        };
+        if a.method != "POST" { return Antwort { proves: true, ..falsche_methode(&a.method) }; }
+        let digest = crate::authorization::token_digest(token);
+        let device = match self.store.end_token(&digest) {
+            Ok(Some(d)) => d,
+            Ok(None) => return self.unauthorized(a),
+            Err(e) => return self.failed("signing out", &e),
+        };
+        self.protokoll.push(Zeile::hinweis(format!("signed out from={} owner={} device={}",
+            woher(a.client.as_deref()), field(&owner), field(&device))));
+        let closes = self.hang_up(&owner, &digest);
+        Antwort { closes, proves: true, ..als_json(200, json!({ "ok": true }), vec![]) }
+    }
+
+    /// `/v1/own-token`: a token that came to this device by a backup is held by
+    /// the former device too. This one gets its own, and the other keeps its.
+    fn own_token(&mut self, a: &Anfrage, owner: &str, digest: &str) -> Antwort {
+        if a.method != "POST" { return falsche_methode(&a.method); }
+        if a.body.len() > SIGN_IN_BODY.min(self.max_body_bytes) {
+            return grund(413, "the request is larger than this host takes");
+        }
+        let asked = serde_json::from_slice::<Value>(&a.body).ok();
+        let Some(device) = asked.as_ref().and_then(|v| v.get("device")?.as_str()).filter(|d| !d.is_empty()) else {
+            return grund(400, "this path wants a device");
+        };
+        match self.store.own_token(digest, device) {
+            Ok(OwnToken::Own) => als_json(200, json!({ "own": true }), vec![]),
+            Ok(OwnToken::New(token)) => {
+                self.protokoll.push(Zeile::hinweis(format!("a sign-in of its own from={} owner={} device={}",
+                    woher(a.client.as_deref()), field(owner), field(device))));
+                als_json(200, json!({ "own": false, "token": token }), vec![])
+            }
+            Ok(OwnToken::Nobody) => self.unauthorized(a),
+            Err(e) => self.failed("giving a device a sign-in of its own", &e),
+        }
     }
 
     /// Answer a request whose token holds, with `work`.
@@ -672,6 +728,7 @@ impl App {
         if a.path == KATALOG_PATH || a.path.starts_with(&format!("{KATALOG_PATH}/")) {
             return self.katalog_weg(a);
         }
+        if a.path == "/v1/own-token" { return self.own_token(a, &owner, digest); }
         if let Some(sorte) = parse_listing_path(&a.path) {
             if a.method != "GET" { return falsche_methode(&a.method); }
             return self.liste(&owner, &sorte);
@@ -806,7 +863,13 @@ impl App {
     /// Proven means: this session carried a request that showed WHO asks. An
     /// accepted token shows it, and a sign-in or a change of password that
     /// brought one. No other answer does, whatever its status.
-    fn seal_answer(&mut self, name: &str, gab: Antwort) -> Antwort {
+    fn seal_answer(&mut self, name: &str, mut gab: Antwort) -> Antwort {
+        // They are off the list already, so they close whatever becomes of the answer.
+        let closes = std::mem::take(&mut gab.closes);
+        Antwort { closes, ..self.sealed(name, gab) }
+    }
+
+    fn sealed(&mut self, name: &str, gab: Antwort) -> Antwort {
         if gab.proves && self.sessions.prove(name).is_err() {
             return grund(410, "this session has ended");
         }

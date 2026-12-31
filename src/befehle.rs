@@ -506,7 +506,8 @@ pub fn befehl_after_restore() -> i32 {
 /// when, since the change, no device has signed in with a password the service
 /// knows. The forms: `proof` (version 6), `secret` (version 5), `move` (the
 /// move of the account), `change` (a change), `reset` (a change after the
-/// one-time password).
+/// one-time password), `own-token` (no sign-in: a device that got a token by a
+/// backup took one of its own).
 pub fn befehl_devices(owner: Option<&str>) -> i32 {
     let Some(owner) = owner.filter(|o| !o.is_empty()) else {
         eprintln!("usage: maer-sync devices <owner>");

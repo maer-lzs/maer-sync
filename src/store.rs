@@ -34,6 +34,19 @@ pub const SALZ_ROW: &str = "salt_secret";
 /// (`X-Maer-Refusal`).
 pub const GRUND_PASSWORT_GEWECHSELT: &str = "password-changed";
 
+/// How `devices` names a device that did not sign in but took a token of its own.
+pub const OWN_TOKEN: &str = "own-token";
+
+/// What a device hears that asks whether its token is its own.
+#[derive(Debug)]
+pub enum OwnToken {
+    /// The token does not hold.
+    Nobody,
+    Own,
+    /// It was issued to another device; this one is new, and the other holds on.
+    New(String),
+}
+
 /// What a sign-in comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Anmeldung {
@@ -1156,16 +1169,53 @@ AND version < (SELECT max(version) FROM documents WHERE owner=?1 AND kind=?2 AND
                 "UPDATE tokens SET withdrawn=?2 WHERE owner=?1 AND withdrawn IS NULL",
                 params![check.owner, GRUND_PASSWORT_GEWECHSELT])?;
         }
-        let zeichen = crate::authorization::new_token().map_err(StoreError::Refused)?;
-        tx.execute(
-            "INSERT INTO tokens (digest, owner, device, made_at) VALUES (?1, ?2, ?3, ?4)",
-            params![crate::authorization::token_digest(&zeichen), check.owner, check.device, jetzt_s])?;
-        tx.execute(
-            "INSERT INTO sign_ins (owner, device, form, at) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT(owner, device) DO UPDATE SET form=excluded.form, at=excluded.at",
-            params![check.owner, check.device, form, jetzt_s])?;
+        let zeichen = Self::lay_down_token(&tx, &check.owner, &check.device, form, jetzt_s)?;
         tx.commit()?;
         Ok(Anmeldung::Zeichen(zeichen))
+    }
+
+    /// End this one token, or nothing when it does not hold any more. Its row
+    /// goes: a reason to keep would be one an older build does not know. Returns
+    /// the device it was issued to.
+    pub fn end_token(&mut self, digest: &str) -> Result<Option<String>, StoreError> {
+        let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let Some((_, device)) = Self::token_row(&tx, digest)? else { return Ok(None) };
+        tx.execute("DELETE FROM tokens WHERE digest=?1", params![digest])?;
+        tx.commit()?;
+        Ok(Some(device))
+    }
+
+    /// Whether this token was issued to `device`, and a new one when it was not.
+    ///
+    /// Asked and laid down in one step: beside a change of password the new token
+    /// is either withdrawn with the others or never made.
+    pub fn own_token(&mut self, digest: &str, device: &str) -> Result<OwnToken, StoreError> {
+        let tx = self.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let Some((owner, issued_to)) = Self::token_row(&tx, digest)? else { return Ok(OwnToken::Nobody) };
+        if issued_to == device { return Ok(OwnToken::Own); }
+        let token = Self::lay_down_token(&tx, &owner, device, OWN_TOKEN, crate::clock::seconds())?;
+        tx.commit()?;
+        Ok(OwnToken::New(token))
+    }
+
+    /// The owner and the device of a token that holds.
+    fn token_row(db: &Connection, digest: &str) -> Result<Option<(String, String)>, StoreError> {
+        Ok(db.query_row("SELECT owner, device FROM tokens WHERE digest=?1 AND withdrawn IS NULL",
+                        params![digest], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?)
+    }
+
+    /// A new token of this device, and how it came by it for `devices`.
+    fn lay_down_token(db: &Connection, owner: &str, device: &str, form: &str, now: f64) -> Result<String, StoreError> {
+        let token = crate::authorization::new_token().map_err(StoreError::Refused)?;
+        db.execute(
+            "INSERT INTO tokens (digest, owner, device, made_at) VALUES (?1, ?2, ?3, ?4)",
+            params![crate::authorization::token_digest(&token), owner, device, now])?;
+        db.execute(
+            "INSERT INTO sign_ins (owner, device, form, at) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT(owner, device) DO UPDATE SET form=excluded.form, at=excluded.at",
+            params![owner, device, form, now])?;
+        Ok(token)
     }
 
     /// Set a one-time password for the operator, or nothing when there is no such
