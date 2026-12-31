@@ -73,6 +73,21 @@ in place and served every document of the backup after these lines. The
 container has [its own commands](container.md#updating-the-container-and-the-way-back)
 for the same way.
 
+**A return brings back the passwords and the sign-ins of the backup too.** A
+password that was replaced after the backup signs in again, the new one does
+not, and every token that was withdrawn since opens the documents again: also
+the one on a stolen phone, if that was the reason for the change. So when a
+password was changed or a device was signed out after the backup, set the account
+back once, and when in doubt every account:
+
+    sudo -u <serviceuser> env \
+      MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
+      /srv/maer-sync/maer-sync reset <owner>
+
+It ends every token and every password of the account and shows a one-time
+password. Sign in with that one on one device and choose a new password; every
+other device then signs in with the new one. The documents stay as they are.
+
 **No version is given twice after a return.** A device names the version it read
 last when it writes, and after the backup the store may have given versions the
 backup knows nothing of. So a backup says that it is one, and the first write

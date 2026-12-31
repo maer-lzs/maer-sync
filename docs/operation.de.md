@@ -71,6 +71,21 @@ Build, der das Schema angehoben hatte: der ältere Build wies ab, solange die `-
 dalag, und lieferte nach diesen Zeilen jedes Dokument der Sicherung aus. Der
 Container hat für denselben Weg [eigene Befehle](container.de.md#den-container-aktualisieren-und-der-rückweg).
 
+**Ein Rückweg bringt auch die Passwörter und Anmeldungen der Sicherung zurück.** Ein
+Passwort, das nach der Sicherung ersetzt wurde, meldet wieder an, das neue nicht, und
+jedes seither zurückgezogene Token öffnet die Dokumente wieder: auch das auf einem
+gestohlenen Telefon, falls das der Grund für den Wechsel war. Wurde nach der Sicherung
+ein Passwort geändert oder ein Gerät abgemeldet, setz das Konto einmal zurück, und im
+Zweifel jedes Konto:
+
+    sudo -u <serviceuser> env \
+      MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
+      /srv/maer-sync/maer-sync reset <owner>
+
+Das beendet jedes Token und jedes Passwort des Kontos und zeigt ein Einmalpasswort.
+Melde dich damit auf einem Gerät an und wähl ein neues Passwort; jedes andere Gerät
+meldet sich danach mit dem neuen an. Die Dokumente bleiben, wie sie sind.
+
 **Nach einem Rückweg wird keine Fassung zweimal vergeben.** Ein Gerät nennt beim
 Schreiben die Fassung, die es zuletzt gelesen hat, und nach der Sicherung kann der
 Speicher Fassungen vergeben haben, von denen sie nichts weiß. Darum sagt eine

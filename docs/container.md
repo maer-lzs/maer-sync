@@ -204,6 +204,11 @@ gives the files to the user of the service**; without it the service cannot
 write its store. The folder `after-update-…` also holds the private key of the
 service: keep it private, and delete it when you no longer need it.
 
+**The passwords and sign-ins of the backup are back as well.** When a password was
+changed or a device signed out after it, run
+`docker compose exec maer-sync /maer-sync reset <owner>` once per account; why stands in
+[Operating a running host](operation.md#updating-a-running-host-and-the-way-back).
+
 **When the store did not come from `backup`** but from a copy of the volume, or
 the backup was made by a build that does not know `after-restore`, the command
 has to run once, with a build that knows it (why stands in

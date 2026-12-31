@@ -210,6 +210,11 @@ Dienstes**; ohne es kann der Dienst seinen Speicher nicht schreiben. Im Ordner
 `after-update-…` liegt auch der private Schlüssel des Dienstes: halt ihn
 privat und lösch ihn, wenn du ihn nicht mehr brauchst.
 
+**Auch die Passwörter und Anmeldungen der Sicherung sind wieder da.** Wurde danach ein
+Passwort geändert oder ein Gerät abgemeldet, führ einmal je Konto
+`docker compose exec maer-sync /maer-sync reset <owner>` aus; warum, steht in
+[Einen laufenden Wirt betreiben](operation.de.md#einen-laufenden-wirt-aktualisieren-und-der-rückweg).
+
 **Kam der Speicher nicht aus `backup`**, sondern aus einer Kopie des Volumes, oder
 stammt die Sicherung von einem Build, der `after-restore` nicht kennt, muss der Befehl
 einmal laufen, mit einem Build, der ihn kennt (warum, steht in
