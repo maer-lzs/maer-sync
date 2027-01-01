@@ -9,7 +9,7 @@
 mod common;
 
 use common::*;
-use maer_sync::horcher::{Horcher, Tat, Wort};
+use maer_sync::horcher::{Horcher, Tat, Wort, NICHT_BERECHTIGT};
 use maer_sync::wege::{base64, Ansage};
 use serde_json::{json, Value};
 
@@ -138,6 +138,43 @@ fn the_listeners_of_the_ended_token_are_off_the_list_at_once() {
     assert_eq!(sign_out(&mut h, &mine).0, 200);
     let heard = h.app.zustellen(&news("anna"));
     assert_eq!(heard, [(other.id.clone(), Tat::SendeText(news("anna").text))], "nobody waits for this announcement to be closed");
+}
+
+/// The way a socket in the clear opens has two moments: the token is looked at,
+/// and only when the connection stands the socket is on the list.
+fn on_its_way(h: &mut Host, token: &str) -> Horcher {
+    let headers = [("authorization".to_string(), format!("Bearer {token}"))].into();
+    let (l, out) = h.app.horcher_oeffnen("/v1/changes", &headers, Some(HERE));
+    assert_eq!(out, [], "let in so far");
+    l
+}
+
+#[test]
+fn a_socket_on_its_way_while_its_token_ends_does_not_open() {
+    let ends: [(&str, fn(&mut Host, &str)); 2] = [
+        ("signed out", |h, token| assert_eq!(sign_out(h, token).0, 200)),
+        ("password withdrawn", |h, _| { h.beside().zuruecksetzen("anna").unwrap().unwrap(); }),
+    ];
+    for (what, end) in ends {
+        let mut h = Host::new();
+        let mine = issued(&mut h, "anna", "phone");
+        let mut l = on_its_way(&mut h, &mine);
+        end(&mut h, &mine);
+        assert_eq!(h.app.horcher_wort(&mut l, Wort::Verbunden), [Tat::Schliessen(NICHT_BERECHTIGT)], "{what}");
+        assert!(!l.ist_offen(), "{what}");
+        assert!(h.app.zustellen(&news("anna")).is_empty(), "{what}: it never came on the list");
+        h.app.horcher_austragen(&mut l);
+    }
+}
+
+#[test]
+fn a_socket_on_its_way_opens_while_another_token_ends() {
+    let mut h = Host::new();
+    let (mine, tablet) = (issued(&mut h, "anna", "phone"), issued(&mut h, "anna", "tablet"));
+    let mut l = on_its_way(&mut h, &tablet);
+    assert_eq!(sign_out(&mut h, &mine).0, 200);
+    assert_eq!(h.app.horcher_wort(&mut l, Wort::Verbunden), [Tat::Annehmen]);
+    assert_eq!(h.app.zustellen(&news("anna")), [(l.id.clone(), Tat::SendeText(news("anna").text))]);
 }
 
 #[test]

@@ -171,12 +171,15 @@ fn a_socket_the_store_cannot_judge_is_not_called_unauthorized() {
     let (mut open, _) = h.listener(&token);
     let (mut waiting, mut s) = h.sealed_listener();
     let first = h.first_line(&mut s, Some(&token));
+    let headers = [("authorization".to_string(), format!("Bearer {token}"))].into();
+    let (mut on_its_way, _) = h.app.horcher_oeffnen("/v1/changes", &headers, Some(HERE));
     h.break_table("tokens");
     h.lines();
 
-    let headers = [("authorization".to_string(), format!("Bearer {token}"))].into();
     assert_eq!(h.app.horcher_oeffnen("/v1/changes", &headers, Some(HERE)).1, [Tat::Schliessen(FAILED)]);
     one_cause(&mut h, "in the clear");
+    assert_eq!(h.app.horcher_wort(&mut on_its_way, Wort::Verbunden), [Tat::Schliessen(FAILED)]);
+    one_cause(&mut h, "on its way");
     assert_eq!(h.app.horcher_wort(&mut waiting, Wort::Bytes(first)), [Tat::Schliessen(FAILED)]);
     one_cause(&mut h, "sealed");
     assert_eq!(h.app.zustellen(&news), [(open.id.clone(), Tat::Schliessen(FAILED))],
