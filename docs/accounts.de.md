@@ -58,11 +58,16 @@ wissen muss.
   neues Passwort zu setzen hat. Mit dem ersten Passwortwechsel endet das.
 - **Eine Passwortänderung zieht jedes andere Token des Besitzers zurück**, und
   ein Gerät, das eines hält, erfährt, warum (`X-Maer-Refusal: password-changed`).
-- **Ein Gerät, das sich abmeldet, beendet sein eigenes Token** (`/v1/sign-out`), und die
-  anderen Geräte merken nichts. Gegen ein gestohlenes Token hilft das nicht: das tun nur eine
-  Passwortänderung oder `reset`. Ein Gerät, das sein Token aus einem Backup hat, holt sich
-  zuerst ein eigenes (`/v1/own-token`), damit sich das frühere allein abmelden
-  kann; `devices` zeigt es als `form=own-token` mit dem Zeitpunkt.
+- **Abmelden in einer App beendet das Token hier noch nicht.** Die App vergisst
+  das Token, und der Dienst nimmt es weiter an, bis zu einer Passwortänderung
+  oder `reset`. `devices` zeigt das Gerät deshalb weiterhin.
+- **Der Dienst kann schon mehr:** Ein Gerät kann sein eigenes Token beenden
+  (`/v1/sign-out`), und die anderen Geräte merken nichts. Ein Gerät, das sein Token
+  aus einem Backup hat, kann sich vorher ein eigenes holen (`/v1/own-token`),
+  damit sich das frühere allein abmelden kann; `devices` zeigt es als
+  `form=own-token` mit dem Zeitpunkt. Keine veröffentlichte Fassung der
+  Mär-Apps ruft bisher eines davon auf. Gegen ein gestohlenes Token hilft beides
+  nicht: das tun nur eine Passwortänderung oder `reset`.
 - **Zehn Fehlversuche je Besitzername und Adresse in fünfzehn Minuten**, und
   der nächste ist `429` mit `Retry-After`. Sechzig von einer Adresse über alle
   Namen zusammen führen zum selben. Eine gelungene Anmeldung zählt nie, ein
