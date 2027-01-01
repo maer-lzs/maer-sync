@@ -179,6 +179,19 @@ impl App {
             (Zustand::Zu, _) => vec![],
 
             (Zustand::WartetImKlaren, Wort::Verbunden) => {
+                // The token can have ended since the upgrade was let in, and whoever
+                // ended it found no socket on the list to close. So it is asked once
+                // more in the step that puts this one there.
+                let owner = match h.digest.as_deref().map_or(Ok(None), |d| self.store.owner_of_token(d)) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        self.protokoll.push(store_failed("looking up who listens", &e));
+                        return Self::schliessen(h, FAILED);
+                    }
+                };
+                if owner.is_none() || owner != h.besitzer {
+                    return Self::schliessen(h, NICHT_BERECHTIGT);
+                }
                 h.zustand = Zustand::Offen;
                 self.enter(h, Zustellart::Klar);
                 vec![Tat::Annehmen]
