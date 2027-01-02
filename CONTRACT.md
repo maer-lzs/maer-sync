@@ -2,8 +2,8 @@
 
 **Version: 6**, with the additions `katalog-1`, `session-pq-1` and `sign-out-1`
 
-The app and the service live in two repositories now. This file is what keeps
-them meaning the same thing, and it exists in BOTH of them, byte for byte.
+The app and the service live in two repositories. This file is what keeps them
+meaning the same thing, and it exists in BOTH of them, byte for byte.
 
 ## What this file is, and what it is not
 
@@ -14,9 +14,8 @@ the content**, on purpose: it carries bytes, holds versions, and refuses what
 it cannot read as a document.
 
 **Each side has a fence that reads this file and holds the local code against
-it.** Neither fence can see the other repository, and it would be dishonest to
-pretend otherwise. What the two fences buy is this: a change to the wire that
-touches only one side goes red at the first run on that side, instead of going
+it.** Neither fence can see the other repository. What the two fences buy is
+this: a change to the wire that touches only one side goes red at the first run on that side, instead of going
 quiet until a device stops syncing. Whoever changes the wire changes this file
 in both repositories and bumps the version in both.
 
@@ -104,9 +103,9 @@ happens before there is any token to prove anything with. Version 3 is these
 two paths and the header below; nothing about the five older ones changed.
 
 **`/v2/key` is the trust on first use channel.** Over a plain connection
-whoever sits in the middle can answer it with their own key. That is the
-migration the operator chose: trust the first time, hold on afterwards, and
-the holding is what turns a later swap into an EVENT instead of a silence.
+whoever sits in the middle can answer it with their own key. A device
+therefore trusts the key the first time and holds on to it afterwards, and the
+holding is what turns a later swap into an EVENT instead of a silence.
 
 ## One secret (version 6)
 
@@ -440,8 +439,8 @@ authentication of that TLS. Where a device reaches the service over plain
 `/v1/session`, still sealed, but a recording of it is not protected against a
 later quantum computer.
 
-Whether a device that once spoke `/v2` with a pinned key should refuse to fall
-back is a decision for the operator, not written here.
+This contract does not say whether a device that once spoke `/v2` with a
+pinned key refuses to fall back.
 
 **Backwards compatible, the four points.**
 
@@ -454,8 +453,7 @@ back is a decision for the operator, not written here.
 3. No field is reinterpreted: `/v1/session` keeps its pattern and its bytes;
    the new pattern has its own path and its own protocol name.
 4. `/v1/session` is removed only after an announced version, and not while an
-   app supports a system without ML-KEM. With iOS 18 as the oldest target that
-   is not in sight.
+   app supports a system without ML-KEM.
 
 **The library.** The service takes ML-KEM from RustCrypto `ml-kem`. Its own
 documentation says it has never been independently audited. The service
@@ -550,13 +548,10 @@ the removed token is not shown as a refused sign in.
 | `X-Maer-Refusal: password-changed` | service to app | on a `401`: this token was withdrawn because the password changed |
 | `Retry-After: <seconds>` | service to app | on a `429`: how long until the next attempt is taken; on a `503` that carries it: when to ask again |
 
-**`ETag` is where `If-Match` gets its value, and version 1 of this file forgot
-to say so.** The service sets it on every read and on every accepted write; the
-app keeps it and sends it back as `If-Match` on the next write. The whole
-version discipline rests on that one round trip, and the file described the
-discipline while leaving out where the number comes from. A second client built
-from this document alone, which is exactly the Android case, would not have
-found it.
+**`ETag` is where `If-Match` gets its value.** The service sets it on every
+read and on every accepted write; the app keeps it and sends it back as
+`If-Match` on the next write. The whole version discipline rests on that one
+round trip.
 
 **The shrink header is the one that carries real weight.** Without it, a write
 that leaves less than half of the stored bytes is refused, because the usual
@@ -581,7 +576,7 @@ a credential removed).
 | 426 | the plain ways are off on this service; speak inside a session. On the three sign-in paths and on `/v1/own-token` always |
 | 428 | on `/v1/token` with `secret`: the operator set this password; it only changes itself on `/v1/password` |
 | 429 | on `/v1/token` and `/v1/password`: too many failed attempts for this owner from this address, or from this address over all names; wait for `Retry-After` |
-| 503 | this service has no static key, so it cannot answer a handshake. On a catalog path: the catalog cannot be read right now; ask again after `Retry-After`. With `Retry-After` on any other path: the service is busy, nothing was decided about the request; send it again after that time |
+| 503 | this service has no static key, so it can answer neither `/v2/key` nor a handshake. On a catalog path: the catalog cannot be read right now; ask again after `Retry-After`. With `Retry-After` on any other path: the service is busy, nothing was decided about the request; send it again after that time |
 
 **428 and 429 are the two of version 6, and both reach a person**: 428 as the
 question for a new password, since nothing else happens with the password the
@@ -592,17 +587,9 @@ costs a device one handshake; a 426 tells a device that still speaks in the
 clear where to go, and until every device has been updated the operator leaves
 the plain ways on, so it is not answered at all.
 
-**503 is the newest, and it was missing from this list while the service
-already answered it.** That is worth saying rather than quietly adding,
-because it is the shape of mistake this file exists against: the fence held
-that every declared PATH exists in the service and the other way round, and
-for statuses it held only one direction. A status the code answers and the
-contract does not name stayed green. Version 4 is this line plus the fence
-that would have caught it.
-
-**And it is a status a person can act on**, which is why it must not arrive
-as a bare number: it says the operator has not yet let the service make its
-identity, and the answer carries that sentence.
+**A `503` without `Retry-After` carries a sentence**: this service has no
+static key, so it answers neither `/v2/key` nor a handshake. Only the operator
+can change that; asking again does not help.
 
 **403 is not in the list above, because it can arrive from two different
 places**, and telling them apart is the whole value of this paragraph:

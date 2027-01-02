@@ -146,7 +146,7 @@ struct Bewegt {
     grund: &'static str,
 }
 
-const KEY_404: &str = "CONTRACT.md: /v1/key answers 404 in version 6, on purpose (Riegel c)";
+const KEY_404: &str = "CONTRACT.md: /v1/key answers 404 in version 6, on purpose";
 const NUR_INNEN: &str = "CONTRACT.md: the three sign-in paths speak only inside a session, 426 whatever the plain ways switch says";
 
 const FASSUNG_6: &[Bewegt] = &[

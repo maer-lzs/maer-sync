@@ -69,8 +69,8 @@ EXEMPT = {
                    "so a header here is a change to the app's repository too",
     "Cargo.lock": "cargo writes this file; a header would be rewritten away, and the "
                   "pins it holds are checked by the fence on Cargo.toml instead",
-    "abruf/Cargo.lock": "cargo writes this file; a header would be rewritten away. It starts as a copy of "
-                        "the service's Cargo.lock, so the shared crates have the same versions",
+    "abruf/Cargo.lock": "cargo writes this file; a header would be rewritten away. The crates it "
+                        "shares with the service have the same versions in both",
     "abruf/FREMDTEILE.md": "a table of the third-party crates of the fetch program; the LICENSE file covers it",
     "abruf/regale.json": "the theme shelves the fetch program reads, kept equal to the copy in the vectors; "
                          "JSON has no comment to put a header in",
@@ -110,7 +110,7 @@ EXEMPT = {
     "vektoren/wege.json": "answers measured off the running application, and JSON has no "
                           "comment to put a header in; how it was produced, and what it "
                           "pins, is stated in the README beside it",
-    "vektoren/faelle-v6.json": "expected answers of contract version 6, written from the contract text by a second author "
+    "vektoren/faelle-v6.json": "expected answers of contract version 6, written from the contract text "
         "and not from this code; JSON has no comment to put a header in, the LICENSE file covers it",
     "vektoren/sign-in-v6.json": "the derivation vectors of contract version 6, delivered with the contract and computed twice "
         "independently, not measured off this service; JSON has no comment to put a header in, the LICENSE file covers it",
