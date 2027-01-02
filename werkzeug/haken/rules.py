@@ -77,7 +77,7 @@ ROOT = top()
 # A trailer names a tool or a session, a sentence that begins alike does not.
 TRAILER = re.compile(r"^(co-authored-by|signed-off-by: claude|claude-session:"
                      r"|[^A-Za-z\n]*generated with (\[|https?:|claude))", re.I | re.M)
-# A channel code: a single capital, digits or not, and short parts behind
+# A short reference code: a single capital, digits or not, and short parts behind
 # dashes, with a digit somewhere or all in capitals; or two capitals and a
 # number of up to three digits, with parts in capitals between them or not.
 # Standards have longer names or longer numbers; the few of the same form are
@@ -85,10 +85,9 @@ TRAILER = re.compile(r"^(co-authored-by|signed-off-by: claude|claude-session:"
 CHANNEL_CODE = re.compile(r"(^|[^A-Za-z0-9-])((?=[A-Za-z0-9-]*[0-9])[A-Z][0-9]{0,3}(-[A-Za-z0-9]{1,6})+"
                           r"|[A-Z](-[A-Z]{2,6})+|[A-Z]{2}(-[A-Z]{2,6})*-[0-9]{1,3})(?![A-Za-z0-9-])")
 HASH = re.compile(r"\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
-# A work-order code: a capital K, digits, an optional small letter and an
-# optional dash with digits; a lone D with digits names a past choice; a
-# single capital with one or two digits in brackets is a code. The cases stand
-# in test-haken.sh, not here.
+# Another form of reference code: a capital K or D, digits, an optional small
+# letter and an optional dash with digits; or a single capital with one or two
+# digits in brackets. The cases stand in test-haken.sh, not here.
 ORDER_CODE = re.compile(r"\b[KD][0-9]+[a-z]?(-[0-9]+)?\b|\(\s*[A-Z][0-9]{1,2}[a-z]?\s*\)")
 # Names of standards that have the form of a code.
 TECHNICAL = re.compile(r"\b(ML-(KEM|DSA)-[0-9]+|E-AC-3|H-?26[1-6]|P-(256|384|521)|X-509|G-7[0-9]{2}|(CP|BT|EN|EC|PC|HE)-[0-9]+|S-1(-[0-9]+)+|K8s|H[23]|L(8|16|20|24)|V[0-9]{1,2})\b")

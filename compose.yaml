@@ -44,7 +44,7 @@ services:
       # it reads a cleanly closed catalog from a read-only mount).
       - maer-sync-katalog:/var/lib/maer-sync-katalog:ro
 
-    # ONE address, `MAER_SYNC_BIND`: the Rust build does not know
+    # ONE address, `MAER_SYNC_BIND`: the service does not know
     # `MAER_SYNC_HOST` or `MAER_SYNC_PORT`, and setting them gives no error but a
     # service on the default port 8081 that nobody asks.
     environment:
@@ -58,10 +58,10 @@ services:
       MAER_SYNC_PLAIN_WAYS: ${MAER_SYNC_PLAIN_WAYS:-on}
       MAER_SYNC_MAX_BODY_BYTES: ${MAER_SYNC_MAX_BODY_BYTES:-67108864}
       # Whose `X-Real-IP` the service believes. In the container the peer is
-      # NOT the loopback but the gateway of the bridge below: measured on
-      # 24.09.2026, without this entry the attempt limit counted every device
-      # under that one address, and ten failed attempts by a stranger locked
-      # out the owner. The loopback stays in for the health check from inside.
+      # NOT the loopback but the gateway of the bridge below. Without this
+      # entry the attempt limit counts every device under that one address,
+      # and ten failed attempts by a stranger lock out the owner (measured on
+      # 24.09.2026). The loopback stays in for the health check from inside.
       MAER_SYNC_TRUSTED_PROXIES: "127.0.0.1,::1,${MAER_SYNC_GATEWAY:-10.89.12.1}"
 
     # The image carries no curl and no Python, so the binary asks itself:
@@ -75,18 +75,17 @@ services:
 
     # An init in front of the service. Otherwise the service is PID 1 in the
     # container, and PID 1 has no default action for a signal: SIGTERM does
-    # nothing, and every `stop` and every `restart` waited ten seconds and ended
+    # nothing, and every `stop` and every `restart` waits ten seconds and ends
     # in SIGKILL, exit code 137 (measured on 24.09.2026). The init is the one
     # Docker ships, no further dependency in the image.
     init: true
 
     security_opt:
       - no-new-privileges:true
-    # Measured on 24.09.2026 against a copy of a real store (78 documents):
-    # 8 MB while running, a peak of 14 MB with a backup (version 5), 17 MB with
-    # version 6. The limit stays high anyway, because a single write may be as
-    # large as MAER_SYNC_MAX_BODY_BYTES (64 MiB) and is held in memory before it
-    # is judged. Raise both together, see docs/container.md.
+    # Measured on 24.09.2026 with a store of 78 documents: 8 MB while running,
+    # a peak of 17 MB with a backup. The limit is far higher, because a single
+    # write may be as large as MAER_SYNC_MAX_BODY_BYTES (64 MiB) and is held in
+    # memory before it is judged. Raise both together, see docs/container.md.
     mem_limit: 384m
     pids_limit: 128
 

@@ -10,7 +10,8 @@
 # at the pushed commit, for the same tree and with more than zero cases.
 # Every commit of the push keeps the rules of the commit message. At the end
 # each local ref must still point at the commit that was checked.
-# The script is known by LAUF_PUSH=1; that can be set by hand (named limit).
+# The script is known by LAUF_PUSH=1. That can be set by hand, so this stops a
+# push by mistake and not one that means to go around the script.
 set -u
 # git shows each object as it is stored and as the push sends it; rules.py and
 # the gate on the server do the same.

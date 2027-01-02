@@ -45,20 +45,19 @@ FROM scratch
 COPY --from=bau /maer-sync /maer-sync
 # A /tmp, because `backup` opens its restore rehearsal there
 # (`std::env::temp_dir()` in `src/befehle.rs`). Without it every backup in the
-# container ended in `not measured … Permission denied`: measured on 24.09.2026,
-# and reported correctly, because the rehearsal then does not say "fits". It
-# belongs to the service's uid: a `chmod 1777` in the build stage did NOT arrive
-# in the image on the first attempt (`docker export` showed `drwxr-xr-x root`),
-# while the ownership demonstrably does, as for the data directory below.
+# container ends in `not measured … Permission denied`. It belongs to the
+# service's uid by `--chown`, as the data directory below: COPY carries what lies
+# in a folder and not the mode of the folder itself, so a `chmod 1777` in the
+# build stage does not arrive (`docker export` shows `drwxr-xr-x root`).
 COPY --from=bau --chown=10001:10001 /leer/tmp /tmp
 # The data directory belongs to the fixed uid, because the volume belongs to a
 # uid, and that uid has to survive every rebuild of the image.
 COPY --from=bau --chown=10001:10001 /leer/var/lib/maer-sync /var/lib/maer-sync
 COPY LICENSE LICENSE-ADDITIONAL-TERMS /
 
-# The Rust build reads ONE address, `MAER_SYNC_BIND`, and does not know
-# `MAER_SYNC_HOST` or `MAER_SYNC_PORT` (no occurrence in `src/`).
-# Set like the earlier two: every address in the container, port 8099.
+# The service reads ONE address, `MAER_SYNC_BIND`, and does not know
+# `MAER_SYNC_HOST` or `MAER_SYNC_PORT`. Set here: every address in the
+# container, port 8099.
 ENV MAER_SYNC_DB=/var/lib/maer-sync/store.sqlite \
     MAER_SYNC_BIND=0.0.0.0:8099
 

@@ -388,8 +388,8 @@ verdict accepted "$(rules_verdict)" "S12 rules.py takes the same commit once the
 part_new() {
 # S13: what is new. A commit that only refs/pull/* still reaches is new, for
 # every rule: brought back onto a branch it is checked like any other. The
-# lever first: the old count (--not --all) saw nothing new here, the new one
-# sees the commit.
+# lever first: a count with --not --all sees nothing new here, one with
+# --not --branches --tags sees the commit.
 verdict 0 "$("$GIT" --git-dir="$ORIGIN" rev-list "$OLD_AUTHOR" --not --all | wc -l | tr -d ' ')" \
     "S13 the lever: counted with --not --all the old commit is not new"
 verdict 1 "$("$GIT" --git-dir="$ORIGIN" rev-list "$OLD_AUTHOR" --not --branches --tags | wc -l | tr -d ' ')" \
@@ -1171,8 +1171,8 @@ run_parts() {
 }
 
 run_parts first
-# ALL_CASES=1 runs the rest anyway, to show each case red against an empty
-# gate (named limit, for the red commit only).
+# ALL_CASES=1 runs the rest anyway, which shows that each case is red against an
+# empty gate.
 if [ "$failures" -ne 0 ] && [ "${ALL_CASES:-}" != 1 ]; then
     echo "the clean case does not pass the gate; the other cases are not run"
     echo "cases: $cases, failures: $failures"

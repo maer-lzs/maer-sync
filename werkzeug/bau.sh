@@ -8,9 +8,8 @@
 # The INDEX digest is pinned, not the tag: `rust:1.100.1-alpine` moves with
 # the next point release, the digest does not. The index covers
 # linux/amd64 and linux/arm64/v8, so one value serves both hosts.
-# A new digest is a new dependency and is approved on its own, like a
-# crate; no hook holds it. tests/abbild.rs only checks that the three
-# places name the same digest.
+# The digest stands in three places, here, in werkzeug/Dockerfile and in
+# Dockerfile; tests/abbild.rs checks that they are the same.
 #
 # The target is set EXPLICITLY. Without `--target` the switch
 # `-C target-feature=+crt-static` applies to proc macros too, and the build

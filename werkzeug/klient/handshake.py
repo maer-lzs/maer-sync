@@ -5,11 +5,10 @@
 
 """The encrypted session, so that `http` stops meaning `in the clear`.
 
-The service accepts an `http` address on purpose: the people it is built for
-are the ones who cannot get a certificate, and demanding one would lock out
-exactly them. But without TLS every request carried its bearer token in the
-clear, and whoever reads it owns the account, deletion included. That is the
-measured reason this exists, not a general wish for more cryptography.
+The service accepts an `http` address, for hosts that have no certificate.
+Without TLS a request in the clear shows its bearer token to everybody on the
+line, and whoever reads it owns the account, deletion included; the session
+seals it.
 
 **No invention here.** This is Noise, pattern `NK`, in the spelling of the
 framework's revision 34, and nothing else:

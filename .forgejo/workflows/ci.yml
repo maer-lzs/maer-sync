@@ -4,8 +4,8 @@
 # Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 #
 # The CI run: the same measurement as werkzeug/push.sh, through werkzeug/tor.sh.
-# Runs on the runner of this repository on the Tiny (label maer-sync). The job
-# sees the Docker of that runner, not of the host.
+# Runs on a runner with the label maer-sync. The job sees the Docker of that
+# runner, not of the host.
 name: ci
 # One run per commit: dev and main take only the head of a pull request whose
 # run is green, by moving forward, so what arrives there is measured already.
