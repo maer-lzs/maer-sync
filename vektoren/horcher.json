@@ -1,5 +1,5 @@
 {
-  "was": "Der Horcher in service/app.py, an der Anwendung selbst gemessen.",
+  "was": "Der Changes-Socket, gemessen an der frueheren Python-Umsetzung des Dienstes.",
   "wie": "Jeder Fall wurde als echter ASGI-Socket gefahren; der offene Horcher laeuft als Aufgabe, damit eine Ansage ihn erreichen kann, solange er offen ist.",
   "anwendungen": {
     "offen": "App(store, identity=...) mit offenen alten Wegen",

@@ -1,6 +1,6 @@
 {
   "was": "Die Betreiber-Befehle: welcher Ausgang und welcher Satz.",
-  "wie": "Die echte Python-CLI gefahren (python3 -m service ...), je Fall ein eigener Speicher; gemessen, nicht nachgebaut. Faelle mit `gemessen_an` sind am Rust-Programm gefahren: dort antwortet es mit Absicht anders, oder es gab sie frueher nicht.",
+  "wie": "Die Python-CLI gefahren (python3 -m service ...), je Lauf ein eigener Speicher. Faelle mit `gemessen_an` sind am Rust-Programm gefahren: dort antwortet es anders, oder es gab den Befehl frueher nicht.",
   "hinweis_maskierung": "<abdruck>, <pfad>, <zeit> und <geheimnis> stehen fuer Werte, die je Lauf wechseln oder nicht in eine Datei gehoeren. Ausgang und Satz sind roh.",
   "faelle": [
     {

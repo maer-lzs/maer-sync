@@ -1,5 +1,5 @@
 {
-  "quelle": "core/identity.py, gegengerechnet mit einer unabhaengigen Crockford-Umsetzung",
+  "quelle": "erzeugt mit der frueheren Python-Umsetzung des Dienstes, gegengerechnet mit einer unabhaengigen Crockford-Umsetzung",
   "verfahren": "SHA-256 des rohen 32-Byte-Schluessels, erste 15 Byte, Crockford-base32, Gruppen von 4",
   "faelle": [
     {

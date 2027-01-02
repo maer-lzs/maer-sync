@@ -1,5 +1,5 @@
 {
-  "_was": "Scheibe 3, reine Haelfte. Abdruecke, Kopfzeilen und die Zerlegung der gespeicherten Form, mit der Python-Fassung erzeugt. Die scrypt-Rechnung selbst fehlt noch, ihre Crate ist ein eigener Entscheid; was hier liegt, misst alles davor und alle Abweisungen.",
+  "_was": "Abdruecke, Kopfzeilen und die Zerlegung der gespeicherten Form, erzeugt mit der frueheren Python-Umsetzung des Dienstes, samt allen Abweisungen vor der scrypt-Rechnung.",
   "DENIED": "not authorized",
   "parameter": {
     "n": 32768,

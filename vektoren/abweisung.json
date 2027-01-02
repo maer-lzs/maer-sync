@@ -1,6 +1,6 @@
 {
   "was": "Was aus einem Schliesscode wird, wenn er VOR dem Annehmen faellt.",
-  "wie": "Die Python-Fassung unter uvicorn 0.53.0 gefahren und der Aufstieg versucht; gemessen, nicht abgeschrieben.",
+  "wie": "Die fruehere Python-Umsetzung unter uvicorn 0.53.0 gefahren und den Aufstieg versucht.",
   "hinweis_kopfzeilen": "Nur Status und Koerperlaenge stehen hier. Die Kopfzeilen sind Zierrat dessen, der serviert, und wechseln zwischen zwei Fassungen desselben Servers.",
   "faelle": [
     {

@@ -1,5 +1,5 @@
 {
-  "_was": "Das Urteil ueber eine geprobte Rueckkehr. Drei Ausgaenge, und der dritte ist der Punkt: eine Probe, die nicht laufen konnte, ist KEINE bestandene Probe. Erzeugt mit der Python-Fassung.",
+  "_was": "Das Urteil ueber eine geprobte Rueckkehr, erzeugt mit der frueheren Python-Umsetzung des Dienstes. Drei Ausgaenge: eine Probe, die nicht laufen konnte, ist keine bestandene Probe.",
   "ausgaenge": {
     "FITS": "fits",
     "DIFFERS": "differs",

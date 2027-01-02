@@ -1,5 +1,5 @@
 {
-  "_was": "Die reine Haelfte von Scheibe 2, erzeugt mit der Python-Fassung. Jeder Fall traegt die Eingaben und das erwartete Urteil MIT SEINEM SATZ: ein Urteil ohne Satz waere genau die stille Abweisung, gegen die diese Tore gebaut sind.",
+  "_was": "Die Urteile der Tore eines Schreibvorgangs, erzeugt mit der frueheren Python-Umsetzung des Dienstes. Jeder Fall traegt die Eingaben und das erwartete Urteil mit seinem Satz.",
   "rotate": [
     {
       "ids": [],

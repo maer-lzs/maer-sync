@@ -1,5 +1,5 @@
 {
-  "_was": "Scheibe 4, reine Haelfte: die Buchfuehrung der Sitzungen. Die Ordnung ist hier die Entscheidung, nicht die einzelne Zahl, deshalb traegt jeder Fall die ganze Liste und ihre Antwort.",
+  "_was": "Die Buchfuehrung der Sitzungen. Geprueft wird die Ordnung, deshalb traegt jeder Fall die ganze Liste und ihre Antwort.",
   "konstanten": {
     "IDLE_SECONDS": 3600,
     "UNPROVEN_IDLE_SECONDS": 60,

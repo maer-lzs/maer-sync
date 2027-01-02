@@ -1,215 +1,217 @@
-# Die Vektoren, bevor eine Zeile Rust entsteht
+# Die Vektoren des Dienstes
 
-## Eingefroren seit dem 24.09.2026
+Hier liegen Eingaben und erwartete Antworten als Daten, getrennt von jeder
+Umsetzung. Wer einen eigenen Client oder einen eigenen Dienst nach
+`CONTRACT.md` schreibt, misst sich an denselben Dateien wie die Tests hier.
 
-**Die Dateien hier sind eine AUFZEICHNUNG, und sie wachsen nicht mehr.** Jede
-bis auf `noise-nk.json` wurde von einem Erzeuger gezogen, der die
-Python-Fassung des Dienstes fuhr und aufschrieb, was sie antwortete. Am
-24.09.2026 ging die Python-Fassung aus diesem Repo, und mit ihr die Erzeuger und ihr Zeuge `tests/test_erzeuger.py`, der jede Datei
-byte-gleich gegen einen frischen Lauf hielt. Der letzte Stand, an dem sie
-liefen, ist `6415e8c`; dort sind sie nachzulesen und zu fahren.
+**Die Dateien werden nicht nachgezogen.** Antwortet der Dienst auf einen Fall
+anders, als die Datei sagt, ist das ein Fehler im Dienst oder eine neue Fassung
+des Vertrags. Im zweiten Fall steht die Ausnahme mit ihrem Grund im Test, und
+die Datei bleibt, wie sie ist. Die erwarteten Antworten einer neuen Fassung
+werden aus dem Vertragstext abgeleitet und nicht aus dem Dienst: Aus dem Dienst
+gezogen, bestätigten sie nur, was er ohnehin tut.
 
-**Was die Dateien damit noch sagen:** so hat Fassung 5 des Vertrags auf der
-Leitung geantwortet, gemessen an einer zweiten, unabhaengigen Umsetzung. Die
-Rust-Seite haelt sich weiter Fall fuer Fall daran. **Was sie nicht mehr
-sagen:** wie sich eine NEUE Fassung verhalten soll. Eine Aenderung am Dienst,
-die einen dieser Faelle bewegt, ist entweder ein Fehler oder eine neue Fassung
-des Vertrags; im zweiten Fall bekommt der Fall eine Ausnahme mit Grund im
-Zeugen, und die Datei bleibt, wie sie gemessen wurde.
+## Wer welche Datei braucht
 
-**Die erwarteten Antworten einer neuen Fassung schreibt nicht, wer den Dienst
-baut.** Ohne zweite Umsetzung fehlt die Gegenprobe; an ihre Stelle tritt ein
-anderer Autor, der die Faelle aus dem Vertrag schreibt, und ein Lauf der App
-selbst gegen den Dienst.
+**Ein Client** braucht, in dieser Reihenfolge:
 
-**Fuer Fassung 6 liegen zwei Dateien daneben, und beide stammen nicht von hier.** `sign-in-v6.json` traegt die Ableitung (Passwort, Salz, Beweis, Feed-Schluessel) fuer drei Passwoerter, zweimal unabhaengig gerechnet und mit dem Vertrag geliefert. `faelle-v6.json` traegt die erwarteten Antworten der neuen Wege, aus dem Vertragstext geschrieben, nicht aus diesem Code; `tests/faelle_v6.rs` spielt sie ab und haelt ihren Stand am Digest fest. Weicht der Dienst davon ab, ist das ein Befund und keine Datei zum Nachziehen.
+1. `abdruecke.json`: den Fingerabdruck, den er beim ersten Kontakt festhält.
+2. `noise-nk.json`, und für `/v2/session` `noise-nkhfs.json`: den Handschlag.
+   Die Seite des Initiators ist der Client.
+3. `rahmen.json` und `kopf-und-schluessel.json`: was in einer Sitzung
+   versiegelt reist.
+4. `sign-in-v6.json`: aus Passwort und Salz den Beweis und den Schlüssel der
+   Feed-Zugangsdaten.
+5. `wege-v6.json` und `faelle-v6.json`: welcher Status mit welchem Grund
+   zurückkommt. `horcher.json` nennt die Schließcodes des Changes-Sockets.
+6. `katalog/wege.json`, wenn er den Katalog-Index liest.
 
-**Fuer die Ergaenzung session-pq-1 liegt `noise-nkhfs.json` daneben** (der hybride Handschlag von `/v2/session`, Noise NK mit ML-KEM-768): zwei Handschlaege mit Transportnachrichten und zwei Abweisungen. Auch sie stammt nicht von hier: die ML-KEM-Werte hat OpenSSL 3.5.10 erzeugt und RustCrypto ml-kem gegengeprueft, die Noise-Haelfte des Erzeugers hat zuerst beide veroeffentlichten NK-Vektoren aus `noise-nk.json` getroffen, und die X25519-Schluessel sind die von dort. Die Datei zaehlt Vektoren ab 1 (`refusals[].vector`), die Tests ab 0. `tests/handschlag_hybrid.rs` spielt sie gegen beide Seiten.
+**Ein Dienst** braucht dieselben Dateien von der anderen Seite, dazu
+`wege.json` (die Reihenfolge der Tore), `schreiben.json` (wann ein
+Schreibvorgang abgewiesen wird) und `abweisung.json`. Die übrigen Dateien
+halten das Innere dieses Dienstes fest: seine Befehle, sein Protokoll, seine
+gespeicherte Form. Der Vertrag verlangt davon nichts.
 
-**Eine Vektordatei ohne Erzeuger ist eine Behauptung** und so hat es gegolten, solange es die Python-Fassung gab.
-Die sieben ersten Dateien haben ihren seit dem **19.09.2026**, und
-sie sind dabei **byte-gleich geblieben**: jeder Erzeuger zieht genau die Datei,
-die vorher von Hand danebenlag, mit derselben Fallzahl. Das ist das Ergebnis und
-nicht die Voraussetzung gewesen, denn eine Abweichung haette geheissen, dass eine
-der Zahlen falsch war.
+**Gegen einen laufenden Dienst** spielen `werkzeug/gegenprobe.py` die Wege und
+`werkzeug/horchprobe.py` den Changes-Socket ab, auch gegen einen fremden (siehe
+`werkzeug/README.md`).
 
-**Ohne Erzeuger bleibt genau eine Datei, und sie braucht keinen:**
-`noise-nk.json` kommt von aussen. Sie nachzuziehen hiesse, die
-veroeffentlichten Vektoren durch unsere eigene Rechnung zu ersetzen, und damit
-waere genau das weg, was sie wertvoll macht.
+## Wie die Dateien zu lesen sind
 
-Zuerst kamen **diese Zahlen**, dann der Dienst: Die Rahmen, die Abdruecke und der
-Noise-Handschlag mussten in Rust byte-gleich herauskommen, BEVOR ein Weg gebaut
-wurde. Damit das eine Messung
-ist und keine Selbstbestaetigung, liegen sie hier als Daten, getrennt von jeder
-Implementierung.
+- Felder, die auf `_hex` enden, sind Bytes in Hexadezimalschreibweise, mit
+  `_base64` in Base64.
+- `was`, `wie`, `quelle`, `verfahren`, `gestalt`, `warum`, `hinweis…` am Kopf
+  einer Datei und jedes Feld, das mit `_` beginnt, beschreiben nur. Kein Test
+  rechnet damit. Im Ordner `katalog/` ist `quelle` dagegen der Name der Quelle.
+- `name` ist der Name des Falls. Ausnahmen in `tests/wege.rs` und in
+  `wege-v6.json` zeigen mit ihm auf den Fall; er ändert sich deshalb nicht.
+- `<zeichen>`, `<geheimnis>`, `<sitzung>` und Ähnliches stehen für Werte, die je
+  Lauf wechseln oder geheim sind. Kein Wert, der ein Konto öffnet, steht in
+  einer Datei, außer den Passwörtern und Schlüsseln, die nur für diese Vektoren
+  gemacht sind.
+- Die Fälle von `wege.json` laufen in ihrer Reihenfolge auf einem gemeinsamen
+  Speicher, ebenso in `befehle.json` die mit demselben `lauf`: Einige schreiben,
+  und spätere sehen das. Welches Konto und welches Dokument `wege.json` am Anfang
+  erwartet, steht im Kopf von `werkzeug/gegenprobe.py`.
 
-## Was hier liegt, und wie stark es jeweils ist
+## Was hier liegt, und was es beweist
 
-| Datei | Herkunft | Staerke |
-|---|---|---|
-| `noise-nk.json` | **veroeffentlichte Vektoren**, unveraendert (bis `6415e8c` lag dieselbe Datei auch unter `tests/vectors/`, fuer die Python-Seite) | am staerksten: sie kommen von ausserhalb, zwei Fassungen, die keine unserer Umsetzungen kennt |
-| `abdruecke.json` | aus `core/identity.py`, **und gegengerechnet** mit einer unabhaengigen Crockford-Umsetzung im Erzeuger | mittel: das Verfahren ist SHA-256 plus eine veroeffentlichte Alphabet-Tabelle, also von Dritten nachrechenbar |
-| `rahmen.json` | aus `core/frames.py` | am schwaechsten: das Format ist unser eigenes, die Zahlen halten den heutigen Stand fest |
-| `protokoll.json` | **an der laufenden Anwendung gemessen**, der Protokoll-Handler mitgeschrieben | mittel: die Saetze sind unsere eigenen, aber nichts darin ist behauptet |
-| `befehle.json` | **an der echten Python-CLI gemessen**, neuere Faelle am Rust-Programm (`gemessen_an`), jeder Befehl gefahren | mittel: Ausgang und Satz sind unsere eigenen, aber nichts darin ist behauptet |
-| `abweisung.json` | **an der Python-Fassung unter uvicorn gemessen**, Aufstieg versucht und die Antwort gelesen | mittel: es misst, was ein fremder Server aus unserem Schliesscode macht, und genau das ist die Frage |
-| `horcher.json` | **am laufenden Socket gemessen**, jeder Fall als echter ASGI-Socket gefahren | mittel: die Schliesscodes sind unsere eigene Tafel, aber nichts darin ist behauptet |
-| `wege.json` | **an der laufenden `service/app.py` gemessen**, Fall fuer Fall gerufen | mittel: nichts darin ist behauptet, aber es misst unsere eigene Anwendung, also beweist es Gleichheit der zwei Fassungen und nicht Richtigkeit |
-| `wege-v6.json` | aus `CONTRACT.md` abgeleitet: die Fälle von `wege.json`, die Fassung 6 anders beantwortet, je mit Grund | gegen den laufenden Dienst gemessen mit `werkzeug/gegenprobe.py` |
-| `schreiben.json` | aus `core/versions.py`, `admission.py`, `formats.py`, `writes.py`, `paths.py`, jedes Tor gerufen | mittel: Urteil UND Satz stehen drin, also faellt auch eine falsche Begruendung auf; es bleibt unsere eigene Regel |
-| `sitzungen.json` | aus `core/sessions.py`, jeder Rand gerufen | mittel: die Faelle sind Raender und Ordnungen, nicht Mitten; die Zahlen selbst sind unsere Wahl |
-| `zeichen.json` | aus `core/authorization.py`, Salz eingespeist statt gezogen | mittel: die Abdruecke sind SHA-256 und nachrechenbar, die gespeicherte Form ist unser Format |
-| `rueckkehr.json` | aus `core/restore.py`, jeder Ausgang gerufen | mittel: die drei Ausgaenge und ihre Saetze sind unsere eigenen, aber nichts darin ist behauptet |
-| `kopf-und-schluessel.json` | aus `core/frames.py` und `core/identity.py`, jeder Fehlerfall wirklich gerufen | mittel: dass eine Abweisung abweist, ist gemessen; was sie sagt, ist unsere Wahl |
+Ein Vektor aus einer anderen Umsetzung desselben Formats beweist, dass beide
+gleich sind, nicht dass sie richtig sind. Richtig heißt: Jemand Drittes kann den
+Wert nachrechnen, oder er stammt von dort. Die Spalte »Herkunft« sagt, was
+jeweils gilt. »Python-Umsetzung« meint eine frühere, eigene Umsetzung der
+Vertragsfassung 5, die nicht in diesem Repository liegt.
 
-**Diese Abstufung ist der Punkt.** Ein Vektor, den unsere Python-Fassung erzeugt
-und unsere Rust-Fassung bestaetigt, beweist Gleichheit der beiden, nicht
-Richtigkeit. Nur bei `noise-nk.json` sagt jemand Dritter, was richtig ist. Bei
-den Abdruecken ist die Luecke geschlossen, indem der Erzeuger sie ein zweites
-Mal aus SHA-256 und der Tabelle gerechnet hat, ohne `identity.py` zu rufen; alle
-vier stimmen, und sie stimmen ausserdem mit den vier festen Werten in
-`tests/test_identity.py`. Bei den Rahmen bleibt die Luecke offen und ist hier
-benannt, statt sie wegzureden.
+| Datei | Inhalt | Herkunft | gelesen von |
+|---|---|---|---|
+| `noise-nk.json` | zwei Handschläge `Noise_NK_25519_ChaChaPoly_SHA256` mit Transportnachrichten | veröffentlichte Vektoren zweier fremder Umsetzungen (cacophony, snow), unverändert | `tests/vektoren.rs`, `tests/test_probes.py` |
+| `noise-nkhfs.json` | der hybride Handschlag von `/v2/session` (X25519 und ML-KEM-768): zwei Handschläge, zwei Abweisungen | für diese Suite gibt es keine veröffentlichten Vektoren; die ML-KEM-Werte stimmen zwischen OpenSSL und RustCrypto überein, die X25519-Schlüssel sind die aus `noise-nk.json` | `tests/handschlag_hybrid.rs` |
+| `sign-in-v6.json` | Passwort, Salz, Beweis und Feed-Schlüssel für drei Passwörter | nach dem Vertrag, zweimal unabhängig gerechnet; nachrechenbar mit PBKDF2 und HKDF | `tests/ein_geheimnis.rs`, `tests/faelle_v6.rs`, `werkzeug/geheimnisprobe.py` |
+| `faelle-v6.json` | die Antworten der Wege von Fassung 6, einzeln und in Abläufen | aus dem Vertragstext geschrieben; jeder Fall nennt seine Zeile | `tests/faelle_v6.rs`, das auch den SHA-256 der Datei festhält |
+| `wege.json` | jeder Weg der Fassung 5 mit Status, Kopfzeilen und Körper, dazu der Tunnel | gemessen an der Python-Umsetzung | `tests/wege.rs`, `tests/test_probes.py`, `werkzeug/gegenprobe.py` |
+| `wege-v6.json` | die Fälle aus `wege.json`, die Fassung 6 anders beantwortet, je mit Grund | aus dem Vertragstext abgeleitet | `tests/test_probes.py`, `werkzeug/gegenprobe.py` |
+| `horcher.json` | der Changes-Socket: angenommen oder nicht, Schließcode, Ansage | gemessen an der Python-Umsetzung | `tests/horcher.rs` |
+| `abweisung.json` | Status und Körperlänge, wenn der Socket nicht aufgeht | gemessen an der Python-Umsetzung unter uvicorn | `werkzeug/horchprobe.py`, nur gegen einen laufenden Dienst |
+| `schreiben.json` | die Tore eines Schreibvorgangs: Rotation, Größe, Format, Version, Pfade | erzeugt mit der Python-Umsetzung | `tests/schreiben.rs` |
+| `rahmen.json` | der Rahmen innerhalb einer Sitzung, gültig und ungültig | erzeugt mit der Python-Umsetzung, ohne unabhängige Gegenrechnung | `tests/vektoren.rs` |
+| `abdruecke.json` | der Fingerabdruck zu vier Schlüsseln | erzeugt mit der Python-Umsetzung und ein zweites Mal aus SHA-256 und der Alphabet-Tabelle gerechnet | `tests/vektoren.rs` |
+| `kopf-und-schluessel.json` | der Kopf von Anfrage und Antwort, und was mit dem Schlüssel auf der Platte geschieht | erzeugt mit der Python-Umsetzung, jeder Fehlerfall gerufen | `tests/kopf_und_schluessel.rs` |
+| `zeichen.json` | Digest eines Tokens, Kopfzeile, gespeicherte Form eines Geheimnisses | erzeugt mit der Python-Umsetzung | `tests/zeichen.rs` |
+| `sitzungen.json` | wann eine Sitzung endet, und welche bei voller Tafel weicht | erzeugt mit der Python-Umsetzung | `tests/sitzungen.rs` |
+| `rueckkehr.json` | das Urteil über eine geprobte Wiederherstellung | erzeugt mit der Python-Umsetzung | `tests/rueckkehr.rs` |
+| `protokoll.json` | die Zeile im Log zu jeder Abweisung, und was in keiner stehen darf | gemessen an der Python-Umsetzung | `tests/protokoll.rs` |
+| `befehle.json` | Ausgang und Satz der Befehle für den Betrieb | gemessen an der Python-Umsetzung, mit `gemessen_an` am Rust-Programm | `tests/settings_wire.rs`, `tests/test_guides.py` |
+| `katalog/` | Antworten der Katalog-Quellen und was der Index daraus macht | siehe unten | `abruf/tests/vektoren_*.rs`, `abruf/tests/lauf_gutenberg.rs`, `tests/katalog_wege.rs` |
+
+So laufen die Tests, die das lesen:
+
+    werkzeug/bau.sh test --offline
+    werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
+    python3 -m unittest discover -s tests -t .
+
+Auf dem Wirt braucht es dafür keine Rust-Werkzeugkette: Gebaut wird im
+gepinnten Abbild. In einem frischen Klon holt `werkzeug/bau.sh fetch --locked`
+zuerst die Crates.
 
 ## Die Verfahren, in einem Satz je Datei
 
-- **Abdruck:** SHA-256 des rohen 32-Byte-Schluessels, die ersten 15 Byte,
-  Crockford-base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`, ohne `I`, `L`, `O`, `U`),
-  24 Zeichen in sechs Gruppen von vier. Ein Schluessel anderer Laenge wird
-  abgewiesen, nicht abgedruckt.
-- **Rahmen:** zwei Byte Kopflaenge big endian, dann ein JSON-Kopf mit sortierten
-  Schluesseln und ohne Leerzeichen, dann der rohe Koerper. Der Koerper geht
-  ausdruecklich nicht durch JSON. `ungueltig` fuehrt vier Formen von "kein
-  Rahmen", die alle denselben Fehler ergeben muessen.
-- **Handschlag:** `Noise_NK_25519_ChaChaPoly_SHA256`, die zwei veroeffentlichten
-  Vektoren mit ihren Schluesseln und Nachrichten.
+- **Fingerabdruck:** SHA-256 des rohen 32-Byte-Schlüssels, die ersten 15 Byte,
+  Crockford-Base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`, ohne `I`, `L`, `O`, `U`),
+  24 Zeichen in sechs Gruppen von vier. Ein Schlüssel anderer Länge wird
+  abgewiesen.
+- **Rahmen:** zwei Byte Kopflänge big endian, dann ein JSON-Kopf mit sortierten
+  Schlüsseln und ohne Leerzeichen, dann der rohe Körper. Der Körper geht nicht
+  durch JSON. `ungueltig` führt vier Formen von »kein Rahmen«, die alle denselben
+  Fehler ergeben.
+- **Handschlag:** Ein Lauf spielt jeden Vektor mit den vorgegebenen
+  Ephemeral-Schlüsseln ab und vergleicht jede Nachricht Byte für Byte. Außerhalb
+  der Tests ist ein vorgegebener Ephemeral-Schlüssel ein Fehler.
+- **Ableitung:** PBKDF2-HMAC-SHA256 über das Passwort in Unicode NFC, dann zweimal
+  HKDF-SHA256 mit den Infotexten aus dem Vertrag.
 
-## Der Kopf: eine Bedeutung, zwei erlaubte Schreibweisen
+## Der Kopf eines Rahmens: eine Bedeutung, zwei erlaubte Schreibweisen
 
-**Gemessen am 18.09.2026:** der Kopf ist ein JSON-Objekt in UTF-8 mit sortierten Schluesseln. Nicht-ASCII darf **roh
-oder entwertet** geschrieben werden, gelesen wird die **Bedeutung**. Es gibt
-keine Byte-Kanonik, und die drei Umsetzungen schreiben heute schon verschieden:
-`core/frames.py` entwertet (`json.dumps`, Vorgabe `ensure_ascii`),
-`MaerSyncFrame.swift` und `src/frames.rs` schreiben rohes UTF-8. Der Dienst
-liest beides. **Ein Leser, der nur eine Schreibweise annimmt, ist der Befund,
-nicht der Umlaut.**
+Der Kopf ist ein JSON-Objekt in UTF-8 mit sortierten Schlüsseln. Zeichen
+außerhalb von ASCII dürfen roh oder entwertet (`\u00e4`) geschrieben werden,
+gelesen wird die Bedeutung. `src/frames.rs` schreibt roh, `json.dumps` von Python
+entwertet. Ein Leser muss beide Schreibweisen annehmen.
 
-Deshalb traegt `rahmen.json` den Abschnitt `gleiche_bedeutung`: ein Rahmen mit
-einem Umlaut in ZWEI gueltigen Schreibweisen (entwertet, 49 Byte Kopf; roh, 45)
-und EINER Bedeutung. Der Zeuge prueft, dass beide dieselbe Bedeutung ergeben
-und dass die eigene Schreibweise genau eine der beiden ist.
-
-**Der Satz steht hier und nicht in `CONTRACT.md`,** weil Dienst und App denselben
-Vertrag byte-gleich tragen: Er aendert sich nur auf beiden Seiten zugleich. Hier
-beschreibt der Satz nur, was die Vektoren zeigen.
-
-## Wie die Zeugen gefahren werden
-
-**Auf dem Wirt liegt weiterhin keine Rust-Werkzeugkette**, weder `cargo` noch
-`rustc`, auf beiden Bauwirten (x86_64 und aarch64) geprueft. Das ist Absicht und kein Mangel: gebaut
-wird im gepinnten Abbild ueber `werkzeug/bau.sh`, und auf dem Wirt bleibt
-nichts liegen.
-
-*(Bis zum 19.09.2026 stand hier, es koenne deshalb niemand eine Rust-Zeile gruen
-sehen. Das war einmal wahr und ist es seit der Bau-Vorrichtung nicht mehr; die
-Zeugen laufen. Ein Satz ueber einen
-Zustand, den niemand misst, altert genau so.)*
-
+Der Abschnitt `gleiche_bedeutung` in `rahmen.json` führt deshalb einen Rahmen mit
+einem Umlaut in beiden Schreibweisen (entwertet 49 Byte Kopf, roh 45) und mit
+einer Bedeutung. Der Test prüft, dass beide dieselbe Bedeutung ergeben und dass
+die eigene Schreibweise genau eine der beiden ist.
 
 ## `wege.json`: die Reihenfolge der Tore
 
-Diese Datei ist nicht von Hand geschrieben. Ein Erzeuger hat die ASGI-Anwendung
-gebaut und **jeden Fall gerufen**, und was hier steht, ist die Antwort. Der
-Unterschied ist nicht akademisch: beim Schreiben der Faelle hielt ich den
-Rahmenkopf fuer `{method, path, query}`, er ist aber `{method, target}` mit dem
-Fragezeichen darin, und sieben Tunnelfaelle kamen als "this is not a request"
-zurueck, bis der Erzeuger es zeigte.
+Jeder Fall ist gerufen worden, und hier steht die Antwort. Was die Datei
+festhält, ist vor allem die Reihenfolge, in der geprüft wird. An drei Stellen
+liegt eine zweite Umsetzung leicht anders:
 
-**Was die Datei festhaelt, ist die ORDNUNG, nicht die einzelne Antwort.** Drei
-Stellen, an denen eine zweite Umsetzung aus Gewohnheit anders liegt:
+- `/v1/health` antwortet **vor der Methodenprüfung**, also auch auf `POST`,
+  und auch bei geschlossenen alten Wegen.
+- Das Tor der alten Wege steht **vor** der Prüfung des Tokens. Sind sie
+  geschlossen, ist eine Anfrage mit gültigem Token 426 und nicht 401, und ein
+  unbekannter Weg 426 und nicht 404.
+- Die Prüfung des Bereichs steht **nach** der Wegerkennung. Ein unbekannter Weg
+  mit kaputtem Bereich ist 404, nicht 400.
 
-- `/v1/health` antwortet **vor der Methodenpruefung**, also auch auf `POST`,
-  und auch bei geschlossenen Wegen.
-- Das Tor der alten Wege steht **vor** der Zeichenpruefung. Ohne sie ist eine
-  Anfrage mit gueltigem Zeichen 426 und nicht 401, ein unbekannter Weg 426 und
-  nicht 404, und die Anmeldung selbst liegt hinter dem Tor.
-- Die Bereichspruefung steht **nach** der Wegerkennung. Ein unbekannter Weg mit
-  kaputtem Bereich ist 404, nicht 400.
+Der Abschnitt `tunnel` fährt eine echte Sitzung von der Seite des Clients. Der
+Kopf einer Anfrage darin ist `{method, target, headers}`, das Fragezeichen steht
+im Ziel. Der Handschlag ist zufällig, also stehen dort Status und Satz und nicht
+die Bytes; die Bytes stehen in `noise-nk.json`. Zwei Ergebnisse überraschen
+leicht: Die Weigerung »this path is not answered inside a session« reist
+**unversiegelt**, und eine falsche `Content-Length` im Rahmenkopf zählt nicht,
+weil der Körper schon ganz da ist.
 
-Der Abschnitt `tunnel` faehrt eine echte Sitzung von der Client-Seite. Der
-Handschlag ist zufaellig, also stehen dort Status und Satz und nicht die Bytes;
-die Bytes stehen in `noise-nk.json`. Zwei Dinge sind dort gemessen und nicht
-vermutet: die Weigerung "this path is not answered inside a session" reist
-**unversiegelt**, und eine **gelogene Laenge im Rahmenkopf zaehlt nicht**, weil
-der wahre Koerper schon da ist.
+Maskiert ist der Wert eines gültigen Tokens, nicht die Kopfzeile:
+`Bearer nichtvergeben` und `Basic irgendwas` tragen kein Geheimnis und stehen im
+Klartext. Maskierte man jede `authorization`-Zeile, würden drei verschiedene
+Fälle zu einem.
 
-**Das echte Zeichen steht nirgends in der Datei.** Maskiert ist der WERT und
-nicht der Name der Kopfzeile: `Bearer nichtvergeben` und `Basic irgendwas`
-tragen kein Geheimnis und stehen im Klartext. Der erste Versuch maskierte jede
-`authorization`-Zeile, und damit wurden drei verschiedene Faelle zu einem; der
-Zeuge fiel darueber, weil ein unbekanntes Zeichen dann als gueltiges einsetzte.
+Was Fassung 6 anders beantwortet, steht in `wege-v6.json` und, mit demselben
+Grund, in `tests/wege.rs`. Für die Wege der Anmeldung gilt `faelle-v6.json`.
 
+## `abweisung.json`: ein Socket, der nicht aufgeht
 
-## `abweisung.json`: was aus einem Schliesscode vor dem Annehmen wird
+Die Schließcodes in `horcher.json` gibt es auf der Leitung nur, wenn der Socket
+schon offen ist. Davor wird aus jedem ein HTTP-Status: `403` mit leerem Körper,
+ob falscher Weg, fehlendes Token, unbekanntes Token oder erfundene Sitzung.
 
-Ein `websocket.close` VOR dem `accept` traegt einen Code. Auf der Leitung gibt
-es ihn nicht, weil es noch keine Leitung gibt: der Server macht daraus einen
-HTTP-Status. **Gemessen** (Fassung 5 aus `main`, uvicorn 0.53.0): alle vier
-Faelle werden `403` mit leerem Koerper, ob falscher Weg, fehlendes Zeichen,
-unbekanntes Zeichen oder erfundene Sitzung. Der Code geht also im SERVER
-verloren, nicht bei uns.
+Die Datei nennt nur Status und Körperlänge. Die übrigen Kopfzeilen gehören dem
+Server, der antwortet, und wechseln zwischen zwei Fassungen desselben Servers.
+Die Körperlänge steht dabei, weil sie zwei Antworten trennt, die im Client gleich
+aussehen: Ohne `content-length: 0` schickt hyper den leeren Körper als `chunked`,
+mit fünf Byte Abschlussmarke auf der Leitung.
 
-**Nur Status und Koerperlaenge stehen in der Datei, und das ist der Befund.**
-Die zwei uvicorn-Fassungen, die hier lagen, schicken verschiedene Kopfzeilen:
-0.52.4 mit `Connection: close`, `Content-Type: text/plain` und Grundphrase,
-0.53.0 nur `content-length`. Wer die Kopfzeilen nachbaute, band sich an eine
-Fassung eines fremden Servers.
+## `befehle.json`: was man im Betrieb sieht
 
-**Die Koerperlaenge steht mit dabei, weil sie einen echten Unterschied
-gefangen hat:** ohne `content-length: 0` waehlt hyper `chunked` und schickt
-fuenf Byte Abschlussmarke, wo uvicorn null schickt. An der Schnittstelle ist
-das unsichtbar, auf der Leitung nicht.
+Jeder Fall nennt Ausgangscode und Satz eines Befehls. Der Code zählt so viel wie
+der Satz: Ein Zeitplan, der eine Sicherung fährt, alarmiert nach ihm.
 
+**Fälle mit `gemessen_an` sind am Rust-Programm gemessen**, weil es dort anders
+antwortet oder weil es den Befehl vorher nicht gab: »backup without a store«
+legt nichts an und endet mit 2, und »account-remove on one that is not there«
+fragt nach dem Konto, bevor es eine Sicherung macht. `umgebung` nennt, was ein
+solcher Fall zusätzlich setzt.
 
-## `befehle.json`: was der Betreiber sieht
+Die Fälle eines Laufs teilen sich den Speicher: »account with the same name
+twice« ist nur dann ein Fall, wenn das Konto vorher angelegt wurde. Die Datei
+nennt deshalb je Fall ihren `lauf`, und `tests/settings_wire.rs` fährt jeden Lauf
+in dieser Reihenfolge.
 
-Vom Dienst sieht ein Betreiber zuerst diese Befehle, und was er sieht, ist ein
-**Ausgangscode und ein Satz**. Ein Ausgang, der sich um eins verschiebt, macht
-aus einer geglueckten Sicherung eine gescheiterte, und sein Zeitplan alarmiert
-auf die falsche.
+**Zwei Sorten Text stammen nicht vom Dienst und werden nicht ganz verglichen.**
+Bei einem fehlenden Argument steht der Wortlaut von Pythons `argparse` in der
+Datei (`satz_von: argparse`); verglichen wird nur der Ausgang. Hinter
+`the copy did not get written:` schreibt der Datenbanktreiber (`satz_bis`);
+verglichen wird bis zum Doppelpunkt.
 
-**Cases with `gemessen_an` were measured on the Rust program**, because it
-answers differently on purpose or because they are newer: »backup without a store«
-makes nothing and ends with 2 (the Python build laid down an empty store and
-copied that), a removal asks for the account before it makes a backup, and a
-setting that cannot hold ends the command with 6. `umgebung` names what such a
-case sets besides. `tests/settings_wire.rs` runs every case.
+Ein leeres Geheimnis steht als leerer Wert da und nicht als `<geheimnis>`: Sonst
+setzte das Abspielen ein gültiges ein, und »account with an empty secret« prüfte
+das Gegenteil.
 
-Die Faelle teilen sich Speicher: `account` zweimal ist nur dann ein Fall, wenn
-das erste `account` davor lief. Die Tafel nennt deshalb je Fall ihren `lauf`,
-und `tests/settings_wire.rs` faehrt jeden Lauf in dieser Ordnung.
+## `katalog/`: Antworten der Katalog-Quellen
 
-**Zwei Sorten Text gehoeren nicht uns, und beide sind benannt statt
-stillschweigend uebergangen.** Bei einem fehlenden Argument antwortet auf der
-Python-Seite `argparse` mit einem Wortlaut, der den Python-Aufruf nennt
-(`satz_von: argparse`, es wird nur der Ausgang verglichen). Und hinter
-`the copy did not get written:` schreibt der Datenbanktreiber
-(`satz_bis`, verglichen wird bis einschliesslich unseres Doppelpunkts): zwei
-Treiber schreiben `unable to open database file` und
-`unable to open database: <pfad>`, und das ist ein Unterschied in der Herkunft
-des Textes, nicht im Verhalten.
+Je Quelle und Fall ein Ordner:
 
-**Der Gutfall faehrt die Tafel gegen die Fassung, aus der sie stammt.** Genau
-das hat einen Fehler in der Maskierung gefangen: ein LEERES Geheimnis stand
-als `<geheimnis>` da, und beim Abspielen wurde ein gueltiges eingesetzt, womit
-der Fall »account with an empty secret« das Gegenteil dessen prueft, wofuer er
-dasteht.
+- `antwort.json` (oder `antwort.rdf`, `katalogzeile.csv`) ist eine echte Antwort
+  der Quelle, gekürzt auf einen Titel, ohne Kopfzeilen. Die Antworten stammen vom
+  25.11.2026, die von Project Gutenberg vom 27.11.2026. Wo eine Antwort gebaut ist
+  (eine Löschung als Paar `vorher`/`nachher`, eine leere oder kaputte Antwort, ein
+  Titel auf zwei Regalen), sagt es ihr Feld `_quelle` oder das `_hinweis` der
+  Erwartung.
+- `fall.json` nennt Quelle, Kalenderjahr, Sammlung und Regal.
+- `erwartet.json` nennt die Zeilen des Index oder den Fehler.
 
-## `katalog/`: Antworten der Katalog-Quellen (seit 25.11.2026)
+Die Erwartungen folgen den Regeln des Index. Die Gegenprobe sind die Leser in den
+Apps (Swift und Kotlin), die dieselben Ordner lesen; die Musopen-Felder
+`komponist`, `werk`, `interpret` und `satz` stammen aus dem Leser in Swift.
 
-Nicht eingefroren, und nicht wie die Dateien oben gemessen an einer zweiten Umsetzung des Dienstes. Je Quelle und Fall ein Ordner: `antwort.json` (oder `antwort.rdf`, `katalogzeile.csv`) ist eine echte Antwort der Quelle vom 25.11.2026, gekuerzt auf einen Titel, ohne Kopfzeilen; wo eine Antwort gebaut ist (eine Loeschung als Paar `vorher`/`nachher`, eine leere oder kaputte Antwort, ein Titel auf zwei Regalen), sagt es ihr Feld `_quelle`. `fall.json` nennt Quelle, Kalenderjahr, Sammlung und Regal; `erwartet.json` die Zeilen des Index oder den Fehler.
+`katalog/wege.json` ist aus dem Vertragstext geschrieben: Ein Fall legt seine
+Läufe der Reihe nach ab und fragt dann einmal den Dienst.
 
-**Wer die Erwartungen geschrieben hat:** derselbe Autor wie die Leser, aus den Regeln des Index (Stand 25.11.2026), vor dem Code, und jemand anderes hat sie gegengelesen. Die Gegenprobe ist hier keine zweite Fassung des Dienstes, sondern die zwei Geraeteseiten (Swift, Kotlin), die dieselben Ordner lesen; die Musopen-Felder `komponist`, `werk`, `interpret` und `satz` liefert die Swift-Seite aus ihrem Code. Weicht eine Seite ab, ist das ein Befund fuer alle drei, keine Datei zum Nachziehen.
-
-`schellack/regale.json` ist die Liste der Themen-Regale aus der App (Schellack nur aus Regalen, nie die ganze Sammlung). Die Faelle `fremde-antwort` halten eine Antwort fest, die archive.org fuer eine andere Abfrage geliefert hat: am 25.11.2026 gab `services/search/v1/scrape` bei gleichem `fields` und `count` die zwischengespeicherte Antwort einer frueheren Abfrage zurueck, ohne Fehler. Der Leser prueft deshalb jede Antwort gegen ihre Abfrage (Sammlung, Regal).
+`schellack/regale.json` ist die Liste der Themenregale aus der App; Schellack
+kommt nur aus Regalen, nie aus der ganzen Sammlung. Die Fälle `fremde-antwort`
+halten eine Antwort fest, die zu einer anderen Abfrage gehört: archive.org gab
+bei gleichem `fields` und `count` ohne Fehler die zwischengespeicherte Antwort
+einer früheren Abfrage zurück. Ein Leser prüft deshalb jede Antwort gegen ihre
+Abfrage (Sammlung, Regal).

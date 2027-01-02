@@ -1,6 +1,6 @@
 {
   "was": "Welche Zeile welche Abweisung hinterlaesst, und was nie darin steht.",
-  "wie": "Die echte Anwendung gefahren und der Protokoll-Handler mitgeschrieben; gemessen wird die NACHRICHT, nicht die fertige Zeile.",
+  "wie": "Die Anwendung gefahren und den Protokoll-Handler mitgeschrieben; gemessen wird die NACHRICHT, nicht die fertige Zeile.",
   "gestalt": "Pythons logging setzt davor '%(asctime)s %(levelname)s %(name)s ' mit dem Namen 'maer.sync'.",
   "hinweis": "darf_nicht_enthalten nennt je Fall die Werte, die in KEINER Zeile auftauchen duerfen: ein Zeichen, ein Geheimnis, ein Koerper.",
   "faelle": [
