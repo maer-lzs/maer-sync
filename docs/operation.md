@@ -317,8 +317,9 @@ because a rotation done by mistake must not be unrecoverable. **Every
 rotation keeps its own file**, so the second one does not write over what
 the first put aside; the command prints the name it used.
 
-When the expected key lies in another file beside its place, because a change
-was interrupted or somebody moved the file, `serve` and `key` name that file. Give it the name
+When the expected key lies beside its place in such a kept file, because a
+change was interrupted, `serve` and `key` name that file. They look only at
+files named like that, not at one moved under another name. Give it the name
 of the key file again; no device notices. A kept file that cannot be read is
 named too and passed over.
 
