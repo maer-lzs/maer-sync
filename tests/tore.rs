@@ -245,7 +245,7 @@ fn a_token_from_inside_holds_outside_and_the_other_way_round() {
     rufer.read_message(&auf.body).unwrap();
     let (mut hin, mut her) = rufer.split();
 
-    // Innen anmelden.
+    // Sign in inside the session.
     let kopf = serde_json::json!({ "method": "POST", "target": "/v1/token" });
     let koerper = br#"{"owner": "anna", "secret": "ein hinreichend langes geheimnis"}"#;
     let roh = maer_sync::frames::pack(&kopf, koerper).unwrap();

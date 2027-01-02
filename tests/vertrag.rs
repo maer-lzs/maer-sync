@@ -384,8 +384,7 @@ fn the_announcement_has_the_fields_the_contract_names() {
 // ---------------------------------------------------------------- additions to version 6
 
 /// The service speaks version 6 with the catalog: an addition never raises
-/// the number, so every app in the field keeps
-/// signing in.
+/// the number, so an app that knows none of them keeps signing in.
 #[test]
 fn the_service_speaks_version_6_with_its_additions() {
     assert_eq!(VERSION, "6");
@@ -418,10 +417,8 @@ fn additions_do_not_touch_version_6() {
     }
 }
 
-/// No text of this service calls the catalog "version 7" while the spoken
-/// version is 6: the catalog is the
-/// addition katalog-1, and a comment that says otherwise is the next wrong
-/// bump waiting to happen.
+/// No text of this service calls the catalog "version 7": it is the addition
+/// katalog-1, and an addition does not raise the version.
 #[test]
 fn no_text_names_a_version_the_service_does_not_speak() {
     assert_eq!(VERSION, "6");

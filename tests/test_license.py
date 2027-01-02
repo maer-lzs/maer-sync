@@ -5,22 +5,14 @@
 
 """That the licence is here, and that every file says which one it is.
 
-This repository was split out of the app's and arrived without a licence at
-all, while twenty-two of its files carried a header naming one. Nobody
-noticed, because nothing measured it: the app has a fence for this and the
-service did not, which is exactly why the two could drift apart.
-
 Every header makes three promises, and all three are checked here: a
 copyright holder, an SPDX identifier, and additional terms in a file of that
-name. A header promising terms that are not there is the fault this fence was
-built for.
+name. A header that promises terms which are not there is a fault.
 
-**Rule 7 runs through the whole file.** A copy that cannot answer a question
-abstains with its reason; a copy that CAN answer and finds nothing goes red.
-Both halves are needed: abstaining everywhere hides real faults, and asking
-everywhere turns an image or an unpacked archive red for carrying what it was
-meant to carry. The first version of this fence got that wrong in its own
-first run, in the very class it was written against.
+A copy that cannot answer a question abstains with its reason; a copy that CAN
+answer and finds nothing goes red. Both halves are needed: abstaining
+everywhere would hide real faults, and asking everywhere would turn an image
+or an unpacked archive red for lacking files it never carries.
 
 Exemptions carry their reason at the entry, not in a list somewhere else. An
 exemption whose reason has to be reconstructed is an exemption nobody reviews.
@@ -196,11 +188,10 @@ def undecided(tracked, root=ROOT):
 def _claims_a_licence(root=ROOT):
     """Whether this copy can be asked for a licence file at all.
 
-    Rule 7, and the reason it is a function rather than an assumption: a
-    checkout and an image both carry the sources AND the licence, so both can
-    be asked. An unpacked fragment that carries neither cannot — and calling
-    that a failure would make the fence red for a copy that never promised
-    anything.
+    This is a function rather than an assumption: a checkout and an image both
+    carry the sources AND the licence, so both can be asked. An unpacked
+    fragment that carries neither cannot, and calling that a failure would make
+    the fence red for a copy that never promised anything.
 
     The question is answered by the copy's OWN content, not by a proxy: if a
     file here carries a licence header, this copy makes a claim about a
@@ -247,8 +238,8 @@ class TheLicenceIsHere(unittest.TestCase):
 class EveryFileNamesItsLicence(unittest.TestCase):
 
     def test_something_was_read_at_all(self):
-        # Rule 7's second half, first and on its own. A fence over an empty
-        # list passes every other assertion here while measuring nothing.
+        # First and on its own: a fence over an empty list passes every other
+        # assertion here while measuring nothing.
         self.assertGreater(len(_sources()), 0,
                            "the header check found no files — it measured nothing, "
                            "so its silence is not a result")
@@ -314,7 +305,7 @@ class EveryFileNamesItsLicence(unittest.TestCase):
 
     def test_every_tracked_file_is_checked_or_exempt(self):
         """An unseen file is an exemption with no entry at all, so a new kind
-        of file has to be decided about. This asks what is TRACKED, over the
+        of file needs a header or an entry. This asks what is TRACKED, over the
         whole repository: the case speaks at `git add` and not before."""
         self.assertEqual([], undecided(gitquery.tracked()),
                          "tracked files that are neither checked for a header nor exempt")

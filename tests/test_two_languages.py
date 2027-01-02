@@ -10,8 +10,8 @@ the same order. A section added to one language and not to the other is the
 fault this fence is for; it would not show anywhere else, because each page
 reads well on its own.
 
-The house rule for published prose rides along: no dash as punctuation in
-these pages, neither the long nor the short one.
+It also refuses a dash as punctuation in these pages, the long one and the
+short one.
 """
 import pathlib
 import re

@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! The answers of version 6 as a second author wrote them down from the text of
-//! the contract, played against this service.
+//! The answers of version 6 as the text of the contract promises them, played
+//! against this service.
 //!
-//! `vektoren/faelle-v6.json` was written from `CONTRACT.md` and not from this
-//! code, and every case carries the line that promises it. Where the service
-//! differs, the service is looked at; the file is not made to fit.
+//! `vektoren/faelle-v6.json` is derived from `CONTRACT.md` and not from this
+//! code, and every case carries the line that promises it. So a difference is a
+//! fault of the service and not of the file.
 //!
 //! Two rules the file states itself:
 //!
@@ -32,8 +32,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const DATEI: &str = "vektoren/faelle-v6.json";
-/// The state of the file as it was taken over. A new version of it is entered
-/// here on purpose and never read in silence.
+/// The digest of the file: a changed file is red until its digest is entered
+/// here.
 const DATEI_DIGEST: &str = "57b1c873dbaa6fe9158b1b5562999af69aec0235ec9ddf11fe8de5d4344cc657";
 const QUELLE: &str = "203.0.113.7:40000";
 /// The text of the contract these cases were written from: version 6 before its

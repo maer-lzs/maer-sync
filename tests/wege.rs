@@ -5,8 +5,8 @@
 
 //! The order of the gates, and the tunnel, against `vektoren/wege.json`.
 //!
-//! The file is a recording of the program that served this contract before: every
-//! case was called and its answer written down.
+//! The file is recorded from another implementation of this contract: every case
+//! was called and its answer written down.
 //!
 //! The cases run in their order against one store, because some of them write and
 //! the later ones see what the earlier ones left.

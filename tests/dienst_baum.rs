@@ -3,9 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! The tree of the service stays as it was. The fetch program (`abruf/`) is
-//! a package of its own, and the crates it needs to fetch (`ureq` and those
-//! that follow it) live only there. This
+//! The crates the fetch program (`abruf/`) needs (`ureq` and those that follow
+//! it) never enter the tree of the service: it is a package of its own. This
 //! witness asks cargo for the tree of the delivered package itself, for the
 //! target the delivery is built for, not only the manifest.
 
@@ -15,7 +14,7 @@ use std::process::Command;
 /// The crates of the service, as `cargo tree -e normal` counts them for the
 /// target of the delivery.
 const SERVICE_CRATES: usize = 78;
-/// Left out on purpose: `serde` was never called directly, and the other three
+/// Crates the tree must not hold: nothing here calls `serde`, and the other three
 /// come only with the defaults of rusqlite.
 const DROPPED: [&str; 4] = ["serde", "hashlink", "hashbrown", "foldhash"];
 const FETCH_CRATES: [&str; 6] = ["ureq", "roxmltree", "csv", "rustls", "ring", "webpki-roots"];

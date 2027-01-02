@@ -6,10 +6,10 @@
 """No vector carries the favourite list of an archive.org account.
 
 The answers under `vektoren/katalog/` are real answers of archive.org, cut
-to one title. Their `collection` field also named the favourite lists of
-single accounts (`fav-` and the name of the account): names of people that
-no reader needs and no expectation reads. The vectors keep the collections
-of the source only.
+to one title. The `collection` field of such an answer can name favourite
+lists of single accounts (`fav-` and the name of the account): names of people
+that no reader needs and no expectation reads. The vectors keep the
+collections of the source only.
 """
 import pathlib
 import tempfile

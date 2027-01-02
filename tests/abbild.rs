@@ -85,7 +85,7 @@ fn the_empty_image_has_the_folder_and_the_init_the_service_needs() {
 
 #[test]
 fn the_container_sets_the_variable_the_service_reads() {
-    // The trap from docs/setup.md (Environment): the Rust build reads neither HOST
+    // The trap from docs/setup.md (Environment): the service reads neither HOST
     // nor PORT, and whoever sets them gets no error but a service on 8081.
     let quelltext: String = std::fs::read_dir("src").expect("src/")
         .filter_map(|e| e.ok()).map(|e| e.path())

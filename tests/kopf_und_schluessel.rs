@@ -37,8 +37,8 @@ fn what_is_no_head_of_a_request_is_refused() {
     }
 }
 
-/// The one exception of this table: recorded is the command of the program that
-/// served this contract before, and this service names its own
+/// The one exception of this table: recorded is the command of another
+/// implementation of this contract, and this service names its own
 /// (`identity::ADOPT`, `identity::MAKE_NEW`). Only these two are put in its
 /// place, and the case below counts that they meet exactly the two sentences
 /// that refuse. Fewer, and the exception is about nothing; more, and it covers

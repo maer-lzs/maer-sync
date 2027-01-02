@@ -5,8 +5,8 @@
 
 //! The closing codes and the delivery, against the recorded table.
 //!
-//! `vektoren/horcher.json` is a recording of the program that served this
-//! contract before. The socket answers a failure with a number and nothing else,
+//! `vektoren/horcher.json` is recorded from another implementation of this
+//! contract. The socket answers a failure with a number and nothing else,
 //! and on the device a wrong code cannot be told from another one; this table is
 //! the place where it shows.
 
