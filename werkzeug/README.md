@@ -21,24 +21,23 @@ Etikett auszuweichen.
 Grundabbild genau ein Paket fest: `musl-dev`. Jede Crate mit einem Proc-Macro
 (hier `curve25519-dalek-derive`) wird als Shared Object für den Wirt gebaut,
 wobei `ld` die Startdateien der C-Bibliothek sucht. `rust:1.100.1-alpine`
-bringt `musl-dev` 1.2.6 schon mit (gemessen am 23.12.2026, das Abbild von Rust
-1.85.1 tat das nicht); die Zeile bleibt als Prüfung stehen. `bau.sh` baut die
-Schicht beim ersten Aufruf selbst.
+bringt `musl-dev` 1.2.6 schon mit; die Zeile prüft das, denn nicht jedes Abbild
+von Rust tut es (gemessen: das von 1.85.1 nicht). `bau.sh` baut die Schicht
+beim ersten Aufruf selbst.
 
-**Gepinnt ist die Fassung, nicht die Revision** (`musl-dev~1.2.6`). Alpine
-hält je Fassung nur die neueste Revision im Index. Ein Pin auf `1.2.5-r11`
-brach am 08.11.2026 jeden Bau, weil der Index nur noch `1.2.5-r12` führte.
-Eine Revision ist eine Korrektur derselben Fassung; zwei Wirte können also
-zwei Revisionen bekommen, nie zwei Fassungen. `tests/abbild.rs` hält beide
-Dockerfiles gleich und weist einen Pin mit `=` ab.
+**Gepinnt ist die Fassung, nicht die Revision** (`musl-dev~1.2.6`). Alpine hält
+je Fassung nur die neueste Revision im Index. Ein Pin auf eine Revision bricht
+deshalb den Bau, sobald die nächste erscheint. Eine Revision ist eine Korrektur
+derselben Fassung; zwei Wirte können also zwei Revisionen bekommen, nie zwei
+Fassungen. `tests/abbild.rs` hält beide Dockerfiles gleich und weist einen Pin
+mit `=` ab.
 
-**Statisch heisst: Ziel setzen UND `+crt-static`.** Gemessen, und der frueheste
-Stand dieses Skripts hatte es anders begruendet: ohne gesetztes Ziel gilt der
-Schalter auch fuer Proc-Macros, und der Bau bricht ab. Mit gesetztem Ziel gilt
-er nur fuer das Ziel. Der Beweis ist nicht `ldd` (das nennt bei static-pie den
-Lader ohnehin), sondern **ein Lauf in einem Abbild ohne musl**: dort startet das
-Erzeugnis und rechnet die Vektoren nach, waehrend die Fassung ohne Schalter
-nicht einmal anlaeuft.
+**Statisch heisst: Ziel setzen UND `+crt-static`.** Gemessen: ohne gesetztes
+Ziel gilt der Schalter auch fuer Proc-Macros, und der Bau bricht ab. Mit
+gesetztem Ziel gilt er nur fuer das Ziel. Der Beweis ist nicht `ldd` (das nennt
+bei static-pie den Lader ohnehin), sondern **ein Lauf in einem Abbild ohne
+musl**: dort startet das Erzeugnis und rechnet die Vektoren nach, waehrend die
+Fassung ohne Schalter nicht einmal anlaeuft.
 
 **Ein Tor für alle.** `tor.sh` misst einen Stand: die Rust-Zeugen des Dienstes
 und des Abrufprogramms, die Zäune des Repos, die Zeugen der Haken und die des
@@ -72,10 +71,9 @@ Dokument in genau dieser Form nennt, nach `read` kein Code und nicht das
 Verzeichnis selbst geändert wurde und der Vermerk des grünen Laufs dabei ist.
 Es beweist, dass jemand den Vermerk gesetzt hat, nicht wer.
 
-**Die Crates stehen in `Cargo.toml` und `Cargo.lock`, und jede ist einzeln
-entschieden.** Eine neue Crate ist ein Entscheid vor dem Commit, nicht ein
-Commit mit Begruendung: Kandidat mit Baum, Lizenz und Pflegestand vorlegen,
-`Cargo.toml` erst nach dem Wort.
+**Die Crates stehen in `Cargo.toml` und `Cargo.lock`, und
+`werkzeug/haken/crates.txt` nennt jede, die dort stehen darf.** Eine Crate, die
+in der Liste fehlt, weist der Haken vor dem Commit ab.
 
 ## Zwei Dockerfiles, und warum
 
@@ -105,8 +103,8 @@ ChaCha20-Poly1305 hat die Standardbibliothek nicht. Der Dienst selbst braucht
 davon nichts. Wer die Proben fährt, nimmt das Paket seines Systems (auf Debian
 `python3-cryptography`) oder eine eigene Umgebung.
 
-**`wege.json` ist eingefroren** (siehe `vektoren/README.md`): die Aufzeichnung
-der Fassung 5. Was Fassung 6 bewusst anders beantwortet, steht mit Grund in
-`vektoren/wege-v6.json`, und die Gegenprobe erwartet dort diese Antwort. Sie
-braucht einen frischen Speicher mit dem Konto und dem Schriftstück, die ihr
-Kopf nennt, denn ein Fall schreibt.
+**`wege.json` ist die Aufzeichnung der Fassung 5** und bleibt, wie sie gemessen
+wurde (siehe `vektoren/README.md`). Was Fassung 6 bewusst anders beantwortet,
+steht mit Grund in `vektoren/wege-v6.json`, und die Gegenprobe erwartet dort
+diese Antwort. Sie braucht einen frischen Speicher mit dem Konto und dem
+Schriftstück, die ihr Kopf nennt, denn ein Fall schreibt.
