@@ -12,7 +12,7 @@ carries the six document kinds (`stands`, `claim`, `stats`, `playlists`,
 `choices`, `feedauth`) behind the carrier seams, so the runners in the app know
 nothing of it; the settings page (Settings, Sync) signs in, tests the
 connection and shows a refused write with the service's own sentence. It runs
-as one static binary on a host of the operator's, behind a proxy that holds the
+as one static binary on the operator's own host, behind a proxy that holds the
 certificate. **Since contract version 6 the service never sees a password**:
 the device derives a proof from it and signs in with that, and the key that
 seals the feed credentials never leaves the device (see [Signing
@@ -22,8 +22,8 @@ and is not covered by the suites here.
 
 ## One implementation, one contract
 
-The service is written in Rust and lives under `src/`. `CONTRACT.md` beside
-this file is what binds it, and the app carries the same file with the same
+The service is written in Rust and lives under `src/`. `CONTRACT.md` in the
+root of the repository is what binds it, and the app carries the same file with the same
 digest.
 
 **The expected answers lie beside the code as data.** Most files in `vektoren/`
@@ -40,10 +40,10 @@ second language. See [Updating a running host, and the way back](operation.md#up
 Six kinds of data travel between a person's devices, and only one of them
 (podcast positions) is redundant with a media server. The other five are
 Mär's own and no media server knows them. There is no server that all Mär
-users have, and iCloud blocks Android.
+users have, and iCloud shuts out Android.
 
-**What binds anyone who builds against this service is `CONTRACT.md` beside
-this file.**
+**What binds anyone who builds against this service is `CONTRACT.md` in
+the root of the repository.**
 
 ## What the core decides
 
@@ -72,13 +72,13 @@ people's data when they are wrong.
   before "read again" would send it to fix the wrong thing.
 - **`src/authorization.rs`**: who is asking, and whether they may. **The
   requirements set this one apart from the rest**, and its own header says
-  why: a mistake here opens other people's listening stands, and that is the
+  why: a mistake here opens other people's listening positions, and that is the
   kind you do not repair with an update. Three decisions live in it, each one
-  an easy mistake: a missing account and a wrong secret give the SAME answer
+  easy to get wrong: a missing account and a wrong secret give the SAME answer
   (anything else turns the endpoint into a list of who has an account here),
   every secret is compared in constant time, and the owner comes from the
   store's answer and never from anything the caller said.
-- **`src/versuche.rs`**: how many failed sign ins one owner name has had
+- **`src/versuche.rs`**: how many failed sign-ins one owner name has had
   from one address, and whether the next one is answered at all. Unknown
   names count the same, or the limit would say which names exist.
 - **`src/paths.rs`**: the shape of a kind and a scope, never the
@@ -96,7 +96,7 @@ does not say why would be the failure the gates are built to prevent.
 - **`src/store.rs`**: SQLite, one row per version. The rotation IS the
   backup, and "restore yesterday" needs no second construction. The read,
   the decision and the insert happen inside one `BEGIN IMMEDIATE`, or the
-  compare-and-set would be a story: two devices holding the same version
+  compare-and-set would be a fiction: two devices holding the same version
   would both be told they are current and the second would overwrite the
   first.
 - **`src/wege.rs`**: the ways, and the tunnel through them. `GET`/`PUT`
@@ -126,16 +126,17 @@ does not say why would be the failure the gates are built to prevent.
 | `GET /v1/docs/<kind>` | the scopes that hold a document of that kind, each with its version and format; names only, never bodies |
 | `GET /v1/changes` | WebSocket; a line per accepted write: kind, scope, version |
 
-A write that names no version at all is a `412` too. Silence is not a claim
+A write that names no version at all gets a `412` too. Silence is not a claim
 to be current, and the blind overwrite is precisely what iCloud cannot
 refuse and this can.
 
 ## What the service will NOT understand
 
 It holds documents as bytes and never interprets them. The merge stays in the
-client on every path, no transport can do it, measured (a WebDAV server
-under a real collision keeps the last write and makes no conflict file), so
-there is nothing to gain by teaching the service what a listening stand is,
+client on every path, because no transport can do it. This was measured: a
+WebDAV server under a real collision keeps the last write and makes no conflict
+file. So there is nothing to gain by teaching the service what a listening
+position is,
 and every piece of meaning it held would make a later change more
 expensive.
 
@@ -144,21 +145,21 @@ reads as JSON.** What the service cannot read never replaces what it holds,
 because storing an unreadable body takes the document away from every
 reader, including the writer that sent it. The check runs for **every kind**,
 and there is deliberately **no list of known kinds**: a new carrier in a
-newer app has to be able to travel without a newer service first. This
-service runs at its owner's, who updates it when they choose or never, so a
+newer app has to be able to travel without a newer service first. This service
+runs on its owner's host, and they update it when they choose or never, so a
 list here would refuse new writes exactly for the people who touch their
 service least, and the failure would look to them like a fault of the app.
 
-**The limit of that choice, named here so nobody finds it at a failure:** it
+**The limit of that choice, named here so that nobody discovers it only in a failure:** it
 holds only while every format of this protocol is JSON. Today all of them
 are. A compressed or binary format would be refused by this gate, and then
 the service has to be updated first, which is the coupling the missing list
-avoids. The cheaper half of the protection is already format blind: a body
+avoids. The cheaper half of the protection already does not depend on the format: a body
 shorter than the `Content-Length` it announced is refused by the reader
-before the gate, and every write the app makes announces a length. So the
-JSON check is the second net, it covers the writes that announce no length,
-and a later non-JSON format needs that second net made conditional on the
-format the write already names, not a list of kinds.
+before the gate, and every write the app makes announces a length. So the JSON
+check is the second net and covers the writes that announce no length. For a
+later non-JSON format, that second net has to depend on the format the write
+already names; a list of kinds is not needed.
 
 The one thing it will do that no other path can: **announce a change**
 instead of waiting to be asked. The takeover has to reach a locked, playing

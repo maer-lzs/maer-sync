@@ -1,19 +1,19 @@
-# Der Katalog-Index (optional)
+# Der Katalogindex (optional)
 
 Was das Abrufprogramm fragt, was es speichert und wie du es ein- und ausschaltest. Zurück zur [README](../README.de.md).
 
-## Katalog-Index (optional)
+## Katalogindex (optional)
 
-**Aus, solange du ihn nicht einschaltest.** Ein Wirt kann einen Katalog-Index
+**Aus, solange du ihn nicht einschaltest.** Ein Server kann einen Katalogindex
 öffentlicher Quellen tragen, damit Geräte die freien Kataloge (Titel, Rechte,
 später Cover) von ihrem eigenen Server lesen, statt jede Quelle selbst zu
 fragen. Die Audiodatei kommt immer von der Quelle, nie über diesen Dienst.
 
 **Was es abruft.** Ein zweites Programm, `maer-sync-abruf`, in einem eigenen
-Container, fragt acht Quellen: archive.org für LibriVox, seine Hörbücher,
-die Netlabels, die Themenregale der 78-rpm-Sammlung und Old Time Radio,
-Wikimedia Commons für die Aufnahmen von Musopen, Radio Browser für seine
-Sender und einen Spiegel von Project Gutenberg für dessen Aufnahmen. Eine Quelle nach der anderen, höchstens eine Anfrage pro Sekunde, als
+Container, fragt acht Quellen: archive.org für LibriVox, seine Hörbücher, die
+Netlabels, die Themenregale der 78-rpm-Sammlung und Old Time Radio; Wikimedia
+Commons für die Aufnahmen von Musopen; Radio Browser für seine Sender; und einen
+Spiegel von Project Gutenberg für dessen Aufnahmen. Eine Quelle nach der anderen, höchstens eine Anfrage pro Sekunde, als
 `Maer/1.0 (+https://maer.fm)`. Jede Quelle bekommt einmal pro Woche einen
 vollen Durchlauf und täglich einen Blick auf das, was hinzugekommen ist;
 Musopen und Radio Browser lassen sich danach nicht fragen, also bekommen sie
@@ -21,18 +21,18 @@ jeden Tag einen vollen Durchlauf, und Project Gutenberg hat nur den
 wöchentlichen. Gemessen am 25.11.2026 für die fünf
 archive.org-Quellen: etwa 35 Anfragen und 20 MB am Tag, und einmal pro Woche
 ein voller Durchlauf von etwa 165 MB. Project Gutenberg kommt von seinem
-Spiegel `gutenberg.pglaf.org`: einmal pro Woche der Katalog-Dump (etwa 21 MB)
+Spiegel `gutenberg.pglaf.org`: einmal pro Woche der Abzug des Katalogs (etwa 21 MB)
 und der Datensatz jedes Werks vom Typ Sound (etwa 1100, je ein paar KB, einer
 pro Sekunde); ein Werk, dessen Datensatz ein Urheberrecht angibt, bleibt
-draußen. Die Hörspiel-Feeds folgen, sobald ihr Leser gebaut ist.
+draußen. Die Hörspielfeeds folgen, sobald ihr Leser gebaut ist.
 
 **Die Beliebtheitsstufe.** Ein voller Durchlauf fragt jede Quelle auch nach
 ihrer Zahl (archive.org `downloads`, auch im täglichen Blick, wo sie
 ungenutzt bleibt; Radio Browser `votes`; die Downloads aus dem
-Gutenberg-Datensatz) und gibt jeder Zeile das Zehntel ihrer Quelle,
+Gutenberg-Datensatz) und ordnet jede Zeile einem Zehntel ihrer Quelle zu,
 `beliebt_stufe` 1 bis 10; Musopen nennt keine Zahl. Nur ein voller Durchlauf
 setzt sie, also ändert sich eine Zeile nur, wenn sich ihr Zehntel ändert. Die
-Zeile eines Laufs nennt `stufen_gewechselt=N`, die Zeilen, deren Stufe sich
+Logzeile eines Laufs nennt `stufen_gewechselt=N`, die Zeilen, deren Stufe sich
 bewegt hat.
 
 **Was es speichert.** Nur Datensätze (Titel, Autor, Jahr, Rechte, Regale) in
@@ -40,7 +40,7 @@ einer Datei, `katalog.db`, auf einem eigenen Volume; kein Audio, kein Konto,
 keine Nutzerdaten. Das Abrufprogramm hat keinen Port und sieht den
 Nutzerspeicher nie; der Dienst bindet den Katalog nur lesend ein und hat kein
 Schreibrecht darauf. Ohne die Datei, oder wenn sie unlesbar ist, antworten
-die Katalog-Pfade mit 404 oder 503, und alles andere funktioniert wie zuvor.
+die Katalogpfade mit 404 oder 503, und alles andere funktioniert wie zuvor.
 
 **Einschalten:**
 
@@ -53,13 +53,12 @@ läuft. Sein Log hat eine Zeile pro Lauf, `lauf quelle=... ausgang=...`. Wird
 eine Quelle dreimal in Folge abgewiesen, oder einen Tag nach ihrer ersten
 Abweisung noch einmal, kommt eine Zeile dazu,
 `meldung quelle=... wiederholt abgewiesen grund=...`, einmal, bis ein Lauf
-dieser Quelle gelingt; der Grund trägt keinen Nutzer und kein Passwort einer
-Adresse. Das Programm sendet selbst nichts;
+dieser Quelle gelingt; der Grund lässt Nutzer und Passwort einer Adresse weg. Das Programm sendet selbst nichts;
 `werkzeug/meldung/abruf-meldung.sh` mit Unit und Timer reicht solche Zeilen
-an einen Befehl des Wirts weiter.
+an einen Befehl des Servers weiter.
 
-Ein voller Lauf von LibriVox, den Archive-Hörbüchern, den Netlabels und Old
-Time Radio zählt gegen `total` der scrape-Antwort, die er liest.
+Ein voller Lauf von LibriVox, den Hörbüchern des Internet Archive, den Netlabels und Old
+Time Radio wird gegen `total` der Antwort von `scrape` geprüft, die er liest.
 advancedsearch nennt seine eigene Zahl, `numFound`, aus einem anderen Index;
 weichen beide ab, nennt die Zeile beide (`gegenprobe numfound=... total=...`).
 Sie weichen ab und zu um eins ab; ab mehr als 10 Einträgen oder einem
@@ -99,21 +98,21 @@ geschrieben, und der Lauf wird später erneut versucht.
 **Was ein Lauf auslässt.** Ein Gutenberg-Lauf nennt die ausgefallenen
 Datensätze mit Grund (`ausgefallen=2/1100 ausfallgrund=Status(500):2`); ein
 Werk mit ausgefallenem Datensatz bleibt, wie es war, ein neues kommt mit dem
-nächsten vollen Durchlauf. Der Lauf endet vorzeitig, wenn der Spiegel um
-späteres Wiederkommen bittet, nach zehn Datensätzen in Folge ohne Antwort oder
+nächsten vollen Durchlauf. Der Lauf endet vorzeitig, wenn der Spiegel darum
+bittet, später wiederzukommen, nach zehn Datensätzen in Folge ohne Antwort oder
 wenn mehr als ein Zehntel ausfiel. Ein Radio-Browser-Lauf nennt einen
 übergangenen Server (`uebergangen=...`). Jeder Lauf endet nach vier Stunden
 (`grund=Holen(Frist)`). Ein vorzeitig beendeter Lauf schreibt nichts und wird
 erneut versucht.
 
 **Ausschalten:** `docker compose --profile katalog stop maer-sync-abruf`,
-`MAER_SYNC_KATALOG` entfernen und `docker compose up -d`; die Katalog-Pfade
+`MAER_SYNC_KATALOG` entfernen und `docker compose up -d`; die Katalogpfade
 antworten wieder mit 404. (Steht die Variable in `.env`, nimm die Zeile dort
 heraus.)
 
 **Entfern das Volume des Katalogs** nur, wenn du den Platz zurückhaben willst;
-der nächste Lauf baut es neu auf. Der Dienst bindet es auch ein, also gehen
-zuerst beide Container. `down` ohne `-v` lässt den Speicher und den Schlüssel,
+der nächste Lauf baut es neu auf. Der Dienst bindet es auch ein, also müssen
+zuerst beide Container weg. `down` ohne `-v` lässt den Speicher und den Schlüssel,
 wo sie sind:
 
     docker compose --profile katalog down
@@ -124,4 +123,4 @@ Die letzte Zeile legt das Volume wieder an, leer.
 
 ---
 
-Weitere Seiten: [Von Hand einrichten](setup.de.md) · [Im Container betreiben](container.de.md) · [Der Katalog-Index (optional)](catalog.de.md) · [Einen laufenden Wirt betreiben](operation.de.md) · [Konten und Anmeldung](accounts.de.md) · [Wie es gebaut ist](design.de.md) · [Tests und Messungen](testing.de.md)
+Weitere Seiten: [Von Hand einrichten](setup.de.md) · [Im Container betreiben](container.de.md) · [Der Katalogindex (optional)](catalog.de.md) · [Einen laufenden Server betreiben](operation.de.md) · [Konten und Anmeldung](accounts.de.md) · [Wie es gebaut ist](design.de.md) · [Tests und Messungen](testing.de.md)

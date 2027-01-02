@@ -4,7 +4,7 @@ Der Schnellstart mit Docker, so wie er gelaufen ist, und was das Abbild und die 
 
 ## Schnellstart mit Docker
 
-**Gelaufen am 27.12.2026 auf einem Debian-Wirt (x86_64, Docker 29.10.2, Compose
+**Gelaufen am 27.12.2026 auf einem Debian-Server (x86_64, Docker 29.10.2, Compose
 5.8.1)**, aus einem frischen Klon von `github.com/maer-lzs/maer-sync` beim Code
 von `v0.5.0`, mit eigenem Projektnamen und Port neben einem laufenden Dienst
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). Die
@@ -14,12 +14,12 @@ erscheint, ist es dieser Port. **In dieser Probe nicht gelaufen: die App
 Schritt 4, lief am selben Tag vor dem Programm, mit einem selbst ausgestellten
 Zertifikat: Anmeldung, Dokumente von 2,5 MB und der Socket gingen durch.
 
-Du brauchst einen Linux-Wirt mit Docker (mit Compose) und git, und einen
+Du brauchst einen Linux-Server mit Docker (mit Compose) und git, und einen
 Namen, der auf ihn zeigt, hier `sync.example.com`. Sechs Schritte von nichts
 bis zu einem angemeldeten Gerät:
 
 **1. Holen und starten.** Der erste Start baut das Abbild und braucht das
-Netz; der Bau dauerte auf dem gemessenen Wirt 76 Sekunden, das Grundabbild
+Netz; der Bau dauerte auf dem gemessenen Server 76 Sekunden, das Grundabbild
 war dort schon da; auf einem langsameren dauert er länger.
 
     git clone https://github.com/maer-lzs/maer-sync.git
@@ -44,7 +44,7 @@ lag, zum Beispiel den Hörverlauf.
 
 Die Schlüsseldatei ist 45 Bytes groß. Die Kopie liegt außerhalb des
 Klons, damit kein `git add` sie mitnimmt. Leg sie an einen sicheren Ort, fern
-von diesem Wirt, und lösch sie hier. (Der Name oben gehörte zum Wegwerf-Dienst der
+von diesem Server, und lösch sie hier. (Der Fingerabdruck oben gehörte zum Wegwerfdienst der
 Probe, den es nicht mehr gibt.)
 
 **3. Ein Konto anlegen.** Das Passwort kommt über stdin, nie über die
@@ -93,11 +93,11 @@ Mit nginx, im `server`-Block, der das Zertifikat für den Namen schon hält:
 
 **Das nginx-Beispiel lief mit nginx 1.29.8 vor dem Dienst, mit einem anderen
 Port und einem selbst ausgestellten Zertifikat:** Anmeldung, ein Dokument von
-60 MB und ein Changes-Socket, der 125 Sekunden still war, gingen durch.
+60 MB und ein Änderungssocket, der 125 Sekunden still war, gingen durch.
 
 **`client_max_body_size` gehört dazu.** Ohne die Zeile nimmt nginx 1 MiB und
-beantwortet ein größeres Dokument selbst mit `413`: diese Art gleicht nicht
-mehr ab, und im Log des Dienstes steht nichts. `64m` ist die Grenze des
+beantwortet ein größeres Dokument selbst mit `413`: diese Art von Dokument wird
+nicht mehr abgeglichen, und im Log des Dienstes steht nichts. `64m` ist die Grenze des
 Dienstes; wer `MAER_SYNC_MAX_BODY_BYTES` anhebt, hebt beide an. Caddy setzt von
 sich aus keine Grenze.
 
@@ -121,10 +121,10 @@ beide ohne Proxy an den veröffentlichten Port:
 
     403
 
-**6. Die App darauf zeigen lassen.** In Mär: Einstellungen, der Abschnitt
+**6. Die App mit dem Dienst verbinden.** In Mär: Einstellungen, der Abschnitt
 zum Mär-Sync-Dienst. Die Adresse mit ihrem Schema (`https://sync.example.com`),
 der Besitzer (`someone`) und das Passwort aus Schritt 3. Die App fragt sofort
-nach einem neuen Passwort, mindestens zwölf Zeichen.
+nach einem neuen Passwort mit mindestens zwölf Zeichen.
 
 **Eine Sicherung eines Speichers, in dem nichts steht, besteht nicht.** Direkt
 nach Schritt 3 hat noch kein Gerät etwas geschrieben, und die Sicherung der
@@ -140,7 +140,7 @@ Gelaufen am 23.12.2026 mit eigenem Projektnamen: von `v0.4.1` auf einen
 Build, der das Schema des Speichers anhebt, und zurück. Das neue Abbild war
 vorher gebaut, die Zeile mit `git` und das `--build` gehörten also nicht zu
 diesem Lauf.
-**Behalte das Abbild, das gerade dient, unter einem eigenen Namen und sichere
+**Behalte das Abbild, das gerade läuft, unter einem eigenen Namen und sichere
 den Speicher damit, bevor du das nächste baust.**
 
     docker image tag maer-sync:local maer-sync:previous
@@ -163,13 +163,13 @@ keine liegt.) Dann die neue Version:
 
     healthy: 127.0.0.1:8099
 
-**Mit dem [Katalog-Index](#der-katalog-index-im-container) ist das Abrufprogramm
+**Mit dem [Katalogindex](#der-katalogindex-im-container) ist das Abrufprogramm
 ein eigenes Abbild**, und die Zeile oben lässt das alte weiterlaufen. Bau und starte
 beide:
 
     docker compose --profile katalog up -d --build
 
-Die Geräte warten, solange der Dienst steht, und holen danach auf.
+Die Geräte warten, solange der Dienst gestoppt ist, und holen danach auf.
 
 **Der Rückweg, zuerst nur das Abbild.** Er behält alles, was seitdem
 geschrieben wurde, und er reicht, solange die neue Version das Schema des
@@ -206,8 +206,9 @@ einen neueren Build und zurück).
     healthy: 127.0.0.1:8099
 
 **Die zwei leeren Dateien sind keine Verzierung.** `store.sqlite-wal` hält die
-letzten Schreibvorgänge des neueren Builds, und SQLite spielte sie in den
-zurückgelegten Speicher: ohne sie gemessen, weist der ältere Build ab wie zuvor.
+letzten Schreibvorgänge des neueren Builds, und SQLite würde sie in den
+zurückgelegten Speicher spielen: ohne die leeren Dateien weist der ältere Build
+ab wie zuvor, so gemessen.
 Das Abbild hat keine Shell, mit der sich eine Datei löschen ließe, und eine
 leere `-wal` sagt dasselbe wie keine. **`-a` gibt die Dateien dem Benutzer des
 Dienstes**; ohne es kann der Dienst seinen Speicher nicht schreiben. Im Ordner
@@ -217,14 +218,14 @@ privat und lösch ihn, wenn du ihn nicht mehr brauchst.
 **Auch die Passwörter und Anmeldungen der Sicherung sind wieder da.** Wurde danach ein
 Passwort geändert oder ein Gerät abgemeldet, führ einmal je Konto
 `docker compose exec maer-sync /maer-sync reset <owner>` aus; warum, steht in
-[Einen laufenden Wirt betreiben](operation.de.md#einen-laufenden-wirt-aktualisieren-und-der-rückweg).
+[Einen laufenden Server betreiben](operation.de.md#einen-laufenden-server-aktualisieren-und-der-rückweg).
 
 **Kam der Speicher nicht aus `backup`**, sondern aus einer Kopie des Volumes, oder
 stammt die Sicherung von einem Build, der `after-restore` nicht kennt, muss der Befehl
 einmal laufen, mit einem Build, der ihn kennt (warum, steht in
-[Einen laufenden Wirt betreiben](operation.de.md#einen-laufenden-wirt-aktualisieren-und-der-rückweg)).
+[Einen laufenden Server betreiben](operation.de.md#einen-laufenden-server-aktualisieren-und-der-rückweg)).
 Das vorherige Abbild kann dafür zu alt sein: Dann sagt es `no such command:
-after-restore`, ändert nichts und bedient ohne ihn. Mach weiter wie oben und führ
+after-restore`, ändert nichts, und der Dienst läuft ohne ihn. Mach weiter wie oben und führ
 den Befehl **nach dem nächsten Update** aus, sobald das neue Abbild gebaut ist:
 
     docker compose stop maer-sync
@@ -236,7 +237,7 @@ den Befehl **nach dem nächsten Update** aus, sobald das neue Abbild gebaut ist:
 
     docker compose up -d --no-build maer-sync
 
-Führ ihn nicht mit dem neueren Abbild aus, solange das vorherige bedienen soll: Schon
+Führ ihn nicht mit dem neueren Abbild aus, solange das vorherige laufen soll: Schon
 das Öffnen kann das Schema des Speichers heben, und das vorherige weist ihn dann ab.
 
 **Ein älterer Tag baut womöglich nicht mehr, also verlass dich nicht darauf,
@@ -245,12 +246,12 @@ auf seine Revision (`musl-dev=1.2.5-r11`), Alpine führt inzwischen nur noch
 `r12`, und der Bau bricht ab mit `breaks: world[musl-dev=1.2.5-r11]`. Ab
 `v0.4.0` hält der Pin die Version und nicht die Revision (siehe *Was die
 beiden Dateien entscheiden* unten). Was vor einem Update zu proben ist, steht
-im Abschnitt zum Aktualisieren und zum Rückweg in [Einen laufenden Wirt betreiben](operation.de.md).
+im Abschnitt zum Aktualisieren und zum Rückweg in [Einen laufenden Server betreiben](operation.de.md).
 
 ### Einmal nach dem Update: früher gelöschter Text
 
 Ein Speicher von `v0.4.1` oder älter kann noch gelöschten Text enthalten (siehe
-[Einen laufenden Wirt betreiben](operation.de.md#einmal-nach-dem-update-früher-gelöschter-text)).
+[Einen laufenden Server betreiben](operation.de.md#einmal-nach-dem-update-früher-gelöschter-text)).
 Das Abbild hat kein `sqlite3`; eine Sicherung an der Stelle des Speichers
 räumt ihn weg. Gelaufen am 23.12.2026, nach dem Update:
 
@@ -268,7 +269,7 @@ räumt ihn weg. Gelaufen am 23.12.2026, nach dem Update:
     fits: 10 documents, 470 bytes, came back unchanged
 
 Der Block endet, bevor er den Speicher anfasst, wenn die Sicherung nicht `fits`
-sagt; der Dienst steht dann, und `docker compose up -d --no-build maer-sync` startet
+sagt; der Dienst ist dann gestoppt, und `docker compose up -d --no-build maer-sync` startet
 ihn wieder.
 
 **`before-update.sqlite` und `compact.sqlite` bleiben im Volume liegen.** Sie
@@ -286,7 +287,7 @@ löschen. Nimm hier nur die Namen von Sicherungen, nie `store.sqlite`. Die Kopie
 in `~/maer-sync-backup` enthalten denselben Text: lösch sie, wenn du den Rückweg
 nicht mehr brauchst. Gelaufen am 23.12.2026 mit `before-update.sqlite`.
 
-### Der Katalog-Index im Container
+### Der Katalogindex im Container
 
 Gelaufen in der Probe am 28.11.2026 bei `v0.4.0`; der Bau des
 Abrufprogramms und der Start beider dauerten 72 Sekunden:
@@ -298,10 +299,10 @@ Abrufprogramms und der Start beider dauerten 72 Sekunden:
     abruf: started, catalog /var/lib/maer-sync-katalog/katalog.db
     lauf quelle=archive-buch art=voll gelesen=0 version=0->0 dauer_ms=604 ausgang=abgewiesen grund=Echo { ... }
 
-Die Zeile ist hier gekürzt. archive.org gibt seine Anfrage in anderer
-Schreibweise zurück, und `v0.4.0` weist deshalb vier Quellen ab; ab `v0.4.1`
+Die Zeile ist hier gekürzt. archive.org gibt die Anfrage in anderer Schreibweise
+zurück, und `v0.4.0` weist deshalb vier Quellen ab; ab `v0.4.1`
 gehen sie durch. Was der Katalog tut und wie du ihn wieder abschaltest: [Der
-Katalog-Index (optional)](catalog.de.md).
+Katalogindex (optional)](catalog.de.md).
 
 **Aufräumen nach einer Probe, mit dem Namen der Probe im Befehl.** Ohne `-p`
 nimmt Compose das Projekt dieses Ordners, `maer-sync`, und `-v` löscht dann
@@ -310,18 +311,17 @@ den Speicher und den Schlüssel deines echten Dienstes:
     docker compose -p maer-sync-probe --profile katalog down -v
 
 Das entfernt die Container, beide Volumes und das Netz der Probe. Die Abbilder
-`maer-sync:local` und `maer-sync-abruf:local` bleiben; jedes Projekt auf dem
-Wirt teilt sich diese Namen, also entfern sie mit `docker image rm` nur, wenn
+`maer-sync:local` und `maer-sync-abruf:local` bleiben; alle Projekte auf dem
+Server teilen sich diese Namen, also entfern sie mit `docker image rm` nur, wenn
 kein Dienst hier auf ihnen läuft. Gezählt nach der
-Probe: kein Container, kein Volume und kein Netz der Probe übrig, und kein
-Abbild davon.
+Probe: kein Container, kein Volume und kein Netz der Probe übrig.
 
 ## Mehr zum Container
 
 Die Schritte stehen oben im [Schnellstart mit Docker](#schnellstart-mit-docker). Dieser Abschnitt sagt, was das
 Abbild und die Compose-Datei entscheiden, und warum.
 
-**Die Messungen in diesem Abschnitt stammen von einem Debian-Wirt, vom
+**Die Messungen in diesem Abschnitt stammen von einem Debian-Server, vom
 24.09.2026**, mit einem Speicher von 78 Dokumenten.
 
 Das Abbild hat zwei Stufen. Die erste baut die Binärdatei in derselben
@@ -329,13 +329,13 @@ gepinnten Umgebung wie `werkzeug/bau.sh`; die zweite ist leer (`FROM scratch`)
 und bekommt die Binärdatei, das Datenverzeichnis, ein leeres `/tmp` und die
 beiden Lizenztexte. Keine Shell, keine C-Bibliothek, kein Paketmanager, und
 damit nichts unter der Binärdatei, das zu aktualisieren wäre. Gemessen am
-24.09.2026: der Dateibaum im Abbild ist exportiert 4867584 Bytes groß, davon
-die Binärdatei 4818584 und die beiden Lizenztexte 37718; Docker führt das
-gespeicherte Abbild mit 7162711 Bytes.
+02.01.2027 mit `v0.5.0`: der Dateibaum ist exportiert 5368320 Bytes groß, davon
+die Binärdatei 5319632 und die beiden Lizenztexte 37718; Docker führt das
+gespeicherte Abbild mit 7838050 Bytes.
 
-Ein Container beantwortet mehrere der Schritte aus [Von Hand einrichten](setup.de.md) auf einmal: Schritt 1
-war schon keine Frage, und `restart: unless-stopped` **ersetzt Schritt 8
-vollständig**: keine Unit-Datei, kein Systembenutzer und keine Rechte, die am
+Ein Container beantwortet mehrere der Schritte aus [Von Hand einrichten](setup.de.md) auf einmal: Schritt
+1 erledigt sich ohnehin, und `restart: unless-stopped` **ersetzt Schritt 8
+vollständig**: keine Unitdatei, kein Systembenutzer und keine Rechte, die am
 Speicher von Hand zu richten wären. **Schritt 7 ersetzt er nicht.** Der Proxy
 davor beendet weiterhin TLS und muss weiterhin das WebSocket-Upgrade
 durchreichen, und das bleibt der Teil, der still scheitert.
@@ -346,7 +346,7 @@ durchreichen, und das bleibt der Teil, der still scheitert.
 
     healthy: 127.0.0.1:8099
 
-**Wenn `8099` auf deinem Wirt belegt ist, setz den Port, statt die Datei zu bearbeiten:**
+**Wenn `8099` auf deinem Server belegt ist, setz den Port, statt die Datei zu bearbeiten:**
 
     MAER_SYNC_HOST_PORT=18099 docker compose up -d
 
@@ -355,10 +355,10 @@ Nur der veröffentlichte Port wandert; im Container bleibt der Dienst auf
 
 **Ein neues Volume erzeugt seinen Schlüssel beim ersten Start. Ein
 wiederhergestellter Speicher nicht.** Gemessen mit einem kopierten Speicher
-ohne Schlüsseldatei daneben: der Container verweigert und startet in einer
-Schleife neu (`restarting`, Exit-Code 3, sieben Neustarts in den ersten zwölf
+ohne Schlüsseldatei daneben: der Dienst verweigert den Start, und der Container
+startet in einer Schleife neu (`restarting`, Exitcode 3, sieben Neustarts in den ersten zwölf
 Sekunden, die Gesundheitsprüfung `unhealthy`), und jeder Versuch schreibt
-denselben Satz mit dem Ausweg ins Log. Leg die Schlüsseldatei des alten Wirts
+denselben Satz mit dem Ausweg ins Log. Leg die Schlüsseldatei des alten Servers
 in das Volume, und für kein Gerät ändert sich etwas (`-a` gibt die Datei dem
 Benutzer des Dienstes, der sie sonst nicht lesen könnte):
 
@@ -379,12 +379,12 @@ Beispiel den Hörverlauf:
 **Nichts unter der Binärdatei.** Die letzte Stufe ist leer, und die Baustufe
 ist per Digest gepinnt und wird nie ausgeliefert.
 
-**Was gepinnt ist und was nicht.** Das Basis-Abbild der Baustufe, mit seiner
+**Was gepinnt ist und was nicht.** Das Basisabbild der Baustufe, mit seiner
 Rust-Toolchain, ist per Digest gepinnt. Das eine Paket, das daneben steht,
 `musl-dev`, ist auf seine Version gehalten, `1.2.6`, und nicht auf eine
 Revision: Alpine behält von einer Version nur die neueste Revision, also bricht
 ein Pin auf eine Revision den Bau, sobald die nächste erscheint. Eine Revision
-ist eine Korrektur derselben Version, also können zwei Wirte an zwei Tagen mit
+ist eine Korrektur derselben Version, also können zwei Rechner an zwei Tagen mit
 zwei Revisionen bauen, nie mit zwei Versionen. Verlässt `1.2.6` den Index,
 bricht der Bau ab, statt eine andere Version zu nehmen. `tests/abbild.rs` hält
 beide Dockerfiles auf derselben Version.
@@ -408,19 +408,19 @@ zu betreten. `docker top` zeigt beide Prozesse, das Init und den Dienst, als
 **Innen lauscht der Dienst auf allen Adressen (`MAER_SYNC_BIND=0.0.0.0:8099`),
 außen nur auf `127.0.0.1`.** In einem Container erreicht der veröffentlichte
 Port den Dienst nur, wenn er über Loopback hinaus lauscht; was von außerhalb
-des Wirts erreichbar ist, entscheiden die Port-Zeile und der Proxy aus
+des Servers erreichbar ist, entscheiden die Portzeile und der Proxy aus
 Schritt 7, der auch das Zertifikat hält.
 
 **Hinter dem veröffentlichten Port ist die Gegenseite das Gateway des
-Container-Netzes, nicht `127.0.0.1`,** also ist der Proxy auf dem Wirt für den
-Dienst nicht „sein eigener Wirt“. Gemessen am 24.09.2026: ohne das Gateway in
+Containernetzes, nicht `127.0.0.1`,** also ist der Proxy auf dem Server für den
+Dienst nicht „der eigene Rechner“. Gemessen am 24.09.2026: ohne das Gateway in
 `MAER_SYNC_TRUSTED_PROXIES` sperrten zehn fehlgeschlagene Anmeldungen von
 einer Adresse auch eine zweite Adresse aus, weil beide unter dem Gateway
 gezählt wurden. Die Compose-Datei legt ihr Netz deshalb auf ein festes
 Subnetz (`10.89.12.0/29`, außerhalb der Bereiche, die Docker von sich aus
 vergibt) und vertraut ihrem Gateway (`10.89.12.1`); damit gemessen, wurden
 die beiden Adressen getrennt gezählt. Kollidiert dieses Subnetz mit einem
-Netz auf deinem Wirt, setz `MAER_SYNC_SUBNET` und `MAER_SYNC_GATEWAY`
+Netz auf deinem Server, setz `MAER_SYNC_SUBNET` und `MAER_SYNC_GATEWAY`
 zusammen.
 
 **Die Gesundheitsprüfung fragt die Binärdatei selbst.** Das Abbild hat kein
@@ -433,8 +433,8 @@ sie `healthy` und endete mit 0.
 **Vor dem Dienst steht ein Init (`init: true`).** Ohne eines ist der Dienst
 PID 1, und PID 1 hat für ein Signal keine Standardaktion: `SIGTERM` bewirkt
 nichts, und jedes `stop` und jedes `restart` wartete Dockers zehn Sekunden ab
-und endete in `SIGKILL`, Exit-Code 137. Damit gemessen: `stop` dauerte 409 ms
-und `restart` 502 ms, Exit-Code 143. Das Init ist das, das Docker mitliefert
+und endete in `SIGKILL`, Exitcode 137. Mit Init gemessen: `stop` dauerte 409 ms
+und `restart` 502 ms, Exitcode 143. Das Init ist das, das Docker mitliefert
 (`docker-init`), kein Paket im Abbild. **Wenn du das Abbild ohne Compose
 startest, gib `--init` mit.**
 
@@ -443,7 +443,7 @@ Dokumenten: etwa 8 MB in Gebrauch, eine Spitze von 16,9 MB einschließlich einer
 Sicherung. Die Grenze bleibt hoch, weil ein einzelner Schreibvorgang so groß
 sein darf wie `MAER_SYNC_MAX_BODY_BYTES` (64 MiB) und im Arbeitsspeicher
 gehalten wird, bevor er beurteilt wird. Der Dienst hält höchstens 64 MiB an
-Körpern von Rufern, die er noch nicht kennt, und noch einmal so viel von
+Bodys von Aufrufern, die er noch nicht kennt, und noch einmal so viel von
 angemeldeten Geräten; darüber antwortet er `503` mit `Retry-After`. Die Suite
 misst den vollsten Fall gegen diese Zeile. Auch eine Antwort, die noch nicht
 gelesen ist, belegt dort ihren Platz: Eine einzelne zählt höchstens für die
@@ -456,27 +456,26 @@ Unterschieds an** (`mem_limit` in `compose.yaml`), und in nginx
 ### Die Suite und das Abbild
 
 Das Abbild enthält keine Suite und nichts, womit sich eine ausführen ließe.
-Die Suite läuft im Bau-Container ([Schritt 3 in „Von Hand einrichten“](setup.de.md)), gegen dieselben
+Die Suite läuft im Baucontainer ([Schritt 3 in „Von Hand einrichten“](setup.de.md)), gegen dieselben
 Quellen und dieselben Pins, und `tests/abbild.rs` hält die Pins in beiden
 Dockerfiles und in `bau.sh` gleich, sodass das Abbild nicht still mit einer
 anderen Toolchain bauen kann als der, auf der die Suite lief. **Und die
 Binärdatei im Abbild ist die Binärdatei, die `bau.sh` baut**, Byte für Byte:
 die Baustufe nutzt dieselben Pfade (`CARGO_HOME`, `CARGO_TARGET_DIR`), und am
-24.09.2026 kamen beide als dieselben 4818584 Bytes mit demselben `sha256`
-heraus. Ein Wirt, der per Kopie installiert, und ein Wirt, der den Container
+24.09.2026 kam aus beiden dieselbe Datei mit demselben `sha256`. Ein Server, der per Kopie installiert, und ein Server, der den Container
 betreibt, betreiben dasselbe Produkt.
 
-### Warum der Port eine Variable ist und keine Override-Datei
+### Warum der Port eine Variable ist und keine zweite Datei
 
 Eine `compose.override.yaml` verlegt den Port nicht: **Compose führt
-Listeneinträge zusammen, es ersetzt sie nicht.** Die Override-Datei fügt einen
+Listeneinträge zusammen, es ersetzt sie nicht.** Die zweite Datei fügt einen
 *zweiten* Port hinzu, der Container versucht, beide zu binden, und scheitert an
 dem, der belegt ist, also genau an dem, den du meiden willst. In beiden
-Varianten gemessen: mit der Override-Datei veröffentlicht `compose config` zwei
+Varianten gemessen: mit der zweiten Datei veröffentlicht `compose config` zwei
 Ports, mit der Variable einen. `ports: !override` würde ersetzen (Compose 2.24
 und neuer), braucht aber trotzdem eine zweite Datei für etwas, das eine Stelle
-in dieser einen erledigt.
+in der vorhandenen Datei erledigt.
 
 ---
 
-Weitere Seiten: [Von Hand einrichten](setup.de.md) · [Im Container betreiben](container.de.md) · [Der Katalog-Index (optional)](catalog.de.md) · [Einen laufenden Wirt betreiben](operation.de.md) · [Konten und Anmeldung](accounts.de.md) · [Wie es gebaut ist](design.de.md) · [Tests und Messungen](testing.de.md)
+Weitere Seiten: [Von Hand einrichten](setup.de.md) · [Im Container betreiben](container.de.md) · [Der Katalogindex (optional)](catalog.de.md) · [Einen laufenden Server betreiben](operation.de.md) · [Konten und Anmeldung](accounts.de.md) · [Wie es gebaut ist](design.de.md) · [Tests und Messungen](testing.de.md)

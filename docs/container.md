@@ -9,13 +9,13 @@ from a fresh clone of `github.com/maer-lzs/maer-sync` at the code of `v0.5.0`,
 with its own project name and port beside a running service
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). The
 output under each command is the one that came back; where the published port
-shows, it is that port. **Not run in that probe: the app (step 6)**, because
+shows, it is that port. **Not run in that trial: the app (step 6)**, because
 signing in needs a device with it. Caddy, as in step 4, was run on the same day
 in front of the binary with a self-signed certificate: sign-in, documents of
 2.5 MB and the socket went through.
 
 You need a Linux host with Docker (with Compose) and git, and a name that
-points at it, here `sync.example.com`. Six steps from nothing to a signed in
+points at it, here `sync.example.com`. Six steps from nothing to a signed-in
 device:
 
 **1. Fetch it and start it.** The first start builds the image and needs the
@@ -43,11 +43,11 @@ may lose what only that device held, its listening history for example.
 
 The key file is 45 bytes. The copy lies outside the clone,
 so no `git add` picks it up. Put it somewhere safe, away from this host, and
-delete it here. (The name above belonged to the throwaway service of the probe, which
-is gone.)
+delete it here. (The fingerprint above belonged to the throwaway service of the
+trial, which is gone.)
 
-**3. Lay down an account.** The password comes in on stdin, never on the
-command line. It only opens the first sign in: the first device sets a new
+**3. Create an account.** The password comes in on stdin, never on the
+command line. It is only good for the first sign-in: the first device sets a new
 one in the same step.
 
     printf '%s' "$SECRET" | docker compose exec -T maer-sync /maer-sync account someone
@@ -96,15 +96,15 @@ another port and a self-signed certificate:** sign-in, a document of 60 MB and
 a changes socket idle for 125 seconds went through.
 
 **`client_max_body_size` belongs there.** Without it nginx takes 1 MiB and
-answers a larger document itself with `413`: that kind no longer syncs, and the
-log of the service shows nothing. `64m` is the limit of the service; whoever
-raises `MAER_SYNC_MAX_BODY_BYTES` raises both. Caddy sets no limit of its own.
+answers a larger document itself with `413`: that kind of document no longer syncs, and the
+log of the service shows nothing. `64m` is the limit of the service; if you
+raise `MAER_SYNC_MAX_BODY_BYTES`, raise both. Caddy sets no limit of its own.
 
 **5. Prove the key and the socket through the proxy.** `/v2/key` answers with
 the contract version in a header. Without a token the service answers the
 upgrade with `403`: the upgrade got through. A `401` (`426` with the plain ways
 off) means the proxy dropped it, and the push will be missing while everything
-else looks fine. In the probe both went to the published port, without a proxy:
+else looks fine. In the trial both went to the published port, without a proxy:
 
     curl -s -D - -o /dev/null https://sync.example.com/v2/key | grep -i -E '^HTTP|x-maer'
 
@@ -125,7 +125,7 @@ The address with its scheme (`https://sync.example.com`), the owner
 once, at least twelve characters.
 
 **A backup of a store with nothing in it does not pass.** Right after step
-3 no device has written anything, and the probe's backup said so and exited
+3 no device has written anything, and the trial's backup said so and exited
 1, as it should (see [step 9 of the setup](setup.md#9-back-it-up-and-let-the-backup-prove-itself)):
 
     docker compose exec maer-sync /maer-sync backup /var/lib/maer-sync/probe-backup.sqlite
@@ -137,7 +137,7 @@ once, at least twelve characters.
 Run on 23.12.2026 with a project name of its own: from `v0.4.1` to a build
 that raises the store schema, and back. The new image was built beforehand,
 so the line with `git` and the `--build` were not part of that run.
-**Keep the image that is serving under a name of its own, and back up the
+**Keep the image now in use, under a name of its own, and back up the
 store with it, before you build the next one.**
 
     docker image tag maer-sync:local maer-sync:previous
@@ -150,8 +150,8 @@ store with it, before you build the next one.**
     docker compose cp maer-sync:/var/lib/maer-sync/before-update.sqlite ~/maer-sync-backup/before-update.sqlite
 
 The backup holds the database only; the copy of `identity.key` from step 2 of
-the quick start is the other half. Go on when it says `fits`. (A store without documents says `not_measured`;
-the copy with its accounts is made all the same when none lies there yet.)
+the quick start is the other half. Go on when the backup says `fits`. (A store without documents says `not_measured`;
+the copy with its accounts is still made, as long as none lies there yet.)
 Then the new version:
 
     git fetch origin && git checkout <the new tag>
@@ -202,7 +202,7 @@ twice in a row on 24.12.2026, from `v0.4.1` to a newer build and back).
 
 **The two empty files are not decoration.** `store.sqlite-wal` holds the
 latest writes of the newer build, and SQLite would play them into the restored
-store: measured without them, the older build refuses as before. The image has no
+store: measured without the empty files, the older build refuses as before. The image has no
 shell to delete a file with, and an empty `-wal` says the same as none. **`-a`
 gives the files to the user of the service**; without it the service cannot
 write its store. The folder `after-update-…` also holds the private key of the
@@ -210,12 +210,12 @@ service: keep it private, and delete it when you no longer need it.
 
 **The passwords and sign-ins of the backup are back as well.** When a password was
 changed or a device signed out after it, run
-`docker compose exec maer-sync /maer-sync reset <owner>` once per account; why stands in
-[Operating a running host](operation.md#updating-a-running-host-and-the-way-back).
+`docker compose exec maer-sync /maer-sync reset <owner>` once per account; the
+reason is given in [Operating a running host](operation.md#updating-a-running-host-and-the-way-back).
 
 **When the store did not come from `backup`** but from a copy of the volume, or
 the backup was made by a build that does not know `after-restore`, the command
-has to run once, with a build that knows it (why stands in
+has to run once, with a build that knows it (the reason is given in
 [Operating a running host](operation.md#updating-a-running-host-and-the-way-back)).
 The previous image may be too old for it: then it says `no such command:
 after-restore`, changes nothing, and serves without. Go on as above and run the
@@ -234,11 +234,11 @@ Do not run it with the newer image while the previous one is to serve: opening
 the store may raise its schema, and the previous image then refuses it.
 
 **An older tag may no longer build, so do not count on rebuilding it.**
-Measured in the probe of 28.11.2026: `v0.3.0` pins the build package to its revision
+Measured in the trial of 28.11.2026: `v0.3.0` pins the build package to its revision
 (`musl-dev=1.2.5-r11`), Alpine now carries only `r12`, and the build stops
 with `breaks: world[musl-dev=1.2.5-r11]`. From `v0.4.0` on the pin holds the
 version and not the revision (see *What the two files decide* below). What to
-rehearse before an update stands in [Updating a running host](operation.md#updating-a-running-host-and-the-way-back).
+rehearse before an update is described in [Updating a running host](operation.md#updating-a-running-host-and-the-way-back).
 
 ### Once, after the update: text deleted earlier
 
@@ -281,7 +281,7 @@ the way back. Run on 23.12.2026 with `before-update.sqlite`.
 
 ### The catalog index in the container
 
-Run in the probe on 28.11.2026 at `v0.4.0`; it took 72 seconds to build
+Run in the trial on 28.11.2026 at `v0.4.0`; it took 72 seconds to build
 the fetch program and start both:
 
     MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \
@@ -291,22 +291,22 @@ the fetch program and start both:
     abruf: started, catalog /var/lib/maer-sync-katalog/katalog.db
     lauf quelle=archive-buch art=voll gelesen=0 version=0->0 dauer_ms=604 ausgang=abgewiesen grund=Echo { ... }
 
-The line is cut short here. archive.org states its query back in another
-spelling, and `v0.4.0` refuses four sources for it; `v0.4.1` and newer accept
+The line is cut short here. archive.org returns the query in a different
+spelling, and `v0.4.0` refuses four sources because of that; `v0.4.1` and newer accept
 it. What the catalog does, and how to switch it off again: [the catalog
 index](catalog.md).
 
-**Clearing up after a probe, with the name of the probe in the command.**
+**Cleaning up after a trial, with the name of the trial in the command.**
 Without `-p` Compose takes the project of this folder, `maer-sync`, and `-v`
 then deletes the store and the key of your real service:
 
     docker compose -p maer-sync-probe --profile katalog down -v
 
-This removes the containers, both volumes and the network of the probe. The
+This removes the containers, both volumes and the network of the trial. The
 images `maer-sync:local` and `maer-sync-abruf:local` stay; every project on
 the host shares these names, so remove them with `docker image rm` only when
-no service here runs on them. Counted after the
-probe: no container, volume or network of the probe left, and no image of it.
+no service here runs on them. Counted after the trial: no container, volume or
+network of the trial left.
 
 ## More on the container
 
@@ -320,13 +320,12 @@ The image has two stages. The first builds the binary in the same pinned
 environment as `werkzeug/bau.sh`; the second is empty (`FROM scratch`) and
 receives the binary, the data directory, an empty `/tmp` and the two license
 texts. No shell, no C library, no package manager, and so nothing underneath
-the binary to update. Measured on 24.09.2026: the file
-tree inside the image is 4867584 bytes as exported, of which the binary is
-4818584 and the two license texts 37718; Docker lists the stored image at
-7162711 bytes.
+the binary to update. Measured on 02.01.2027 with `v0.5.0`: the
+exported file tree is 5368320 bytes, of which the binary is 5319632 and the two
+license texts 37718; Docker lists the stored image at 7838050 bytes.
 
-A container answers several of the [setup steps](setup.md) at once: step 1 was already no
-question, and `restart: unless-stopped` **replaces step 8 entirely**: no unit
+A container answers several of the [setup steps](setup.md) at once: step 1 is
+settled anyway, and `restart: unless-stopped` **replaces step 8 entirely**: no unit
 file, no system user, and no permissions to fix by hand on the store. **It
 does not replace step 7.** The proxy in front still terminates TLS and still
 has to pass the WebSocket upgrade through, and that is still the part that
@@ -346,8 +345,8 @@ Only the published port moves; inside the container the service stays on
 `8099`, and so does everything the proxy in step 7 is configured against.
 
 **A new volume makes its key on the first start. A restored store does not.**
-Measured with a copied store and no key file beside it: the container refuses
-and restarts in a loop (`restarting`, exit code 3, seven restarts in the first
+Measured with a copied store and no key file beside it: the service refuses to
+start and the container restarts in a loop (`restarting`, exit code 3, seven restarts in the first
 twelve seconds, the health check `unhealthy`), and every attempt logs the same
 sentence with the way out. Put the key file of the old host into the volume,
 and nothing changes for any device (`-a` gives the file to the user of the
@@ -401,7 +400,7 @@ which is also what holds the certificate.
 **Behind the published port the peer is the gateway of the container's
 network, not `127.0.0.1`,** so the proxy on the host is not "its own host" to
 the service. Measured on 24.09.2026: without the gateway in
-`MAER_SYNC_TRUSTED_PROXIES`, ten failed sign ins from one address locked a
+`MAER_SYNC_TRUSTED_PROXIES`, ten failed sign-ins from one address locked a
 second address out too, because both were counted under the gateway. The
 compose file therefore puts its network on a fixed subnet (`10.89.12.0/29`,
 outside the ranges Docker hands out by itself) and trusts its gateway
@@ -443,8 +442,7 @@ build container ([step 3 of the setup](setup.md#3-run-the-tests-before-you-carry
 the image cannot quietly build with a different toolchain than the one the
 suite ran on. **And the binary in the image is the binary `bau.sh` builds**, byte for byte:
 the build stage uses the same paths (`CARGO_HOME`, `CARGO_TARGET_DIR`), and
-on 24.09.2026 both came out as the same 4818584 bytes with the same
-`sha256`. A host that installs by copy and a host that runs the container run
+on 24.09.2026 both came out as the same file with the same `sha256`. A host that installs by copy and a host that runs the container run
 the same product.
 
 ### Why the port is a variable and not an override file
@@ -454,8 +452,8 @@ entries, it does not replace them.** The override adds a *second* port, the
 container tries to bind both, and it fails on the one that is taken, the very
 port you are avoiding. Measured both ways: with the override, `compose config`
 publishes two ports; with the variable, one. `ports: !override` would replace
-(Compose 2.24 and newer), but it still needs a second file for something one
-place in this one settles.
+(Compose 2.24 and newer), but it still needs a second file for something that
+one place in the existing file settles.
 
 ---
 

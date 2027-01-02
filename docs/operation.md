@@ -40,10 +40,10 @@ schema, and an older build refuses a store written by a newer one; it says so
 and does not serve. So the backup goes back, not the file that the newer build
 touched.
 
-**The store is up to three files, and they go aside together.**
+**The store is up to three files; always move them aside together.**
 `sync.sqlite-wal` holds the latest writes, `sync.sqlite-shm` belongs to it,
 and after a stop both usually still lie there. A backup laid beside the old
-`-wal` does not hold: SQLite plays the old file into it, and the service is
+`-wal` does not stay as it was: SQLite plays the old file into it, and the service is
 back at the newer schema and refuses. Move the three, do not delete them:
 what was written after the backup lies there and nowhere else. After `backup`,
 `key` or `devices` on a stopped service the two can lie there as well, the
@@ -71,12 +71,12 @@ in place and served every document of the backup after these lines. The
 container has [its own commands](container.md#updating-the-container-and-the-way-back)
 for the same way.
 
-**A return brings back the passwords and the sign-ins of the backup too.** A
+**Going back also brings back the passwords and the sign-ins of the backup.** A
 password that was replaced after the backup signs in again, the new one does
 not, and every token that was withdrawn since opens the documents again: also
 the one on a stolen phone, if that was the reason for the change. So when a
-password was changed or a device was signed out after the backup, set the account
-back once, and when in doubt every account:
+password was changed or a device was signed out after the backup, reset the
+account once, and when in doubt every account:
 
     sudo -u <serviceuser> env \
       MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
@@ -90,7 +90,7 @@ other device then signs in with the new one. The documents stay as they are.
 last when it writes, and after the backup the store may have given versions the
 backup knows nothing of. So a backup says that it is one, and the first write
 after its return raises the versions of the whole store above all of them.
-There is nothing to do. **Three returns need a hand,** once, with the service
+There is nothing to do. **In three cases you have to run a command yourself,** once, with the service
 stopped, after the store lies in its place, and with a build that knows the
 command:
 
@@ -105,17 +105,18 @@ command:
 - both of these also after an update to a build that knows it, when the older
   build served the returned store first.
 
-**An older build says `no such command: after-restore` and changes nothing.** Let it
-serve without, and run the command after the next update, before the new build
+**An older build says `no such command: after-restore` and changes nothing.** Let
+it serve without the command, and run it after the next update, before the new build
 starts. Do not borrow the newer build for this step while the older one is to
 serve: opening the store may raise its schema, and the older one then refuses it.
 Until the command has run, a device that has not asked since the return may name
 a version that was given a second time.
 
-An older build does not read the mark of a backup and counts on from the number
-it finds. The mark stays, and the first write of a newer build raises the
-versions. Run it when in doubt: a second time costs nothing but numbers, of
-which there are enough for 4096 returns at the least. Were they ever used up, the
+An older build does not read the mark of a backup and continues counting from
+the number it finds. The mark stays, and the first write of a newer build raises the
+versions. When in doubt, run the command: a second time costs nothing but
+numbers, and there are enough of them for at least 4096 returns. Were they ever
+used up, the
 service would refuse to write (`there is no version left to give in this
 store`) and never begin anew.
 
@@ -124,14 +125,14 @@ shows.** Version 6 raises the store schema to 3, so an older build refuses the
 store afterwards, and the way back is the backup. And `/v1/key` answers `404`
 in version 6, which an app of version 5 reads as "the service is older than
 me" and stops syncing, before it sends a password. **Every device of every
-account speaks version 6 before the service does.** After the switch,
+account has to speak version 6 before the service does.** After the switch,
 `maer-sync devices <owner>` says, per device, how it last signed in.
 
-**The limit of that way back, said out loud:** it carries as long as the
-clients still speak what the previous build answers. Once a client relies on
+**The limit of that way back, said out loud:** it works as long as the clients still speak what the previous build answers. Once a client relies on
 something only the newer contract has, the previous build cannot answer it,
-and the way back becomes one directional. That is not an argument against the
-order of deployment, it is the reason for it: service first, clients second.
+and the update becomes a one-way street. That is the reason for the usual
+order: service first, clients second. The move to version 6 above is the
+exception: there the devices go first.
 
 ### Once, after the update: text deleted earlier
 
@@ -139,7 +140,7 @@ This version overwrites what it deletes: a dropped version of a document is
 gone from the files of the store after the next checkpoint. An older version
 only marked the space as free, so text deleted before the update may still
 stand in the file. One rewrite of the store clears it. Make a backup first,
-stop the service, and have twice as much free space as the store is large:
+stop the service, and have free space of twice the size of the store:
 
     sudo systemctl stop maer-sync.service
     sudo -u <serviceuser> sqlite3 /srv/maer-sync/data/sync.sqlite 'VACUUM;'
@@ -177,8 +178,8 @@ makes the old password worthless is changing it at the server it belongs to.
     maer-sync forget-versions <owner> --yes                  # and now they go
     maer-sync forget-versions <owner> <kind> <scope> --yes   # only those of one document
 
-Kind and scope stand in the count; a `-` there is the empty scope, in a shell
-`''`. In the container the command goes behind `docker compose run --rm
+The count names kind and scope; a `-` there is the empty scope, which you write
+as `''` in a shell. In the container the command goes after `docker compose run --rm
 maer-sync`. The service may run meanwhile, and the devices see no difference:
 they only ever get the newest version, and it keeps its number.
 
@@ -214,13 +215,13 @@ answers 200 with `{"ok":true}` and says nothing else.
 with `https`).** The service itself binds to `127.0.0.1`; the proxy has to
 carry the WebSocket upgrade on `/v1/changes`.
 
-**Over plain http not everything lies open, and not everything is covered.**
+**Over plain http not everything is exposed, and not everything is protected.**
 A device that speaks inside a session sends its token and its documents
 sealed. A device that knows no session sends its token and its documents in
 the clear, and everything between it and the service can read them;
 `MAER_SYNC_PLAIN_WAYS=off` turns such requests away, after they have gone
 over the line. Signing in never works that way: it needs a session. On first
-contact somebody on the way can answer with a key of their own, see `/v2/key`
+contact somebody in between can answer with a key of their own, see `/v2/key`
 below. TLS covers all of it.
 
     MAER_SYNC_DB=maer-sync.sqlite       # the store
@@ -237,7 +238,7 @@ others. Write them into a file `.env` beside `compose.yaml` and run
 `docker compose up -d`. A value that stands only in the shell is gone with the
 next `up` from another shell.
 
-**A value the service cannot read is said at the start.** For
+**If the service cannot read a value, it says so at the start.** For
 `MAER_SYNC_PLAIN_WAYS` and `MAER_SYNC_MAX_BODY_BYTES` the default then holds,
 and a line names the variable; a limit of `0` counts as unreadable, an empty
 value as not set. An unreadable entry in `MAER_SYNC_TRUSTED_PROXIES` stops the
@@ -252,19 +253,19 @@ command. An empty `MAER_SYNC_KEY` or `MAER_SYNC_KATALOG` counts as not set.
 
 ### The identity of this service
 
-**`/v2/key`, `/v1/session` and `/v2/session` carry no token, and that is the pattern rather
-than an omission.** `/v2/key` hands out the public half so a device can pin
+**`/v2/key`, `/v1/session` and `/v2/session` carry no token, and that is by
+design, not an omission.** `/v2/key` hands out the public half so a device can pin
 it, and `/v1/session` and `/v2/session` trade a Noise handshake (the second one hybrid) for an encrypted session. The caller proves who it is INSIDE the session,
-which is what lets a sign in be protected: a sign in carries the account
+and that is what makes it possible to protect a sign-in: a sign-in carries the account
 secret and happens before there is any token to prove anything with.
 
-**`/v2/key` is the trust on first use channel, and over a plain connection
+**`/v2/key` is the trust-on-first-use channel, and over a plain connection
 whoever sits in the middle can answer it with their own key.** So a device
 trusts the key the first time and holds on to it afterwards. The holding
-happens on the device, and it is what turns a later swap into an event.
+happens on the device, and it is what makes a later swap noticeable.
 
 On its first start the service makes itself a static key pair and prints the
-fingerprint. From then on that fingerprint is who it is, and devices hold on
+fingerprint. From then on that fingerprint is its identity, and devices hold on
 to it.
 
     $ maer-sync key
@@ -273,7 +274,7 @@ to it.
     this store expects: <fingerprint>
     the key <fingerprint> is the one this store expects
 
-(inside the container, the fingerprint left out.)
+(Run inside the container; the fingerprint is left out here.)
 
 Without a switch the command only shows: it makes no key and no store,
 records nothing and leaves an older store in its form.
@@ -282,15 +283,15 @@ records nothing and leaves an older store in its form.
 database.** A copy of the database travels to wherever backups travel, and a
 private key in it would let anybody holding an old copy answer as this
 service to every device that ever pinned it. The store remembers only the
-fingerprint, which names without proving and may sit in a backup safely.
+fingerprint, which names the service but proves nothing, and may safely sit in a backup.
 
 **So a backup is two things, the database and the key file, kept apart.**
-Restored onto the same machine the key is still there and nothing is asked.
+If you restore onto the same machine, the key is still there and nothing is asked.
 On a new machine put both back, the database and `identity.key`: then no
 device notices the move. With the database alone the service refuses to start.
 
-**A key that changed or went missing stops the service instead of growing a
-new one.** The refusal names the fingerprint it expected, the one it found,
+**A key that changed or went missing stops the service instead of making a new
+one.** The refusal names the fingerprint it expected, the one it found,
 and the way out. The service exits 3 and binds no port.
 
 Two commands say that a change is wanted, and nothing else in the service
@@ -308,16 +309,16 @@ back.
 
 `--adopt` is for moving a service onto a machine that keeps its own key.
 `--new` is a deliberate rotation: **every device that pinned the old key
-will refuse this service until somebody accepts the new one.** The
-new key is whole on the disk before anything changes, and the old one stays at
+will refuse this service until somebody accepts the new one.** The new key is
+completely on the disk before anything changes, and the old one stays at
 its place until the new one takes it. The command keeps the
 previous key file beside the new one as `identity.key.was-<date>-<time>`,
 because a rotation done by mistake must not be unrecoverable. **Every
 rotation keeps its own file**, so the second one does not write over what
 the first put aside; the command prints the name it used.
 
-When the expected key lies beside its place, because a change was interrupted
-or somebody moved the file, `serve` and `key` name that file. Give it the name
+When the expected key lies in another file beside its place, because a change
+was interrupted or somebody moved the file, `serve` and `key` name that file. Give it the name
 of the key file again; no device notices. A kept file that cannot be read is
 named too and passed over.
 
@@ -331,15 +332,15 @@ key that was never used. Delete it, unless `MAER_SYNC_KEY` names it. The files
 Once a device holds the key it opens a handshake on `/v1/session` and from
 then on sends every ordinary request SEALED: `POST /v1/session` with the
 session's name in `X-Maer-Session` and a sealed frame as the body. The frame
-is the ordinary wire, whole (method, target, headers, body), the service runs
-it through the same doors a plain request goes through, and the reply comes
+holds the whole ordinary request (method, target, headers, body). The service
+runs it through the same doors a plain request goes through, and the reply comes
 back sealed. Nobody between the device and this process reads the token, the
-path or the document. The exact shape stands in `CONTRACT.md`.
+path or the document. The exact form is described in `CONTRACT.md`.
 
 **Requests outside a session are answered until you turn them off.**
 A device that was not updated speaks in the clear, and it must keep syncing
-until it is. When every device speaks inside, set `MAER_SYNC_PLAIN_WAYS=off`:
-a plain request then gets a `426` with a sentence, and `/v1/health`,
+until it is. When every device speaks inside a session, set `MAER_SYNC_PLAIN_WAYS=off`:
+a plain request then gets a `426` with a message, and `/v1/health`,
 `/v2/key`, `/v1/session` and `/v2/session` keep answering. In the container the
 line goes into `.env`, see above. The suite drives both settings;
 **which one your devices need is measured on them, not here.**
@@ -347,7 +348,7 @@ line goes into `.env`, see above. The suite drives both settings;
 **A restart ends every session, on purpose.** The keys live in memory and
 nowhere else, so a session that survived a restart would be one whose keys
 were on disk. The device answers a `410` with one new handshake and one
-retry, and nobody sees a sentence.
+retry, and nobody sees a message.
 
 **A socket that may not open is refused before the upgrade, with a `403` and
 an empty body**, whatever the reason: a wrong path, no token, an unknown
@@ -357,8 +358,8 @@ stands for (for example 4401 for a missing token, 4410 for a session that has
 ended, 4426 for a plain socket).
 A client that asked with a token reads the `403` as "not authorized" the same
 as a REST 401, never as "unreachable"; its REST calls carry the same token and
-answer first, so the authorization state is driven there and the socket is only
-a silently reopened accelerator. A client that asked with a session reads it as
+answer first, so the authorization state is decided there, and the socket only
+speeds things up and is reopened silently. A client that asked with a session reads it as
 the end of that session: it makes one new handshake and tries once more, and
 its token is not in doubt.
 
@@ -368,17 +369,17 @@ sentence; a failed sign-in leaves that address and the owner, one that succeeds
 the device name too. Behind a proxy that address is the one of the proxy; only
 the line of a sign-in held back for too many attempts names the address from
 `X-Real-IP`. Never a token, never a secret, never a body, and a case in the
-suite reads the log to hold that. Without those lines the case the service is
-built for, a device that writes empty at start-up and a client that swallows
-the 409, would be invisible for as long as it lasts.
+suite reads the log to make sure of that. Without those lines the case the
+service is built for (a device that writes empty at start-up and a client that
+swallows the 409) would be invisible for as long as it lasts.
 
-**What a caller chose stands in the log as one word.** In the path, the kind,
+**What a caller chose appears in the log as one word.** In the path, the kind,
 the scope, the device, the owner and the source of the catalog a space is written `\u{20}`, a line
 break `\u{a}`, any other control character as its number too, and a backslash
 is doubled; after 200 characters a value ends in `...<n>-more`. A filter on an
 account named `anna b` therefore looks for `owner=anna\u{20}b`.
 
-**The body limit is host protection, not a data ceiling.** A document
+**The body limit protects the host; it is not a ceiling for data.** A document
 larger than `MAER_SYNC_MAX_BODY_BYTES` is refused with 413 before it is
 held in memory. It is generous on purpose and set per deployment; the
 shrink gate protects the data, this protects the machine.

@@ -4,30 +4,29 @@ Der Weg ohne Docker, Schritt für Schritt, und die Umgebung, die der Dienst lies
 
 ## Einrichten
 
-Wo ein Schritt zitiert, was zurückkam, lief er am 24.09.2026 auf einem
-Debian-Wirt gegen einen Wegwerf-Speicher, und die Ausgabe ist die, die
-zurückkam. Wo ein Schritt nicht so lief, wie er dasteht, sagt er das an Ort
+Wo ein Schritt eine Ausgabe zeigt, lief er am 24.09.2026 auf einem Debian-Server
+gegen einen Wegwerfspeicher, und genau diese Ausgabe kam zurück. Wo ein Schritt nicht so lief, wie er dasteht, sagt er das an Ort
 und Stelle.
 
 ### 1. Was es braucht
 
-**Nichts auf dem Wirt.** Das Binary ist statisch gegen musl gelinkt und bringt
+**Nichts auf dem Server.** Das Binary ist statisch gegen musl gelinkt und bringt
 seine eigene Laufzeit mit: kein Interpreter, keine virtuelle Umgebung, keine
 Systembibliothek. Was du brauchst, ist eine Maschine, die es bauen kann, und
-diese Maschine braucht Docker: der Build läuft in einem festgenagelten Image,
+diese Maschine braucht Docker: der Build läuft in einem gepinnten Image,
 damit die Toolchain nicht wegdriften kann. `werkzeug/README.md` erklärt,
-warum, und was das Festnageln abdeckt. Bau nicht mit einem lokal installierten
-cargo, außer du bist bereit zu beantworten, worin sich deine Toolchain
+warum, und was das Pinnen abdeckt. Bau nicht mit einem lokal installierten
+cargo, außer du bist bereit zu erklären, worin sich deine Toolchain
 unterscheidet.
 
-Build-Wirt und Ziel müssen zusammenpassen: das Werkzeug weigert sich, quer zu
-kompilieren, also baut ein x86_64-Wirt das x86_64-Ziel und ein aarch64-Wirt
+Der bauende Rechner und das Ziel müssen zusammenpassen: das Werkzeug weigert sich, quer zu
+kompilieren, also baut ein Rechner mit x86_64 das Ziel für x86_64 und einer mit aarch64
 sein eigenes.
 
 **Was in diesem Repository Python ist, ist nicht der Dienst.** Die Zäune in
-`tests/test_*.py` halten das Repository selbst: Lizenzköpfe, was `git`
+`tests/test_*.py` prüfen das Repository selbst: Lizenzköpfe, was `git`
 verfolgt, die Tore, beide Sprachen dieser Seiten. Sie fragen `git`, und das
-lebt auf dem Wirt und nicht im Build-Image, also laufen sie auf dem Wirt, in
+lebt auf dem Rechner und nicht im Bauabbild, also laufen sie auf dem Rechner, in
 Python nur mit der Standardbibliothek. Du brauchst `python3` und `git`, um sie
 auszuführen, nie, um den Dienst zu betreiben.
 
@@ -37,12 +36,12 @@ auszuführen, nie, um den Dienst zu betreiben.
     cd maer-sync
     werkzeug/bau.sh build --release
 
-Liegt das festgenagelte Build-Image noch nicht auf dieser Maschine, hält das
+Liegt das gepinnte Bauabbild noch nicht auf dieser Maschine, hält das
 Werkzeug an und nennt das `docker pull`, das es holt; führ diese Zeile aus und
 wiederhol den Bau.
 
 **Der erste Build braucht das Netz**: er holt die Crates, die `Cargo.lock`
-festnagelt, nach `ziel/cargo-home` im Projekt und nicht in dein Home.
+festlegt, nach `ziel/cargo-home` im Projekt und nicht in dein Home.
 Danach hält `--offline` jeden späteren Build genau an das, was geholt wurde:
 
     werkzeug/bau.sh build --release --offline
@@ -52,7 +51,7 @@ Das Ergebnis landet in
 `ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, etwa 5,3 MB.
 
 Prüf, was du gebaut hast, denn ein Binary sagt nichts über sich selbst (siehe
-[Einen laufenden Wirt betreiben, Abschnitt „Wissen, welcher Build
+[Einen laufenden Server betreiben, Abschnitt „Wissen, welcher Build
 läuft“](operation.de.md#wissen-welcher-build-läuft)):
 
     ls -l ziel/abbau/*/release/maer-sync
@@ -65,8 +64,7 @@ läuft“](operation.de.md#wissen-welcher-build-läuft)):
 Das führt `git add -A` aus und dann das ganze Tor, `werkzeug/tor.sh`: die
 Rust-Suiten des Dienstes und des Abrufprogramms, die Zäune des Repositorys, die
 Zeugen der Haken und die des Tors auf dem Server. Ein Push und der CI-Lauf
-nehmen dasselbe Tor. `git add -A` kommt mit Absicht zuerst: der Lizenz-Zaun
-fragt git, was verfolgt wird, also käme eine unverfolgte Datei ungesehen durch.
+nehmen dasselbe Tor. `git add -A` kommt mit Absicht zuerst: der Lizenzzaun fragt git, was verfolgt wird, also käme eine unverfolgte Datei ungesehen durch.
 Der erste Lauf braucht das Netz, für die Crates des Abrufprogramms.
 
 Ein grüner Lauf endet mit `clear to commit`. Ein roter endet mit `HOLD` und
@@ -76,20 +74,20 @@ Dienst und das Abrufprogramm:
     werkzeug/bau.sh test --offline
     werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
 
-**Ein Übersprung ist kein Bestehen, und der Lauf zählt beide getrennt.** Was er
+**Übersprungen ist nicht bestanden, und der Lauf zählt beides getrennt.** Was er
 als `ignored` zählt, sind Messungen von Hand, die ein einfacher Lauf mit Absicht
 auslässt. Sie stehen in den Tests als `#[ignore]` und laufen, wenn man sie
 verlangt:
 
     werkzeug/bau.sh test --offline -- --ignored --nocapture
 
-### 4. Auf den Wirt bringen
+### 4. Auf den Server bringen
 
 Das Binary braucht einen Ort, eine Datenbank und einen Schlüssel. Sonst nichts.
 
     sudo install -o <serviceuser> -g <serviceuser> -m 755 maer-sync /srv/maer-sync/maer-sync
 
-Der Dienst-Benutzer braucht Schreibzugriff auf das Verzeichnis mit der
+Der Dienstbenutzer braucht Schreibzugriff auf das Verzeichnis mit der
 Datenbank und dem Schlüssel, und nichts darüber hinaus. **Hier nicht so
 gelaufen, wie es dasteht**: Pfad und Benutzer sind Beispiele.
 
@@ -105,9 +103,9 @@ sagt das:
 **Ab dann merkt sich der Speicher ihn**, den Fingerabdruck und nie die private
 Hälfte, und eine Schlüsseldatei, die fehlt oder anders ist, hält den Dienst
 an. Er beendet sich mit Code **3** und bindet keinen Port, statt sich eine neue
-Identität zuzulegen, die jedes Gerät ablehnen würde. Genau darauf läuft eine
-Wiederherstellung auf einer neuen Maschine auf; siehe
-[Einen laufenden Wirt betreiben, Abschnitt „Die Identität dieses Dienstes“](operation.de.md).
+Identität zuzulegen, die jedes Gerät ablehnen würde. Genau das passiert bei
+einer Wiederherstellung auf einer neuen Maschine; siehe
+[Einen laufenden Server betreiben, Abschnitt „Die Identität dieses Dienstes“](operation.de.md).
 
 Um den Schlüssel vor dem ersten Start zu machen oder ihn bewusst zu ersetzen:
 
@@ -117,7 +115,7 @@ Um den Schlüssel vor dem ersten Start zu machen oder ihn bewusst zu ersetzen:
       /srv/maer-sync/maer-sync key --new
 
 Er gibt den Fingerabdruck aus. **Kopier diese Schlüsseldatei jetzt an einen
-sicheren Ort.** Clients nageln den Fingerabdruck beim ersten Kontakt fest, also
+sicheren Ort.** Clients halten den Fingerabdruck beim ersten Kontakt fest, also
 heißt ein verlorener Schlüssel, dass jedes Gerät dem Dienst wieder von vorn
 vertrauen muss, und eine App kann verlieren, was nur auf dem Gerät lag, zum
 Beispiel den Hörverlauf. Einen Schlüssel zu ersetzen, den Geräte schon kennen,
@@ -132,16 +130,16 @@ kostet dasselbe: gibt es die alte Schlüsseldatei noch, leg sie zurück.
     account someone laid down
 
 **Das Passwort kommt über stdin und nie über die Befehlszeile**, weil ein
-Argument für jeden anderen Prozess auf der Maschine sichtbar ist und in der
-Shell-History landet. Der Dienst speichert einen scrypt-Hash, nie das
+Argument für jeden anderen Prozess auf der Maschine sichtbar ist und
+im Verlauf der Shell landet. Der Dienst speichert einen scrypt-Hash, nie das
 Passwort.
 
-**Dieses Passwort kennt der Betreiber, also öffnet es immer nur einen Wechsel.**
+**Dieses Passwort kennt der Betreiber, also taugt es nur dazu, ein neues zu setzen.**
 Das Konto beginnt in der Form `secret`; das erste Gerät, das sich anmeldet,
 liest das und setzt im selben Schritt ein neues Passwort, und ab dann meldet
 nur noch das neue an, als Nachweis, den der Dienst nicht in ein Passwort
 zurückverwandeln kann. Ein Passwort, das der Dienst oder der Betreiber einmal
-kannte, wird nie zum Schlüssel der Feed-Zugangsdaten.
+kannte, wird nie zum Schlüssel der Zugangsdaten für Feeds.
 
 **Ein Konto, das schon da ist, wird abgelehnt**, und der Befehl endet mit 1:
 
@@ -166,27 +164,27 @@ Sitzung, egal, was `MAER_SYNC_PLAIN_WAYS` sagt:
 mit Status `426`. Gelaufen am 24.09.2026 auf dem freien Port `18231`. Die
 ganze Anmeldung, vom Handshake über den Wechsel bis zur Versuchsgrenze, fährt
 `werkzeug/geheimnisprobe.py` auf einem laufenden Build durch, gegen einen
-Wegwerf-Speicher.
+Wegwerfspeicher.
 
 ### 7. Einen Proxy davorsetzen und den Socket beweisen
 
 **Das ist der Schritt, der leise schiefgeht.** Ein Proxy, der REST weiterreicht,
 aber das WebSocket-Upgrade fallen lässt, hinterlässt einen Dienst, der völlig
 gesund aussieht: die Anmeldung geht, Dokumente reisen, und nur der Push fehlt,
-also kommt eine Änderung dreißig Sekunden zu spät statt sofort. Nichts
-protokolliert einen Fehler.
+also kommt eine Änderung dreißig Sekunden zu spät statt sofort. Ein Fehler wird
+nirgends protokolliert.
 
 **Das nginx-Beispiel lief mit nginx 1.29.8 vor dem Dienst, mit einem anderen
 Port und einem selbst ausgestellten Zertifikat:** Anmeldung, ein Dokument von
-60 MB und ein Changes-Socket, der 125 Sekunden still war, gingen durch.
+60 MB und ein Änderungssocket, der 125 Sekunden still war, gingen durch.
 
-**Mit den drei Upgrade-Zeilen** antwortet der Handshake mit Token `101` und
+**Mit den drei Zeilen für das Upgrade** antwortet der Handshake mit Token `101` und
 ohne `403` mit leerem Body. Ohne sie antwortet REST weiter `200`, und das
-Upgrade liefert mit Token **`404`** und ohne `401`: kein Hängen und kein 502,
+Upgrade liefert mit Token **`404`** und ohne `401`: kein Hänger und kein 502,
 und genau deshalb sieht nichts kaputt aus. Ohne `proxy_read_timeout` schließt
 nginx einen Socket, auf dem 60 Sekunden nichts gesagt wurde.
 
-Das Beispiel nennt jede Zeile, die der Dienst braucht; ob es auf deinem Wirt
+Das Beispiel nennt jede Zeile, die der Dienst braucht; ob es auf deinem Server
 wirkt, zeigt der Beweis danach.
 
     location /v1/changes {
@@ -206,8 +204,8 @@ wirkt, zeigt der Beweis danach.
     }
 
 **`client_max_body_size` gehört dazu.** Ohne die Zeile nimmt nginx 1 MiB und
-beantwortet ein größeres Dokument selbst mit `413`: diese Art gleicht nicht
-mehr ab, und im Log des Dienstes steht nichts. `64m` ist die Grenze des
+beantwortet ein größeres Dokument selbst mit `413`: diese Art von Dokument wird
+nicht mehr abgeglichen, und im Log des Dienstes steht nichts. `64m` ist die Grenze des
 Dienstes; wer `MAER_SYNC_MAX_BODY_BYTES` anhebt, hebt beide an. Caddy setzt
 von sich aus keine Grenze.
 
@@ -215,7 +213,7 @@ von sich aus keine Grenze.
 fehlgeschlagene Anmeldungen für einen Besitzernamen von einer Adresse
 innerhalb von fünfzehn Minuten, und die nächste antwortet `429`. Der Dienst
 nimmt die Adresse aus `X-Real-IP` **nur, wenn die Verbindung von einem Proxy
-kommt, dem er vertraut**: von Haus aus sein eigener Wirt (`127.0.0.1` und
+kommt, dem er vertraut**: von Haus aus der eigene Rechner (`127.0.0.1` und
 `::1`), denn dort sitzt der Proxy. Von überall sonst nimmt er die Gegenstelle
 und übergeht den Header, also kann sich niemand die Adresse aussuchen, unter
 der er gezählt wird. Ohne die Zeile ist jedes Gerät hinter dem Proxy eine
@@ -228,7 +226,7 @@ dass ihm vertraut wird, sagt der Dienst es einmal in seinem Protokoll.
 eine kommagetrennte Liste von Adressen, je eine Maschine und keine Bereiche.
 Der Dienst gibt beim Start die Liste aus, der er vertraut
 (`trusting X-Real-IP from: …`), und ein Eintrag, den er nicht lesen kann, hält den Start mit
-Exit-Code 6 an und nennt den Eintrag, weil eine Liste, die still kürzer wurde,
+Exitcode 6 an und nennt den Eintrag, weil eine Liste, die still kürzer wurde,
 wieder jedes Gerät als eines zählen würde. Der Container setzt das für dich;
 siehe [Im Container betreiben](container.de.md).
 
@@ -254,9 +252,9 @@ geschützt ist und was nicht, steht in [Betrieb](operation.de.md).
 ### 8. Es von selbst starten lassen
 
 **Oder überspring diesen Schritt ganz und nimm den Container** (siehe [Im Container betreiben](container.de.md)): `restart: unless-stopped` ist dieser Schritt, und er braucht
-keine Unit-Datei, keinen Systembenutzer und keine von Hand gerichteten Rechte.
+keine Unitdatei, keinen Systembenutzer und keine von Hand gerichteten Rechte.
 
-**Der Speicher und sein Verzeichnis müssen dem Dienst-Benutzer gehören**, sonst
+**Der Speicher und sein Verzeichnis müssen dem Dienstbenutzer gehören**, sonst
 kommt der Dienst hoch und kann nicht schreiben, oder er kommt gar nicht hoch.
 **Hier nicht so gelaufen, wie es dasteht**: Pfade und Benutzer sind Beispiele.
 
@@ -285,7 +283,7 @@ kommt der Dienst hoch und kann nicht schreiben, oder er kommt gar nicht hoch.
     [Install]
     WantedBy=multi-user.target
 
-**`MAER_SYNC_BIND` ist eine Adresse, Wirt und Port zusammen.** Eine Variable
+**`MAER_SYNC_BIND` ist eine Adresse, IP und Port zusammen.** Eine Variable
 für den Port allein liest der Dienst nicht. Siehe [Umgebung](#umgebung) unten.
 
 ### 9. Sichern, und die Sicherung sich selbst beweisen lassen
@@ -296,19 +294,19 @@ für den Port allein liest der Dienst nicht. Siehe [Umgebung](#umgebung) unten.
 
     fits: 1 documents, 7 bytes, came back unchanged
 
-Es schreibt mit SQLite (`VACUUM INTO`) eine Kopie des laufenden Speichers, öffnet
+Der Befehl schreibt mit SQLite (`VACUUM INTO`) eine Kopie des laufenden Speichers, öffnet
 sie so, wie es eine Wiederherstellung täte, vergleicht jedes Dokument nach
-Größe und endet nur dann mit 0, wenn die Kopie passend zurückkam. Plan es ein
-und alarmier auf den Exit-Code: **eine Sicherung, die nie geöffnet wurde, ist
+Größe und endet nur dann mit 0, wenn die Kopie passt. Plan ihn ein und lass dich
+nach dem Exitcode alarmieren: **eine Sicherung, die nie geöffnet wurde, ist
 eine Datei, keine Sicherung.** Die Kopie bekommt den angegebenen Namen erst,
-wenn sie passend zurückkam; eine Sicherung, die dort schon liegt, bleibt also,
+wenn sie diese Prüfung bestanden hat; eine Sicherung, die dort schon liegt, bleibt also,
 wenn die neue scheitert. Ersetzt wird nur eine Datenbank oder eine leere Datei,
 sonst nichts: Nennst du die Schlüsseldatei, endet der Befehl mit 1, und der
 Schlüssel bleibt. Dasselbe gilt für eine alte Sicherung, die an ihrem Anfang
 beschädigt ist; leg sie vorher beiseite. Ein Pfad ohne Speicher endet mit
-Exit-Code 2, und dort entsteht nichts.
+Exitcode 2, und dort entsteht nichts.
 
-**Ein Speicher, in dem nichts liegt, sichert nicht als passend.** Er sagt
+**Die Sicherung eines Speichers, in dem nichts liegt, besteht nicht.** Sie sagt
 
     not_measured: not measured, the backup held no documents
 
@@ -317,16 +315,16 @@ hat.
 
 **Eine Sicherung trägt die Rechte des Speichers.** Ein Speicher mit `600` ergibt
 Sicherungen mit `600`, und sie gehören dem Benutzer, der den Befehl ausgeführt
-hat: ein Auftrag eines anderen Benutzers, der sie abholt, kann sie dann nicht
-mehr lesen. Lass ihn als Dienst-Benutzer laufen, oder gib dem Speicher eine
+hat: ein Job eines anderen Benutzers, der sie abholt, kann sie dann nicht
+mehr lesen. Lass ihn als Dienstbenutzer laufen, oder gib dem Speicher eine
 Gruppe, die lesen darf.
 
-**Es kopiert den Speicher und NICHT die Schlüsseldatei des Dienstes**, mit
+**Der Befehl kopiert den Speicher und NICHT die Schlüsseldatei des Dienstes**, mit
 Absicht: ein privater Schlüssel in einer Sicherung ließe jeden, der eine alte
 Kopie hat, als dieser Dienst antworten. Zur Sicherung gehören also zwei
 Dinge: die Datenbank und die Schlüsseldatei. Kopier `identity.key` getrennt und
 bewahr sie dort auf, wo keine Datenbanksicherung hingeht. Siehe
-[Einen laufenden Wirt betreiben, Abschnitt „Die Identität dieses Dienstes“](operation.de.md).
+[Einen laufenden Server betreiben, Abschnitt „Die Identität dieses Dienstes“](operation.de.md).
 
 **Der Build, der sichert, darf neuer sein als der, der gerade läuft.** `backup`,
 `key`, `devices` und `forget-versions` ohne `--yes` lesen den Speicher nur: sein Schema bleibt, wie es ist, und
@@ -358,9 +356,9 @@ wie `0.0.0.0` wird über Loopback gefragt) und endet mit 0, wenn die Antwort
     not healthy: nothing answers on 127.0.0.1:18231: Connection refused (os error 111)
 
 Es beweist, dass ein Dienst läuft und ordentlich antwortet, nicht welcher.
-`/v2/key` antwortet mit dem Fingerabdruck, den du dir in Schritt 5 notiert
-hast, und nennt die Version des Vertrags, die er spricht, und erst der
-Vergleich dieser beiden beweist, dass der Dienst der ist, den du angelegt hast,
+`/v2/key` antwortet mit dem Fingerabdruck und nennt die Version des Vertrags,
+die der Dienst spricht. Erst der Vergleich mit dem Fingerabdruck, den du dir in
+Schritt 5 notiert hast, beweist, dass der Dienst der ist, den du angelegt hast,
 und kein Fremder auf einem Port, den du für frei gehalten hast.
 
 Den Rest sagt dir das Log. Der Dienst schreibt eine Zeile pro Anfrage, mit dem
@@ -369,9 +367,9 @@ inneren Pfad, dem Status und der Dauer:
     2026-09-23T22:23:28.219Z INFO maer.sync access from=127.0.0.1:39738 session=- inner=false method=GET path=/v1/health scope=- status=200 ms=0
 
 Ein Dienst, der unter Last gar nichts protokolliert, ist nicht untätig, er ist
-ein Build von vor `v0.2.0`.
+ein Build aus der Zeit vor `v0.2.0`.
 
-### 11. Die App darauf zeigen lassen
+### 11. Die App mit dem Dienst verbinden
 
 In Mär: Einstellungen, der Abschnitt Mär-Sync-Dienst. Drei Felder: die Adresse
 mit ihrem Schema (`https://sync.example.com`), der Besitzer und das Passwort
@@ -381,8 +379,8 @@ weil der Dienst nie ein Passwort zu sehen bekommt, das er beurteilen könnte.
 Die Anmeldung tauscht einen Nachweis gegen ein Token, das das Gerät in seinem
 Schlüsselbund behält.
 
-Der Schalter darüber entscheidet, ob überhaupt etwas reist. Eingerichtet und
-abgeschaltet heißt, nichts bewegt sich, und die Seite sagt das.
+Der Schalter darüber entscheidet, ob überhaupt etwas reist. Ist der Abgleich
+eingerichtet, aber abgeschaltet, bewegt sich nichts, und die Seite sagt das.
 
 ## Umgebung
 
@@ -396,7 +394,7 @@ Jede Variable, die der Dienst liest, mit ihrer Vorgabe.
 | `MAER_SYNC_PLAIN_WAYS` | an |
 | `MAER_SYNC_MAX_BODY_BYTES` | 67108864 (64 MiB) |
 | `MAER_SYNC_TRUSTED_PROXIES` | `127.0.0.1,::1`: wessen `X-Real-IP` geglaubt wird, siehe Schritt 7 |
-| `MAER_SYNC_KATALOG` | leer: kein Katalog, siehe „Der Katalog-Index (optional)“ |
+| `MAER_SYNC_KATALOG` | leer: kein Katalog, siehe „Der Katalogindex (optional)“ |
 
 **`MAER_SYNC_BIND` ist die Falle.** `MAER_SYNC_HOST` und `MAER_SYNC_PORT` liest
 der Dienst nicht. Eine Unit- oder Compose-Datei, die sie stattdessen setzt,
@@ -411,9 +409,9 @@ Rücksicht auf Groß- und Kleinschreibung und ohne die Leerzeichen um den Wert.
 Jedes andere Wort lässt die unverschlüsselten Wege an, und der Dienst sagt das beim
 Start mit dem Namen der Variable. Ob es gewirkt hat, zeigt das Verhalten: mit
 abgeschalteten unverschlüsselten Wegen antwortet `/v1/doc/...` mit **426** statt 401,
-und das sogar mit einem gültigen Token, weil die Sperre vor der Token-Prüfung
+und das sogar mit einem gültigen Token, weil die Sperre vor der Tokenprüfung
 sitzt.
 
 ---
 
-Weitere Seiten: [Von Hand einrichten](setup.de.md) · [Im Container betreiben](container.de.md) · [Der Katalog-Index (optional)](catalog.de.md) · [Einen laufenden Wirt betreiben](operation.de.md) · [Konten und Anmeldung](accounts.de.md) · [Wie es gebaut ist](design.de.md) · [Tests und Messungen](testing.de.md)
+Weitere Seiten: [Von Hand einrichten](setup.de.md) · [Im Container betreiben](container.de.md) · [Der Katalogindex (optional)](catalog.de.md) · [Einen laufenden Server betreiben](operation.de.md) · [Konten und Anmeldung](accounts.de.md) · [Wie es gebaut ist](design.de.md) · [Tests und Messungen](testing.de.md)

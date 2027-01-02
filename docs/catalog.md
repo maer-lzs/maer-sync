@@ -5,15 +5,15 @@ What the fetch program asks, what it stores, and how to switch it on and off. Ba
 ## Catalog index (optional)
 
 **Off unless you switch it on.** A host can carry a catalog index of public
-sources, so devices read the free catalogs (titles, rights, covers later)
+sources, so devices read the free catalogs (titles, rights and, later, covers)
 from their own server instead of asking every source themselves. The audio
 file always comes from the source, never through this service.
 
 **What it fetches.** A second program, `maer-sync-abruf`, in its own
 container, asks eight sources: archive.org for LibriVox, its audiobooks, the
-netlabels, the theme shelves of the 78 rpm collection and old time radio,
-Wikimedia Commons for the recordings of Musopen, Radio Browser for its
-stations, and a mirror of Project Gutenberg for its recordings. One source at a time, one request a second at most, as
+netlabels, the theme shelves of the 78 rpm collection and old time radio;
+Wikimedia Commons for the recordings of Musopen; Radio Browser for its stations;
+and a mirror of Project Gutenberg for its recordings. One source at a time, one request a second at most, as
 `Maer/1.0 (+https://maer.fm)`. Each source gets a full pass once a week and
 a daily look at what was added; Musopen and Radio Browser cannot be asked
 for that, so they take a full pass every day, and Project Gutenberg has the
@@ -22,20 +22,20 @@ five archive.org sources: about 35 requests and 20 MB a day, and once a week
 a full pass of about 165 MB. Project Gutenberg comes from its mirror
 `gutenberg.pglaf.org`: once a week the catalog dump (about 21 MB) and the
 record of every work of type Sound (about 1100, a few KB each, one a
-second); a work whose record states copyright stays out. The radio play
-feeds follow as their reader is built.
+second); a work whose record states copyright stays out. The radio play feeds
+follow once their reader is built.
 
 **The popularity step.** A full pass also asks each source for its number
 (archive.org `downloads`, also in the daily look, where it goes unused;
-Radio Browser `votes`; the Gutenberg record's downloads) and gives every row
-the tenth of its source, `beliebt_stufe` 1 to 10; Musopen states no number.
-Only a full pass sets it, so a row changes only when its tenth does. The
+Radio Browser `votes`; the Gutenberg record's downloads) and assigns every row
+to a tenth of its source, `beliebt_stufe` 1 to 10; Musopen states no number.
+Only a full pass sets it, so a row changes only when its tenth does. The log
 line of a run names `stufen_gewechselt=N`, the rows whose step moved.
 
 **What it stores.** Records only (title, author, year, rights, shelves) in
 one file, `katalog.db`, on its own volume; no audio, no account, no user
 data. The fetch program has no port and never sees the user store; the
-service mounts the catalog read only and holds no write right on it. Without
+service mounts the catalog read only and has no write access to it. Without
 the file, or with it unreadable, the catalog paths answer 404 or 503 and
 everything else works as before.
 
@@ -49,13 +49,13 @@ the service reads the file, and start the profile so the fetch program runs.
 Its log has one line per run, `lauf quelle=... ausgang=...`. When a source
 is refused three runs in a row, or again a day after its first refusal, the
 log gets one line more, `meldung quelle=... wiederholt abgewiesen grund=...`,
-once until a run of that source succeeds; the reason carries no user or
+once, until a run of that source succeeds; the reason leaves out the user and
 password of an address. The program sends nothing itself;
 `werkzeug/meldung/abruf-meldung.sh` with its unit and timer hands such lines
 to a command of the host.
 
 A full pass of LibriVox, the archive books, the netlabels and old time radio
-counts against the `total` of the scrape answer it reads. advancedsearch
+is checked against the `total` of the scrape answer it reads. advancedsearch
 answers its own count, `numFound`, from another index; when the two differ,
 the line names both (`gegenprobe numfound=... total=...`). They differ by
 one now and then; beyond 10 records or a thousandth of the total, whichever
@@ -103,14 +103,14 @@ unset `MAER_SYNC_KATALOG`, and `docker compose up -d`; the catalog paths
 answer 404 again. (If the variable stands in `.env`, take the line out there.)
 
 **Remove the volume of the catalog** only when you want the space back; the
-next run rebuilds it. The service mounts it too, so both containers go first.
+next run rebuilds it. The service mounts it too, so both containers have to be removed first.
 `down` without `-v` leaves the store and the key where they are:
 
     docker compose --profile katalog down
     docker volume rm maer-sync_maer-sync-katalog
     docker compose up -d
 
-The last line lays the volume down again, empty.
+The last line creates the volume again, empty.
 
 ---
 

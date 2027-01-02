@@ -13,14 +13,14 @@ The Rust suites run in the pinned build image and print their counts per file.
 On a fresh clone, fetch the crates of both first (`werkzeug/bau.sh fetch
 --locked`, and once more with `--manifest-path abruf/Cargo.toml`): the runs with
 `--offline` do not.
-The repository fences run on the host, because they ask git. A case that
-cannot put its question on this copy skips with its reason instead of passing.
+The repository fences run on the host, because they ask git. A case that cannot
+be checked on this copy is skipped with its reason instead of passing.
 
 ## What is measured, and what is not
 
 - The suites drive the service alone, as units and over real connections:
   signing in, the round trip of a document and the changes socket. Neither the
-  app nor a proxy is part of them; what was run through nginx stands in [step 7
+  app nor a proxy is part of them; what was run through nginx is described in [step 7
   of the setup](setup.md#7-put-a-proxy-in-front-and-prove-the-socket).
 - The takeover end to end (a locked, playing device stops within the claim's
   cadence when the other starts) needs two devices and is not measured here.

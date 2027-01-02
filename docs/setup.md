@@ -4,9 +4,9 @@ The way without Docker, step by step, and the environment the service reads. Bac
 
 ## Setting it up
 
-Where a step quotes what came back, it was run on a Debian host on 24.09.2026
-against a throwaway store, and the output is the one that came back. Where a
-step was not run as written, it says so where it stands.
+Where a step shows output, it was run on a Debian host on 24.09.2026 against a
+throwaway store, and this is the output that came back. Where a step was not run
+as written, it says so in that place.
 
 ### 1. What it needs
 
@@ -15,14 +15,14 @@ carries its own runtime: no interpreter, no virtual environment, no system
 library. What you need is a machine that can build it, and that machine needs
 Docker: the build runs inside a pinned image so that the toolchain cannot
 drift. `werkzeug/README.md` explains why, and what the pinning covers. Do not
-build with a locally installed cargo unless you are prepared to answer what
-your toolchain differs in.
+build with a locally installed cargo unless you are prepared to explain how your
+toolchain differs.
 
-Build host and target must match: the tool refuses to cross compile, so an
+Build host and target must match: the tool refuses to cross-compile, so an
 x86_64 host builds the x86_64 target and an aarch64 host builds its own.
 
 **What is Python in this repository is not the service.** The fences in
-`tests/test_*.py` hold the repository itself: license headers, what `git`
+`tests/test_*.py` check the repository itself: license headers, what `git`
 tracks, the gates, both languages of these pages. They ask `git`, which lives
 on the host and not in the build image, so they run on the host, in Python
 with the standard library only. You need `python3` and `git` to run them,
@@ -65,14 +65,14 @@ asks git what is tracked, so an untracked file would pass unseen. The first run
 needs the network, for the crates of the fetch program.
 
 A green run ends in `clear to commit`. A red one ends in `HOLD` and names the
-file that holds the whole run. The Rust suites alone, the service and the fetch
+file in which the whole run is recorded. The Rust suites alone, the service and the fetch
 program:
 
     werkzeug/bau.sh test --offline
     werkzeug/bau.sh test --offline --manifest-path abruf/Cargo.toml
 
-**A skip is not a pass, and the run counts both apart.** What it counts as
-`ignored` are measurements by hand that a plain run leaves out on purpose.
+**A skip is not a pass, and the run counts the two separately.** What it counts as
+`ignored` are manual measurements that a plain run leaves out on purpose.
 They stand in the tests as `#[ignore]` and run when asked for:
 
     werkzeug/bau.sh test --offline -- --ignored --nocapture
@@ -115,7 +115,7 @@ device held, its listening history for example. Replacing a key that devices
 already know costs the same: if the old key file still exists, put it back
 instead.
 
-### 6. Lay down an account
+### 6. Create an account
 
     printf '%s' "$SECRET" | sudo -u <serviceuser> env \
       MAER_SYNC_DB=/srv/maer-sync/data/sync.sqlite \
@@ -127,7 +127,7 @@ instead.
 argument is visible to every other process on the machine and lands in the
 shell history. The service stores a scrypt hash, never the password.
 
-**This password is one the operator knows, so it only ever opens a change.**
+**The operator knows this password, so it is only good for setting a new one.**
 The account starts in the form `secret`; the first device that signs in reads
 that and sets a new password in the same step, and from then on only the new
 one signs in, as a proof the service cannot turn back into a password. A
@@ -146,7 +146,7 @@ Check it:
     account someone: form=secret set-by-operator=no moved-at=not yet
     no device has signed in since version 6
 
-**A sign in cannot be tried with curl, and that is the point.** The three
+**A sign-in cannot be tried with curl, and that is the point.** The three
 sign-in paths answer only inside an encrypted session, whatever
 `MAER_SYNC_PLAIN_WAYS` says:
 
@@ -154,9 +154,9 @@ sign-in paths answer only inside an encrypted session, whatever
         -H 'Content-Type: application/json' -d '{"owner":"someone","secret":"x","device":"d"}'
     {"reason":"the sign-in paths speak only inside a session"}
 
-with status `426`. Run on 24.09.2026 on the free port `18231`. The whole sign
-in, from the handshake to the move and the attempt limit, is driven on a
-running build by `werkzeug/geheimnisprobe.py`, against a throwaway store.
+with status `426`. Run on 24.09.2026 on the free port `18231`. `werkzeug/geheimnisprobe.py`
+runs the whole sign-in on a running build, from the handshake to the move and
+the attempt limit, against a throwaway store.
 
 ### 7. Put a proxy in front, and prove the socket
 
@@ -171,8 +171,8 @@ a changes socket idle for 125 seconds went through.
 
 **With the three upgrade lines** the handshake answers `101` with a token and
 `403` with an empty body without one. Without them REST still answers `200`,
-and the upgrade returns **`404`** with a token and `401` without: not a hang
-and not a 502, which is exactly why nothing looks broken. Without
+and the upgrade returns **`404`** with a token and `401` without: neither a hang
+nor a 502, which is exactly why nothing looks broken. Without
 `proxy_read_timeout` nginx closes a socket on which nothing was said for 60
 seconds.
 
@@ -196,11 +196,11 @@ whether it works on your host.
     }
 
 **`client_max_body_size` belongs there.** Without it nginx takes 1 MiB and
-answers a larger document itself with `413`: that kind no longer syncs, and the
-log of the service shows nothing. `64m` is the limit of the service; whoever
-raises `MAER_SYNC_MAX_BODY_BYTES` raises both. Caddy sets no limit of its own.
+answers a larger document itself with `413`: that kind of document no longer syncs, and the
+log of the service shows nothing. `64m` is the limit of the service; if you
+raise `MAER_SYNC_MAX_BODY_BYTES`, raise both. Caddy sets no limit of its own.
 
-**`X-Real-IP` is not decoration, and it stands in both blocks.** Guessing has a limit: ten failed sign ins
+**`X-Real-IP` is not decoration, and it belongs in both blocks.** Guessing has a limit: ten failed sign-ins
 for one owner name from one address within fifteen minutes, and the next one
 answers `429`. The service takes the address from `X-Real-IP` **only when the
 connection comes from a proxy it trusts**: by default its own host
@@ -213,7 +213,7 @@ together, too. If a proxy sends the header and is not trusted, the service says
 so once in its log.
 
 **A proxy somewhere else has to be named.** `MAER_SYNC_TRUSTED_PROXIES` is a
-comma separated list of addresses, one machine each and no ranges. The service
+comma-separated list of addresses, one machine each and no ranges. The service
 prints the list it trusts when it starts (`trusting X-Real-IP from: …`), and
 an entry it cannot read stops the start with exit code 6 and names the entry,
 because a list that quietly grew shorter would count every device as one
@@ -235,8 +235,8 @@ because it is easy to read the wrong way.
 
 **Keep the proxy with its certificate in front (TLS).** Over plain http a device that speaks inside a session
 is sealed, but a device that knows no session sends its token and its documents
-in the clear, and the first contact can be answered by somebody else. What is covered and
-what is not stands in [operation](operation.md).
+in the clear, and the first contact can be answered by somebody else. What is
+protected and what is not is described in [operation](operation.md).
 
 ### 8. Let it start by itself
 
@@ -284,23 +284,23 @@ no variable for the port alone. See [Environment](#environment) below.
     fits: 1 documents, 7 bytes, came back unchanged
 
 It writes a copy of the live store with SQLite (`VACUUM INTO`), opens it the way
-a restore would, compares every document by size, and exits 0 only when the
-copy came back fitting. Schedule it and alarm on the exit code: **a backup
+a restore would, compares every document by size, and exits 0 only when the copy
+matches. Schedule it and set an alert on the exit code: **a backup
 that was never opened is a file, not a backup.** The copy takes the name you
-gave only after it came back fitting, so a backup that already lies there
-stays when the new one fails. It takes the place of a database or of an empty
-file and of nothing else: told the name of the key file, it exits 1 and the key
+gave only after it has passed this check, so a backup that already lies there
+stays when the new one fails. It replaces only a database or an empty file,
+nothing else: if you give it the name of the key file, it exits 1 and the key
 stays. The same holds for an older backup that is damaged at its beginning; move
 it away first. A path that holds no store ends in exit 2, and nothing is made
 there.
 
-**A store with nothing in it does not back up as fitting.** It says
+**A backup of a store with nothing in it does not pass.** It says
 
     not_measured: not measured, the backup held no documents
 
 and exits 1, because a rehearsal that compared nothing has proven nothing.
 
-**A backup carries the rights of the store.** A store with mode `600` gives
+**A backup has the same permissions as the store.** A store with mode `600` gives
 backups with mode `600`, and they belong to the user who ran the command: a
 job of another user that fetches them can then no longer read them. Let it run
 as the service user, or give the store a group that may read.
@@ -341,10 +341,10 @@ like `0.0.0.0` is asked on loopback) and exits 0 when the answer is `200` with
     not healthy: nothing answers on 127.0.0.1:18231: Connection refused (os error 111)
 
 It proves that a service is up and answering well, not which one. `/v2/key`
-answers with the fingerprint you wrote down in step 5, and names the contract
-version it speaks, and comparing those two
-is what proves the service is the one you laid down rather than a stranger on
-a port you assumed was free.
+answers with the fingerprint and names the contract version it speaks. Comparing
+that fingerprint with the one you wrote down in step 5 is what proves the
+service is the one you set up rather than a stranger on a port you assumed was
+free.
 
 The log tells you the rest. The service writes one line per request, with the
 inner path, the status and how long it took:
@@ -356,15 +356,15 @@ from before `v0.2.0`.
 
 ### 11. Point the app at it
 
-In Mär: Settings, the Mär Sync Service section. Three fields, the address
+In Mär: Settings, the Mär Sync Service section. Three fields: the address
 with its scheme (`https://sync.example.com`), the owner and the password from
 step 6. The first device asks for a new password at once (step 6 says why);
 the rule for it, at least twelve characters, lives in the app, because the
 service never sees a password to judge. Signing in trades a proof for a token
 the device keeps in its keychain.
 
-The switch above it decides whether anything travels at all. Set up and
-switched off means nothing moves, and the page says so.
+The switch above it decides whether anything travels at all. If sync is set up
+but switched off, nothing moves, and the page says so.
 
 ## Environment
 
@@ -387,10 +387,10 @@ nothing unusual, and answers on a port nobody is asking. The line `serving on`
 at the start names the address it really got. There is no error to find,
 because nothing went wrong from the service's point of view.
 
-`MAER_SYNC_PLAIN_WAYS` reads `off`, `0`, `no` and `false` as off, case
-insensitive and without the spaces around the value. Any other word leaves
+`MAER_SYNC_PLAIN_WAYS` reads `off`, `0`, `no` and `false` as off, ignoring case
+and spaces around the value. Any other word leaves
 the plain ways on, and the service says so at the start with the name of the
-variable. To see whether it worked, check the behaviour: with plain ways off,
+variable. To see whether it worked, check the behavior: with plain ways off,
 `/v1/doc/...` answers **426** instead of 401, and it does so even with a valid
 token, because the gate sits in front of the token check.
 

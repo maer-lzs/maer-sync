@@ -1,6 +1,6 @@
 # Accounts and signing in
 
-Laying down accounts, and how a device signs in since contract version 6. Back to the [README](../README.md).
+Creating accounts, and how a device signs in since contract version 6. Back to the [README](../README.md).
 
 ## Accounts
 
@@ -17,40 +17,40 @@ from the store's answer to that token, never from anything the caller wrote.
                                          # and with --yes they go
 
 **`account-remove` never writes over a backup.** Its file stands beside the
-store under the name the command prints; if that name is taken, the new one is
-counted up. The account goes only when the new file lies there and came back
-from a trial restore, and a name nobody has leaves everything as it is. **The
-file system of the store has to know hard links**, the one step that never
-replaces another file. Without them, on FAT, exFAT and some network shares, the
+store under the name the command prints; if that name is taken, the new one gets
+the next number. The account is removed only when the new file is in place and
+came back from a trial restore, and for a name nobody has everything stays as it
+is. **The file system of the store has to support hard links**: creating one is
+the only step that never replaces another file. Without them, on FAT, exFAT and some network shares, the
 command refuses and removes nothing. When a later step fails, the answer names
 the backup, and it stays.
 
 **It removes only what the backup holds, also while the service runs.** When a
-device writes between the two, the backup is made anew. After five backups that
-were overtaken the command ends with exit code 1, says so, and nothing is
-removed: `reset` signs the devices of the account out first, or stop the
-service. Once the account is gone its tokens open nothing, neither for a device that is
+device writes between backup and removal, the backup is made again. After five
+backups that were overtaken in this way the command ends with exit code 1, says
+so, and removes nothing. In that case sign the devices of the account out first
+with `reset`, or stop the service. Once the account is gone its tokens open nothing, neither for a device that is
 connected nor for a later account of the same name, which begins empty.
 
-**A name with documents but without an account gets none.** A store from before
-the accounts, or one somebody worked on by hand, can hold such documents. The
+**A name with documents but without an account gets none.** A store from the
+time before accounts, or one somebody edited by hand, can hold such documents. The
 new account would find them, so `account` ends with exit code 1 and names
 `account-remove`, which drops them after a backup.
 
 ### Signing in (version 6)
 
-The exact wire stands in `CONTRACT.md`; this is what an operator needs to
+The exact wire format is in `CONTRACT.md`; this is what an operator needs to
 know about it.
 
 - **Three paths, only inside a session.** `/v1/salt` tells a device the salt
   and the form of an account, `/v1/token` trades a proof for a token,
   `/v1/password` changes the password. A plain request gets `426`.
 - **The service holds a proof, stretched once more with scrypt**, never a
-  password. A thief of the store can still guess passwords, at the cost of
+  password. Someone who steals the store can still guess passwords, at the cost of
   both stretchings per guess; the running service learns nothing it could open
   a sealed document with. Tokens are stored as digests, so a leaked store
   hands out no working credential.
-- **A wrong proof and an owner that is not here get the same answer**, and
+- **A wrong proof and an owner that does not exist here get the same answer**, and
   `/v1/salt` answers every name with a salt of the same shape. **One answer
   does tell:** as long as the service knows the password of an account (you
   laid it down and no device has changed it yet, or it dates from before
@@ -64,13 +64,13 @@ know about it.
 - **The service is ready for more:** a device can end its own token
   (`/v1/sign-out`), and the other devices notice nothing. A device that came by
   its token through a backup can take one of its own first (`/v1/own-token`),
-  so the former device can sign out alone; `devices` shows it as
+  so that the former device can sign out alone; `devices` shows it as
   `form=own-token` with its time. No released version of the Mär apps asks for
   either so far. Against a stolen token neither helps: only a change of
   password or `reset` does.
 - **Ten failed attempts per owner name and address in fifteen minutes**, and
-  the next one is `429` with `Retry-After`. Sixty from one address over all
-  names do the same. A sign-in that succeeds never counts, so a household
+  the next one gets `429` with `Retry-After`. Sixty from one address across all
+  names have the same effect. A sign-in that succeeds never counts, so a household
   behind one address signs in as before. Which address counts behind a proxy is in
   [step 7 of the setup](setup.md#7-put-a-proxy-in-front-and-prove-the-socket).
 - **`reset <owner>` makes a one-time password and shows it once.** It signs
