@@ -51,8 +51,9 @@ Das Ergebnis landet in
 `ziel/abbau/<target>-unknown-linux-musl/release/maer-sync`, zum Beispiel
 `ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, etwa 5,3 MB.
 
-Prüf, was du gebaut hast, denn ein Binary sagt noch nichts über sich selbst
-(siehe [Einen laufenden Wirt betreiben, Abschnitt „Wissen, welcher Build läuft“](operation.de.md#wissen-welcher-build-läuft)):
+Prüf, was du gebaut hast, denn ein Binary sagt nichts über sich selbst (siehe
+[Einen laufenden Wirt betreiben, Abschnitt „Wissen, welcher Build
+läuft“](operation.de.md#wissen-welcher-build-läuft)):
 
     ls -l ziel/abbau/*/release/maer-sync
     sha256sum ziel/abbau/*/release/maer-sync
@@ -90,8 +91,7 @@ Das Binary braucht einen Ort, eine Datenbank und einen Schlüssel. Sonst nichts.
 
 Der Dienst-Benutzer braucht Schreibzugriff auf das Verzeichnis mit der
 Datenbank und dem Schlüssel, und nichts darüber hinaus. **Hier nicht so
-gelaufen, wie es dasteht**: der gemessene Wirt hält sein Binary unter einem
-eigenen Pfad.
+gelaufen, wie es dasteht**: Pfad und Benutzer sind Beispiele.
 
 ### 5. Der Schlüssel: der erste Start macht ihn, und danach ist er Pflicht
 
@@ -176,17 +176,18 @@ gesund aussieht: die Anmeldung geht, Dokumente reisen, und nur der Push fehlt,
 also kommt eine Änderung dreißig Sekunden zu spät statt sofort. Nichts
 protokolliert einen Fehler.
 
-**Gelaufen am 16.09.2026, auf nginx, vor dem Python-Build, der damals hier
-stand:** mit den drei Upgrade-Zeilen antwortet der Handshake mit Token `101`
-und ohne `403`. Mit auskommentierten Zeilen antwortet REST weiter `200`, und
-das Upgrade liefert **`404`**: kein Hängen und kein 502, und genau deshalb
-sieht nichts kaputt aus. Die Proxy-Zeilen sind für den Rust-Build dieselben,
-und er beantwortet den Handshake genauso (`101` mit Token, `403` mit leerem
-Body ohne).
+**Das nginx-Beispiel lief mit nginx 1.29.8 vor dem Dienst, mit einem anderen
+Port und einem selbst ausgestellten Zertifikat:** Anmeldung, ein Dokument von
+60 MB und ein Changes-Socket, der 125 Sekunden still war, gingen durch.
 
-Das Beispiel unten ist aus den Anforderungen des Dienstes selbst geschrieben,
-nicht von einer Maschine, die dieser Autor eingerichtet hat; was zählt, ist der
-Beweis danach.
+**Mit den drei Upgrade-Zeilen** antwortet der Handshake mit Token `101` und
+ohne `403` mit leerem Body. Ohne sie antwortet REST weiter `200`, und das
+Upgrade liefert mit Token **`404`** und ohne `401`: kein Hängen und kein 502,
+und genau deshalb sieht nichts kaputt aus. Ohne `proxy_read_timeout` schließt
+nginx einen Socket, auf dem 60 Sekunden nichts gesagt wurde.
+
+Das Beispiel nennt jede Zeile, die der Dienst braucht; ob es auf deinem Wirt
+wirkt, zeigt der Beweis danach.
 
     location /v1/changes {
         proxy_pass http://127.0.0.1:8099;
@@ -255,10 +256,9 @@ geschützt ist und was nicht, steht in [Betrieb](operation.de.md).
 **Oder überspring diesen Schritt ganz und nimm den Container** (siehe [Im Container betreiben](container.de.md)): `restart: unless-stopped` ist dieser Schritt, und er braucht
 keine Unit-Datei, keinen Systembenutzer und keine von Hand gerichteten Rechte.
 
-**Der Speicher und sein Verzeichnis müssen dem Dienst-Benutzer gehören**,
-sonst kommt der Dienst hoch und kann nicht schreiben, oder er kommt gar nicht
-hoch. **Hier nicht so gelaufen, wie es dasteht**; es ist die Form der Unit,
-die der gemessene Wirt fährt, mit ersetzten Pfaden.
+**Der Speicher und sein Verzeichnis müssen dem Dienst-Benutzer gehören**, sonst
+kommt der Dienst hoch und kann nicht schreiben, oder er kommt gar nicht hoch.
+**Hier nicht so gelaufen, wie es dasteht**: Pfade und Benutzer sind Beispiele.
 
     [Unit]
     Description=Maer sync service
@@ -285,9 +285,8 @@ die der gemessene Wirt fährt, mit ersetzten Pfaden.
     [Install]
     WantedBy=multi-user.target
 
-**`MAER_SYNC_BIND` ist eine Adresse, Wirt und Port zusammen.** Das ist die
-Zeile, die eine für den früheren Python-Build geschriebene Unit falsch hat.
-Siehe [Umgebung](#umgebung) unten.
+**`MAER_SYNC_BIND` ist eine Adresse, Wirt und Port zusammen.** Eine Variable
+für den Port allein liest der Dienst nicht. Siehe [Umgebung](#umgebung) unten.
 
 ### 9. Sichern, und die Sicherung sich selbst beweisen lassen
 
@@ -348,7 +347,7 @@ Nicht, dass irgendetwas antwortet, sondern dass es deines ist:
     HTTP/1.1 200 OK
     x-maer-contract: 6
     …
-    {"fingerprint":"7TVS-52VV-2EKJ-8F3E-HP4A-FHMR","key":"…"}
+    {"fingerprint":"…","key":"…"}
 
 (`18231` war der freie Port der Läufe, aus denen diese Zeilen stammen.)
 
@@ -387,7 +386,7 @@ abgeschaltet heißt, nichts bewegt sich, und die Seite sagt das.
 
 ## Umgebung
 
-Gemessen durch Zählen der Vorkommen im Quelltext, nicht aus dem Gedächtnis.
+Jede Variable, die der Dienst liest, mit ihrer Vorgabe.
 
 | Variable | Vorgabe |
 |---|---|
@@ -399,14 +398,13 @@ Gemessen durch Zählen der Vorkommen im Quelltext, nicht aus dem Gedächtnis.
 | `MAER_SYNC_TRUSTED_PROXIES` | `127.0.0.1,::1`: wessen `X-Real-IP` geglaubt wird, siehe Schritt 7 |
 | `MAER_SYNC_KATALOG` | leer: kein Katalog, siehe „Der Katalog-Index (optional)“ |
 
-**`MAER_SYNC_BIND` ist die Falle.** Der frühere Python-Build las
-`MAER_SYNC_HOST` und `MAER_SYNC_PORT`; dieser liest keine von beiden, null
-Vorkommen in `src/`. Eine Unit- oder Compose-Datei, die für den alten Build
-geschrieben wurde, setzt also zwei Variablen, die nichts liest, der Dienst
-fällt auf seine Vorgabe `127.0.0.1:8081` zurück, startet sauber, protokolliert
-nichts Ungewöhnliches und antwortet auf einem Port, den niemand fragt. Die Zeile `serving on` beim Start
-nennt die Adresse, die er wirklich bekam. Es gibt
-keinen Fehler zu finden, weil aus Sicht des Dienstes nichts schiefging.
+**`MAER_SYNC_BIND` ist die Falle.** `MAER_SYNC_HOST` und `MAER_SYNC_PORT` liest
+der Dienst nicht. Eine Unit- oder Compose-Datei, die sie stattdessen setzt,
+bekommt keinen Fehler: der Dienst fällt auf seine Vorgabe `127.0.0.1:8081`
+zurück, startet sauber, protokolliert nichts Ungewöhnliches und antwortet auf
+einem Port, den niemand fragt. Die Zeile `serving on` beim Start nennt die
+Adresse, die er wirklich bekam. Es gibt keinen Fehler zu finden, weil aus Sicht
+des Dienstes nichts schiefging.
 
 `MAER_SYNC_PLAIN_WAYS` liest `off`, `0`, `no` und `false` als aus, ohne
 Rücksicht auf Groß- und Kleinschreibung und ohne die Leerzeichen um den Wert.

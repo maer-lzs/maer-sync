@@ -4,9 +4,7 @@ Updates and the way back, which build is running, the identity of the service an
 
 ## Updating a running host, and the way back
 
-This is the one procedure where a mistake touches real data. The measured host
-went through it on 2026-09-20, from the Python build to the Rust one; the same
-steps carry every update since.
+This is the one procedure where a mistake touches real data.
 
 **Before you stop anything.** Build the product ([steps 2 and 3 of the setup](setup.md#2-fetch-it-and-build-the-product)), copy it to the
 host, and rehearse against a **copy** of the live store, never against the live
@@ -194,9 +192,8 @@ When it fails after the backup was made, the answer names that file, and it stay
 
 ## Knowing which build is running
 
-The binary does not yet carry its version: `Cargo.toml` says `0.0.0`, and the
-service does not print a version at startup. Until that is fixed, the honest
-handles are indirect:
+The binary does not carry its version: `Cargo.toml` says `0.0.0`, and the
+service prints none at startup. These commands tell it indirectly:
 
     systemctl show maer-sync.service -p ExecStart --value
     sha256sum /srv/maer-sync/maer-sync
@@ -262,8 +259,8 @@ which is what lets a sign in be protected: a sign in carries the account
 secret and happens before there is any token to prove anything with.
 
 **`/v2/key` is the trust on first use channel, and over a plain connection
-whoever sits in the middle can answer it with their own key.** That is the
-chosen migration: trust the first time, hold on afterwards. The holding
+whoever sits in the middle can answer it with their own key.** So a device
+trusts the key the first time and holds on to it afterwards. The holding
 happens on the device, and it is what turns a later swap into an event.
 
 On its first start the service makes itself a static key pair and prints the
@@ -365,14 +362,15 @@ a silently reopened accelerator. A client that asked with a session reads it as
 the end of that session: it makes one new handshake and tries once more, and
 its token is not in doubt.
 
-**Every refusal leaves a line** in the log (`maer.sync`): the source address,
-the owner, the document, the status and the gate's sentence; a failed sign-in
-leaves the source address and the owner, one that succeeds the device name
-too. Never a token, never a secret, never
-a body, and a case in the suite reads the log to hold that. Without those
-lines the case the service is built for, a device that writes empty at
-start-up and a client that swallows the 409, would be invisible for as long
-as it lasts.
+**Every refusal leaves a line** in the log (`maer.sync`): the address the
+connection came from, the owner, the document, the status and the gate's
+sentence; a failed sign-in leaves that address and the owner, one that succeeds
+the device name too. Behind a proxy that address is the one of the proxy; only
+the line of a sign-in held back for too many attempts names the address from
+`X-Real-IP`. Never a token, never a secret, never a body, and a case in the
+suite reads the log to hold that. Without those lines the case the service is
+built for, a device that writes empty at start-up and a client that swallows
+the 409, would be invisible for as long as it lasts.
 
 **What a caller chose stands in the log as one word.** In the path, the kind,
 the scope, the device, the owner and the source of the catalog a space is written `\u{20}`, a line

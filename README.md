@@ -28,7 +28,7 @@ The service does not look inside a document beyond its size and its form; it kee
 - **Between your devices and your service, nothing else.** The service makes no requests of its own to anyone. It answers your devices and nothing more.
 - **Encrypted on the way.** Behind a TLS proxy, as described below. Where a device reaches the service over plain `http`, every request goes inside an encrypted session (Noise `NK`) bound to the key of your service, which each device pins on first contact. An older device that knows no session speaks in the clear there. `MAER_SYNC_PLAIN_WAYS=off` turns it away, but what it sent has gone over the line by then; only TLS keeps that unread.
 - **No password on the service.** Since contract version 6 a device derives a proof from the password and signs in with that; the service stores the proof stretched once more, never the password.
-- **What the service writes down besides the documents:** your accounts; per device its name, the digest of its token, and when and in which form it last signed in (`maer-sync devices <owner>` shows the forms, never a value); and one log line per request with the source address, method, path, scope, status and duration, and the reason of a refusal. A sign-in or a change of password adds a line with the owner, and with the device name when it succeeds. Never a password, a token or the content of a document.
+- **What the service writes down besides the documents:** your accounts; per device its name, the digest of its token, and when and in which form it last signed in (`maer-sync devices <owner>` shows the forms, never a value); and one log line per request with the address the connection came from (behind a proxy, the one of the proxy), method, path, scope, status and duration, and the reason of a refusal. A sign-in or a change of password adds a line with the owner, and with the device name when it succeeds. Never a password, a token or the content of a document.
 - **The optional catalog index** is a second program that asks public catalogs (archive.org, Wikimedia Commons for Musopen, Radio Browser and a Project Gutenberg mirror), at most one request a second to each source, as `Maer/1.0 (+https://maer.fm)`. It is off until you switch it on, and it never sees the user data.
 
 Statement by statement, with the paths and the contract: [docs/design.md](docs/design.md) and [docs/accounts.md](docs/accounts.md).
@@ -64,7 +64,7 @@ Run on 27.12.2026 from a fresh clone at the code of `v0.5.0` on a Debian host (x
 
        account someone laid down
 
-4. Put a proxy with TLS in front that passes the WebSocket upgrade through, and prove it (both proxies were run on 27.12.2026 in front of the binary, with certificates of their own making): without a token the upgrade answers `403`; a `404` means the proxy dropped it. The lines for Caddy and nginx: [docs/container.md](docs/container.md#quick-start-with-docker).
+4. Put a proxy with TLS in front that passes the WebSocket upgrade through, and prove it: without a token the upgrade answers `403`; a `401` means the proxy dropped it. **The nginx example was run with nginx 1.29.8 in front of the service, with another port and a self-signed certificate:** sign-in, a document of 60 MB and a changes socket idle for 125 seconds went through. The lines for Caddy and nginx: [docs/container.md](docs/container.md#quick-start-with-docker).
 
 If `8099` is taken on your host, start with `MAER_SYNC_HOST_PORT=18099` in front of `docker compose up`; the service inside stays on `8099`.
 

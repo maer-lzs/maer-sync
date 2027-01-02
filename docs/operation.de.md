@@ -4,9 +4,7 @@ Updates und der Rückweg, welcher Build läuft, die Identität des Dienstes und 
 
 ## Einen laufenden Wirt aktualisieren, und der Rückweg
 
-Das ist der eine Ablauf, bei dem ein Fehler echte Daten trifft. Der gemessene Wirt
-ist ihn am 2026-09-20 gegangen, vom Python-Build zum Rust-Build; dieselben
-Schritte tragen jedes Update seitdem.
+Das ist der eine Ablauf, bei dem ein Fehler echte Daten trifft.
 
 **Bevor du irgendetwas stoppst.** Bau das Produkt ([Schritte 2 und 3 von „Von Hand einrichten“](setup.de.md)), kopier es auf den
 Wirt und probe gegen eine **Kopie** des laufenden Speichers, nie gegen den laufenden
@@ -193,9 +191,8 @@ Scheitert er nach der Sicherung, nennt die Antwort diese Datei, und sie bleibt.
 
 ## Wissen, welcher Build läuft
 
-Die Binärdatei trägt ihre Version noch nicht: `Cargo.toml` sagt `0.0.0`, und der
-Dienst gibt beim Start keine Version aus. Bis das behoben ist, sind die ehrlichen
-Griffe indirekt:
+Die Binärdatei trägt ihre Version nicht: `Cargo.toml` sagt `0.0.0`, und der
+Dienst gibt beim Start keine aus. Diese Befehle sagen es indirekt:
 
     systemctl show maer-sync.service -p ExecStart --value
     sha256sum /srv/maer-sync/maer-sync
@@ -260,10 +257,11 @@ festhalten kann, und `/v1/session` und `/v2/session` tauschen einen Noise-Handsh
 und genau das lässt eine Anmeldung schützen: eine Anmeldung trägt das Geheimnis des
 Kontos und geschieht, bevor es irgendein Token gibt, mit dem sich etwas beweisen ließe.
 
-**`/v2/key` ist der Kanal für Vertrauen beim ersten Kontakt, und über eine unverschlüsselte Verbindung
-kann jeder, der dazwischensitzt, mit seinem eigenen Schlüssel antworten.** Das ist der
-gewählte Übergang: beim ersten Mal vertrauen, danach festhalten. Das Festhalten
-geschieht auf dem Gerät, und es macht aus einem späteren Austausch ein Ereignis.
+**`/v2/key` ist der Kanal für Vertrauen beim ersten Kontakt, und über eine
+unverschlüsselte Verbindung kann jeder, der dazwischensitzt, mit seinem eigenen
+Schlüssel antworten.** Ein Gerät vertraut dem Schlüssel deshalb beim ersten Mal
+und hält ihn danach fest. Das Festhalten geschieht auf dem Gerät, und es macht
+aus einem späteren Austausch ein Ereignis.
 
 Beim ersten Start macht sich der Dienst ein statisches Schlüsselpaar und gibt den
 Fingerabdruck aus. Von da an ist dieser Fingerabdruck, wer er ist, und Geräte halten
@@ -364,13 +362,16 @@ wieder geöffneter Beschleuniger. Ein Client, der mit einer Sitzung gefragt hat,
 das Ende dieser Sitzung: Er macht einen neuen Handshake und versucht es noch einmal, und sein
 Token steht nicht in Frage.
 
-**Jede Abweisung hinterlässt eine Zeile** im Log (`maer.sync`): die Quelladresse,
-den Besitzer, das Dokument, den Status und den Satz des Tors; eine fehlgeschlagene Anmeldung
-hinterlässt die Quelladresse und den Besitzer, eine gelungene auch den Gerätenamen. Nie ein Token, nie ein Geheimnis, nie
-einen Body, und ein Fall in der Suite liest das Log, um das zu halten. Ohne diese
-Zeilen wäre der Fall, für den der Dienst gebaut ist, ein Gerät, das beim Start leer
-schreibt, und ein Client, der das 409 verschluckt, unsichtbar, solange er
-dauert.
+**Jede Abweisung hinterlässt eine Zeile** im Log (`maer.sync`): die Adresse,
+von der die Verbindung kam, den Besitzer, das Dokument, den Status und den Satz
+des Tors; eine fehlgeschlagene Anmeldung hinterlässt diese Adresse und den
+Besitzer, eine gelungene auch den Gerätenamen. Hinter einem Proxy ist das die
+Adresse des Proxys; nur die Zeile einer Anmeldung, die wegen zu vieler Versuche
+zurückgehalten wird, nennt die Adresse aus `X-Real-IP`. Nie ein Token, nie ein
+Geheimnis, nie einen Body, und ein Fall in der Suite liest das Log, um das zu
+halten. Ohne diese Zeilen wäre der Fall, für den der Dienst gebaut ist, ein
+Gerät, das beim Start leer schreibt, und ein Client, der das 409 verschluckt,
+unsichtbar, solange er dauert.
 
 **Was ein Rufer gewählt hat, steht als ein Wort im Log.** Im Pfad, in der Art, im
 Scope, im Gerät, im Besitzer und in der Quelle des Katalogs steht ein Leerzeichen als `\u{20}`, ein

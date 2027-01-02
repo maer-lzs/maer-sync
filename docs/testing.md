@@ -18,15 +18,14 @@ cannot put its question on this copy skips with its reason instead of passing.
 
 ## What is measured, and what is not
 
-- The service runs as a static binary behind a TLS proxy on a host of the
-  operator's; the app's sign-in, the document round trip and the changes
-  socket are exercised there.
-- The takeover end to end (a locked, playing device stops within the
-  claim's cadence when the other starts) needs two devices and belongs to
-  the device test.
+- The suites drive the service alone, as units and over real connections:
+  signing in, the round trip of a document and the changes socket. Neither the
+  app nor a proxy is part of them; what was run through nginx stands in [step 7
+  of the setup](setup.md#7-put-a-proxy-in-front-and-prove-the-socket).
+- The takeover end to end (a locked, playing device stops within the claim's
+  cadence when the other starts) needs two devices and is not measured here.
 - The fallback cadence when the changes socket is down (the app polls every
-  thirty seconds until it reopens) is chosen, not measured; the measurement
-  belongs to the same device test.
+  thirty seconds until it reopens) is a chosen value, not a measured one.
 
 ---
 

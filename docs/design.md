@@ -4,21 +4,21 @@ Why it exists, the one implementation and its contract, the core, the shell, and
 
 ## Status
 
-**Status: in the app since 3.0.** The netless decision units, a SQLite
-store, an HTTP service with its changes socket, bearer-token authentication,
-the encrypted session, the account commands and the backup with its
-rehearsal, all under test. The app reaches it through
-`MaerSyncCarriers.swift`: one session carries the six document kinds
-(`stands`, `claim`, `stats`, `playlists`, `choices`, `feedauth`) behind the
-carrier seams, so the runners in the app know nothing of it; the settings page
-(Settings, Sync) signs in, tests the connection and shows a refused write
-with the service's own sentence. It runs as one static binary on a host of
-the operator's, behind a proxy that holds the certificate. **Since contract
-version 6 the service never sees a password**: the device derives a proof from
-it and signs in with that, and the key that seals the feed credentials never
-leaves the device (see [Signing in](accounts.md#signing-in-version-6) and `CONTRACT.md`). The takeover end
-to end (a locked, playing device stops when the other starts) needs two
-devices and is measured in the device test.
+**Status: in the app since 3.0.** The netless decision units, a SQLite store,
+an HTTP service with its changes socket, bearer-token authentication, the
+encrypted session, the account commands and the backup with its rehearsal, all
+under test. The app reaches it through `MaerSyncCarriers.swift`: one session
+carries the six document kinds (`stands`, `claim`, `stats`, `playlists`,
+`choices`, `feedauth`) behind the carrier seams, so the runners in the app know
+nothing of it; the settings page (Settings, Sync) signs in, tests the
+connection and shows a refused write with the service's own sentence. It runs
+as one static binary on a host of the operator's, behind a proxy that holds the
+certificate. **Since contract version 6 the service never sees a password**:
+the device derives a proof from it and signs in with that, and the key that
+seals the feed credentials never leaves the device (see [Signing
+in](accounts.md#signing-in-version-6) and `CONTRACT.md`). The takeover end to
+end (a locked, playing device stops when the other starts) needs two devices
+and is not covered by the suites here.
 
 ## One implementation, one contract
 
@@ -26,13 +26,11 @@ The service is written in Rust and lives under `src/`. `CONTRACT.md` beside
 this file is what binds it, and the app carries the same file with the same
 digest.
 
-**Until 24.09.2026 there were two.** The first implementation was Python, and
-the Rust one was written against it: the route table in `vektoren/wege.json`
-was measured against both sides, and no case differed. The Python build left
-this repository on 24.09.2026. What it measured stays as a record: the files in
-`vektoren/` are frozen at that state, and the Rust suite still holds itself to
-them case by case (see `vektoren/README.md`). The last commit that carries the
-Python build is `6415e8c`.
+**The expected answers lie beside the code as data.** Most files in `vektoren/`
+record how an earlier, separate implementation in Python answered contract
+version 5; others are published vectors or were written from the contract. The
+Rust suite holds itself to them case by case, and where version 6 answers
+otherwise the exception is named with its reason (see `vektoren/README.md`).
 
 **The way back is the previous binary and a backup of the store**, not a
 second language. See [Updating a running host, and the way back](operation.md#updating-a-running-host-and-the-way-back).

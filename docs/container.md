@@ -4,15 +4,15 @@ The quick start with Docker as it was run, and what the image and the compose fi
 
 ## Quick start with Docker
 
-**Run on 27.12.2026 on a Debian host (x86_64, Docker 29.10.2, Compose
-5.8.1)**, from a fresh clone of `github.com/maer-lzs/maer-sync` at the code
-of `v0.5.0`, with its own project name and port beside a running service
+**Run on 27.12.2026 on a Debian host (x86_64, Docker 29.10.2, Compose 5.8.1)**,
+from a fresh clone of `github.com/maer-lzs/maer-sync` at the code of `v0.5.0`,
+with its own project name and port beside a running service
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). The
-output under each command is the one that came back; where the published
-port shows, it is that port. **Not run in that probe: the app (step 6)**,
-because signing in needs a device with it. The proxies of step 4 were run
-on the same day in front of the binary, with certificates of their own
-making: sign-in, documents of 2.5 MB and the socket went through both.
+output under each command is the one that came back; where the published port
+shows, it is that port. **Not run in that probe: the app (step 6)**, because
+signing in needs a device with it. Caddy, as in step 4, was run on the same day
+in front of the binary with a self-signed certificate: sign-in, documents of
+2.5 MB and the socket went through.
 
 You need a Linux host with Docker (with Compose) and git, and a name that
 points at it, here `sync.example.com`. Six steps from nothing to a signed in
@@ -91,16 +91,20 @@ the name:
         proxy_set_header X-Real-IP $remote_addr;
     }
 
+**The nginx example was run with nginx 1.29.8 in front of the service, with
+another port and a self-signed certificate:** sign-in, a document of 60 MB and
+a changes socket idle for 125 seconds went through.
+
 **`client_max_body_size` belongs there.** Without it nginx takes 1 MiB and
 answers a larger document itself with `413`: that kind no longer syncs, and the
 log of the service shows nothing. `64m` is the limit of the service; whoever
 raises `MAER_SYNC_MAX_BODY_BYTES` raises both. Caddy sets no limit of its own.
 
-**5. Prove the key and the socket through the proxy.** `/v2/key` answers
-with the contract version in a header. Without a token the service answers
-the upgrade with `403`: the upgrade got through. A `404` means the proxy
-dropped it, and the push will be missing while everything else looks fine.
-In the probe both went to the published port, without a proxy:
+**5. Prove the key and the socket through the proxy.** `/v2/key` answers with
+the contract version in a header. Without a token the service answers the
+upgrade with `403`: the upgrade got through. A `401` (`426` with the plain ways
+off) means the proxy dropped it, and the push will be missing while everything
+else looks fine. In the probe both went to the published port, without a proxy:
 
     curl -s -D - -o /dev/null https://sync.example.com/v2/key | grep -i -E '^HTTP|x-maer'
 
@@ -287,12 +291,10 @@ the fetch program and start both:
     abruf: started, catalog /var/lib/maer-sync-katalog/katalog.db
     lauf quelle=archive-buch art=voll gelesen=0 version=0->0 dauer_ms=604 ausgang=abgewiesen grund=Echo { ... }
 
-The line is cut short here. Its refusal is a fault of `v0.4.0`: archive.org
-states its query back in another spelling, and `v0.4.0` refused four sources
-for it. The fix came with `v0.4.1`; on the host that carries this service
-(under systemd, not in a container) all four sources then ran without a
-refusal, on 28.11.2026. What the catalog does, and how to switch it off again:
-[the catalog index](catalog.md).
+The line is cut short here. archive.org states its query back in another
+spelling, and `v0.4.0` refuses four sources for it; `v0.4.1` and newer accept
+it. What the catalog does, and how to switch it off again: [the catalog
+index](catalog.md).
 
 **Clearing up after a probe, with the name of the probe in the command.**
 Without `-p` Compose takes the project of this folder, `maer-sync`, and `-v`
@@ -311,10 +313,8 @@ probe: no container, volume or network of the probe left, and no image of it.
 The steps are in the [quick start](#quick-start-with-docker) above. This section says what the
 image and the compose file decide, and why.
 
-**Everything in this section was built and run on a Debian host on
-24.09.2026**, against a copy of a live store with 78 documents, not written
-from the documentation. Where something had to differ from a clean host, it
-says so and why.
+**The measurements in this section come from a Debian host, on 24.09.2026**,
+with a store of 78 documents.
 
 The image has two stages. The first builds the binary in the same pinned
 environment as `werkzeug/bau.sh`; the second is empty (`FROM scratch`) and
@@ -346,12 +346,12 @@ Only the published port moves; inside the container the service stays on
 `8099`, and so does everything the proxy in step 7 is configured against.
 
 **A new volume makes its key on the first start. A restored store does not.**
-Measured with a copy of a live store and no key file beside it: the container
-refuses and restarts in a loop (`restarting`, exit code 3, seven restarts in
-the first twelve seconds, the health check `unhealthy`), and every attempt
-logs the same sentence with the way out. Put the key file of the old host into
-the volume, and nothing changes for any device (`-a` gives the file to the
-user of the service, who could not read it otherwise):
+Measured with a copied store and no key file beside it: the container refuses
+and restarts in a loop (`restarting`, exit code 3, seven restarts in the first
+twelve seconds, the health check `unhealthy`), and every attempt logs the same
+sentence with the way out. Put the key file of the old host into the volume,
+and nothing changes for any device (`-a` gives the file to the user of the
+service, who could not read it otherwise):
 
     docker compose stop maer-sync
     docker compose cp -a ~/maer-sync-identity.key maer-sync:/var/lib/maer-sync/identity.key
@@ -366,32 +366,26 @@ may lose what only that device held, its listening history for example:
 
 ### What the two files decide, and why
 
-**Nothing underneath the binary.** The earlier Python image had to pin a base
-image to the patch, because the base image was runtime. Here there is none:
-the last stage is empty, and the build stage is pinned by digest and never
-shipped.
+**Nothing underneath the binary.** The last stage is empty, and the build stage
+is pinned by digest and never shipped.
 
 **What is pinned, and what is not.** The build stage's base image, with its
-Rust toolchain, is pinned by digest. The one package named beside it, `musl-dev`,
-is held to its version, `1.2.6`, and not to a revision: Alpine keeps only the
-newest revision of a version, and a pin on one revision (`1.2.5-r11`) broke
-every build on 08.11.2026, when the index had moved on to `1.2.5-r12`. A
-revision is a fix of the same version, so two hosts on two days may build with
-two revisions, never with two versions. If `1.2.6` leaves the index, the build
-stops instead of taking another version. `tests/abbild.rs` holds both
-Dockerfiles to the same version.
+Rust toolchain, is pinned by digest. The one package named beside it,
+`musl-dev`, is held to its version, `1.2.6`, and not to a revision: Alpine
+keeps only the newest revision of a version, so a pin on one revision breaks
+the build as soon as the next one appears. A revision is a fix of the same
+version, so two hosts on two days may build with two revisions, never with two
+versions. If `1.2.6` leaves the index, the build stops instead of taking
+another version. `tests/abbild.rs` holds both Dockerfiles to the same version.
 
 **The store is a named volume, never a path inside the image.** This is the
 line that costs data if it is wrong: a store inside the image is gone with the
-next build, and nothing about that is visible while reading the file.
-Proven against the copy of a live store rather than asserted: the backup
-inside the container said `fits: 78 documents, 3508517 bytes, came back
-unchanged` after the first start, again after `docker compose restart`, and
-again after a full `down` and `up`, and `/v2/key` answered with the same
-fingerprint each time. The copy was written by a build of version 5 (schema
-2); the build of version 6 opened it, raised it to schema 3 on the way (so
-its code says; the number in the copy was not read), and served it. Those are the numbers the host's own nightly backup had
-written for that very file.
+next build, and nothing about that is visible while reading the file. Measured:
+the backup inside the container said `fits: 78 documents, 3508517 bytes, came
+back unchanged` after the first start, again after `docker compose restart`,
+and again after a full `down` and `up`, and `/v2/key` answered with the same
+fingerprint each time. The store came from a build of version 5 (schema 2); a
+build of version 6 raises such a store to schema 3 when it opens it.
 
 **The user has a fixed numeric id, 10001.** The volume belongs to a uid, and
 that uid has to survive rebuilds of the image, or the service comes back up
@@ -416,10 +410,10 @@ subnet collides with a network on your host, set `MAER_SYNC_SUBNET` and
 `MAER_SYNC_GATEWAY` together.
 
 **The health check asks the binary itself.** The image carries no curl and no
-shell, so `/maer-sync health` asks `/v1/health` and exits 0 or 1. Its red probe was run: with the service stopped, `docker compose run --rm
-maer-sync health` said `not healthy: nothing answers on 127.0.0.1:8099:
-Connection refused (os error 111)` and exited 1; started again, it said
-`healthy` and exited 0.
+shell, so `/maer-sync health` asks `/v1/health` and exits 0 or 1. Measured:
+with the service stopped, `docker compose run --rm maer-sync health` said `not
+healthy: nothing answers on 127.0.0.1:8099: Connection refused (os error 111)`
+and exited 1; started again, it said `healthy` and exited 0.
 
 **An init stands in front of the service (`init: true`).** Without one the service is PID 1, and PID 1 has no
 default action for a signal: `SIGTERM` does nothing, and every `stop` and
@@ -428,18 +422,18 @@ code 137. Measured with it: `stop` took 409 ms and `restart` 502 ms, exit code
 143. The init is the one Docker ships (`docker-init`), not a package in the
 image. **If you run the image without Compose, pass `--init`.**
 
-**`mem_limit: 384m` is high on purpose.** Measured against the copy with 78 documents:
-about 8 MB in use, a peak of 16.9 MB including a backup. The limit stays high
-because a single write may be as large as `MAER_SYNC_MAX_BODY_BYTES` (64 MiB)
-and is held in memory before it is judged. The service holds at most 64 MiB of
-bodies from callers it does not know yet and as much again from signed-in
-devices, and answers `503` with `Retry-After` beyond that; the suite measures
-the fullest case against this line. An answer that is not read yet takes its
-room there too: one counts for at most half of it, all together leave an
-eighth free for writes, and a device that reads less than 32 KiB in 30 seconds
-loses its connection. **If you raise `MAER_SYNC_MAX_BODY_BYTES`,
-raise the limit by five times the difference** (`mem_limit` in `compose.yaml`),
-and `client_max_body_size` in nginx with it.
+**`mem_limit: 384m` is high on purpose.** Measured with the store of 78
+documents: about 8 MB in use, a peak of 16.9 MB including a backup. The limit
+stays high because a single write may be as large as `MAER_SYNC_MAX_BODY_BYTES`
+(64 MiB) and is held in memory before it is judged. The service holds at most
+64 MiB of bodies from callers it does not know yet and as much again from
+signed-in devices, and answers `503` with `Retry-After` beyond that; the suite
+measures the fullest case against this line. An answer that is not read yet
+takes its room there too: one counts for at most half of it, all together leave
+an eighth free for writes, and a device that reads less than 32 KiB in 30
+seconds loses its connection. **If you raise `MAER_SYNC_MAX_BODY_BYTES`, raise
+the limit by five times the difference** (`mem_limit` in `compose.yaml`), and
+`client_max_body_size` in nginx with it.
 
 ### The suite and the image
 
@@ -455,14 +449,13 @@ the same product.
 
 ### Why the port is a variable and not an override file
 
-The first attempt at moving the port, on 16.09.2026, used a
-`compose.override.yaml`, and the container did not start: **Compose merges
-list entries, it does not replace them**: the override adds a *second* port,
-the container tries to bind both, and it fails on the one that was taken. That
-is the very port you were avoiding. Measured both ways: with the override,
-`compose config` publishes two ports; with the variable, one. `ports:
-!override` would replace (Compose 2.24 and newer), but it still needs a second
-file for something one place in this one settles.
+A `compose.override.yaml` does not move the port: **Compose merges list
+entries, it does not replace them.** The override adds a *second* port, the
+container tries to bind both, and it fails on the one that is taken, the very
+port you are avoiding. Measured both ways: with the override, `compose config`
+publishes two ports; with the variable, one. `ports: !override` would replace
+(Compose 2.24 and newer), but it still needs a second file for something one
+place in this one settles.
 
 ---
 

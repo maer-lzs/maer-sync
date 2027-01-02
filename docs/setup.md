@@ -47,8 +47,8 @@ The result lands in
 `ziel/abbau/<target>-unknown-linux-musl/release/maer-sync`, for example
 `ziel/abbau/x86_64-unknown-linux-musl/release/maer-sync`, about 5.3 MB.
 
-Check what you built, because a binary says nothing about itself yet (see
-[Knowing which build is running](operation.md#knowing-which-build-is-running)):
+Check what you built, because a binary says nothing about itself (see [Knowing
+which build is running](operation.md#knowing-which-build-is-running)):
 
     ls -l ziel/abbau/*/release/maer-sync
     sha256sum ziel/abbau/*/release/maer-sync
@@ -84,8 +84,8 @@ The binary needs a place, a database, and a key. Nothing else.
     sudo install -o <serviceuser> -g <serviceuser> -m 755 maer-sync /srv/maer-sync/maer-sync
 
 The service user needs write access to the directory holding the database and
-the key, and nothing beyond it. **Not run as written here**: the measured host
-keeps its binary under a path of its own.
+the key, and nothing beyond it. **Not run as written here**: path and user are
+examples.
 
 ### 5. The key: the first start makes it, and after that it is required
 
@@ -165,16 +165,19 @@ drops the WebSocket upgrade leaves a service that looks completely healthy:
 sign-in works, documents travel, and only the push is gone, so a change
 arrives thirty seconds late instead of instantly. Nothing logs an error.
 
-**Run on 16.09.2026, on nginx, in front of the Python build that stood here
-then:** with the three upgrade lines the handshake answers `101` with a token
-and `403` without. With them commented out, REST still answers `200` and the
-upgrade returns **`404`**: not a hang and not a 502, which is exactly why
-nothing looks broken. The proxy lines are the same for the Rust build, and it
-answers the handshake the same way (`101` with a token, `403` with an empty
-body without one).
+**The nginx example was run with nginx 1.29.8 in front of the service, with
+another port and a self-signed certificate:** sign-in, a document of 60 MB and
+a changes socket idle for 125 seconds went through.
 
-The example below is written from the service's own requirements, not from a
-machine this author set up; the proof after it is what matters.
+**With the three upgrade lines** the handshake answers `101` with a token and
+`403` with an empty body without one. Without them REST still answers `200`,
+and the upgrade returns **`404`** with a token and `401` without: not a hang
+and not a 502, which is exactly why nothing looks broken. Without
+`proxy_read_timeout` nginx closes a socket on which nothing was said for 60
+seconds.
+
+The example names every line the service needs; the proof after it shows
+whether it works on your host.
 
     location /v1/changes {
         proxy_pass http://127.0.0.1:8099;
@@ -242,8 +245,7 @@ unit file, no system user and no permissions fixed by hand.
 
 **The store and its directory have to belong to the service user**, or the
 service comes up and cannot write, or does not come up at all. **Not run as
-written here**; it is the shape of the unit the measured host runs, with its
-paths replaced.
+written here**: paths and user are examples.
 
     [Unit]
     Description=Maer sync service
@@ -270,9 +272,8 @@ paths replaced.
     [Install]
     WantedBy=multi-user.target
 
-**`MAER_SYNC_BIND` is one address, host and port together.** This is the line
-that a unit written for the earlier Python build gets wrong. See
-[Environment](#environment) below.
+**`MAER_SYNC_BIND` is one address, host and port together.** The service reads
+no variable for the port alone. See [Environment](#environment) below.
 
 ### 9. Back it up, and let the backup prove itself
 
@@ -329,7 +330,7 @@ Not that something answers, but that it is yours:
     HTTP/1.1 200 OK
     x-maer-contract: 6
     …
-    {"fingerprint":"7TVS-52VV-2EKJ-8F3E-HP4A-FHMR","key":"…"}
+    {"fingerprint":"…","key":"…"}
 
 (`18231` was the free port of the runs these lines come from.)
 
@@ -367,7 +368,7 @@ switched off means nothing moves, and the page says so.
 
 ## Environment
 
-Measured by counting occurrences in the source, not from memory.
+Every variable the service reads, with its default.
 
 | Variable | Default |
 |---|---|
@@ -379,14 +380,12 @@ Measured by counting occurrences in the source, not from memory.
 | `MAER_SYNC_TRUSTED_PROXIES` | `127.0.0.1,::1`: whose `X-Real-IP` is believed, see step 7 |
 | `MAER_SYNC_KATALOG` | empty: no catalog, see "Catalog index (optional)" |
 
-**`MAER_SYNC_BIND` is the trap.** The earlier Python build read
-`MAER_SYNC_HOST` and `MAER_SYNC_PORT`; this one reads neither, zero
-occurrences in `src/`. A unit or compose file written for the old build
-therefore sets two variables that nothing reads, the service falls back to its
-default `127.0.0.1:8081`, starts cleanly, logs nothing unusual, and answers on
-a port nobody is asking. The line `serving on` at the start names the address
-it really got. There is no error to find, because nothing went wrong
-from the service's point of view.
+**`MAER_SYNC_BIND` is the trap.** The service does not read `MAER_SYNC_HOST` or
+`MAER_SYNC_PORT`. A unit or compose file that sets them instead gets no error:
+the service falls back to its default `127.0.0.1:8081`, starts cleanly, logs
+nothing unusual, and answers on a port nobody is asking. The line `serving on`
+at the start names the address it really got. There is no error to find,
+because nothing went wrong from the service's point of view.
 
 `MAER_SYNC_PLAIN_WAYS` reads `off`, `0`, `no` and `false` as off, case
 insensitive and without the spaces around the value. Any other word leaves

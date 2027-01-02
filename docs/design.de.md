@@ -4,21 +4,23 @@ Warum es das gibt, die eine Umsetzung und ihr Vertrag, der Kern, die Schale und 
 
 ## Stand
 
-**Stand: in der App seit 3.0.** Die netzlosen Entscheidungseinheiten, ein SQLite-Speicher,
-ein HTTP-Dienst mit seinem Changes-Socket, Anmeldung per Bearer-Token,
-die verschlüsselte Sitzung, die Konto-Befehle und die Sicherung mit ihrer
-Probe, alles unter Test. Die App erreicht ihn über
-`MaerSyncCarriers.swift`: eine Sitzung trägt die sechs Dokumentarten
-(`stands`, `claim`, `stats`, `playlists`, `choices`, `feedauth`) hinter den Nähten der Träger,
-also wissen die Abläufe in der App nichts von ihm; die Einstellungsseite
-(Einstellungen, Sync) meldet an, prüft die Verbindung und zeigt einen abgewiesenen Schreibvorgang
-mit dem eigenen Satz des Dienstes. Er läuft als eine statische Binärdatei auf einem Wirt
-dessen, der ihn betreibt, hinter einem Proxy, der das Zertifikat hält. **Seit Vertragsversion 6
-sieht der Dienst nie ein Passwort**: das Gerät leitet daraus einen Nachweis ab
-und meldet sich damit an, und der Schlüssel, der die Feed-Zugangsdaten versiegelt, verlässt
-das Gerät nie (siehe [„Anmelden (Version 6)“ in „Konten und Anmeldung“](accounts.de.md) und `CONTRACT.md`). Die Übernahme von Ende
-zu Ende (ein gesperrtes, spielendes Gerät stoppt, wenn das andere startet) braucht zwei
-Geräte und wird im Gerätetest gemessen.
+**Stand: in der App seit 3.0.** Die netzlosen Entscheidungseinheiten, ein
+SQLite-Speicher, ein HTTP-Dienst mit seinem Changes-Socket, Anmeldung per
+Bearer-Token, die verschlüsselte Sitzung, die Konto-Befehle und die Sicherung
+mit ihrer Probe, alles unter Test. Die App erreicht ihn über
+`MaerSyncCarriers.swift`: eine Sitzung trägt die sechs Dokumentarten (`stands`,
+`claim`, `stats`, `playlists`, `choices`, `feedauth`) hinter den Nähten der
+Träger, also wissen die Abläufe in der App nichts von ihm; die
+Einstellungsseite (Einstellungen, Sync) meldet an, prüft die Verbindung und
+zeigt einen abgewiesenen Schreibvorgang mit dem eigenen Satz des Dienstes. Er
+läuft als eine statische Binärdatei auf einem Wirt dessen, der ihn betreibt,
+hinter einem Proxy, der das Zertifikat hält. **Seit Vertragsversion 6 sieht der
+Dienst nie ein Passwort**: das Gerät leitet daraus einen Nachweis ab und meldet
+sich damit an, und der Schlüssel, der die Feed-Zugangsdaten versiegelt,
+verlässt das Gerät nie (siehe [„Anmelden (Version 6)“ in „Konten und
+Anmeldung“](accounts.de.md) und `CONTRACT.md`). Die Übernahme von Ende zu Ende
+(ein gesperrtes, spielendes Gerät stoppt, wenn das andere startet) braucht zwei
+Geräte und ist von den Suiten hier nicht abgedeckt.
 
 ## Eine Umsetzung, ein Vertrag
 
@@ -26,13 +28,12 @@ Der Dienst ist in Rust geschrieben und liegt unter `src/`. `CONTRACT.md` neben
 dieser Datei ist, was ihn bindet, und die App trägt dieselbe Datei mit demselben
 Digest.
 
-**Bis zum 24.09.2026 waren es zwei.** Die erste Umsetzung war Python, und
-die Rust-Umsetzung wurde gegen sie geschrieben: die Wegetabelle in `vektoren/wege.json`
-wurde gegen beide Seiten gemessen, und kein Fall wich ab. Der Python-Build hat
-dieses Repository am 24.09.2026 verlassen. Was er gemessen hat, bleibt als Beleg: die Dateien in
-`vektoren/` sind auf diesem Stand eingefroren, und die Rust-Suite hält sich weiter Fall für Fall
-an sie (siehe `vektoren/README.md`). Der letzte Commit, der den
-Python-Build trägt, ist `6415e8c`.
+**Die erwarteten Antworten liegen als Daten neben dem Code.** Die meisten
+Dateien in `vektoren/` halten fest, wie eine frühere, eigene Umsetzung in
+Python die Vertragsfassung 5 beantwortet hat; andere sind veröffentlichte
+Vektoren oder aus dem Vertrag geschrieben. Die Rust-Suite hält sich Fall für
+Fall an sie, und wo Fassung 6 anders antwortet, steht die Ausnahme mit ihrem
+Grund dabei (siehe `vektoren/README.md`).
 
 **Der Rückweg ist die vorherige Binärdatei und eine Sicherung des Speichers**, keine
 zweite Sprache. Siehe [„Einen laufenden Wirt aktualisieren, und der Rückweg“ in „Einen laufenden Wirt betreiben“](operation.de.md).

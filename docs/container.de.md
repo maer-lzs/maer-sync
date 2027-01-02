@@ -8,12 +8,11 @@ Der Schnellstart mit Docker, so wie er gelaufen ist, und was das Abbild und die 
 5.8.1)**, aus einem frischen Klon von `github.com/maer-lzs/maer-sync` beim Code
 von `v0.5.0`, mit eigenem Projektnamen und Port neben einem laufenden Dienst
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). Die
-Ausgabe unter jedem Befehl ist die, die zurückkam; wo der veröffentlichte
-Port erscheint, ist es dieser Port. **In dieser Probe nicht gelaufen: die
-App (Schritt 6)**, denn die Anmeldung braucht ein Gerät mit ihr. Die Proxys
-aus Schritt 4 liefen am selben Tag vor dem Programm, mit selbst
-ausgestellten Zertifikaten: Anmeldung, Dokumente von 2,5 MB und der Socket
-gingen durch beide.
+Ausgabe unter jedem Befehl ist die, die zurückkam; wo der veröffentlichte Port
+erscheint, ist es dieser Port. **In dieser Probe nicht gelaufen: die App
+(Schritt 6)**, denn die Anmeldung braucht ein Gerät mit ihr. Caddy, wie in
+Schritt 4, lief am selben Tag vor dem Programm, mit einem selbst ausgestellten
+Zertifikat: Anmeldung, Dokumente von 2,5 MB und der Socket gingen durch.
 
 Du brauchst einen Linux-Wirt mit Docker (mit Compose) und git, und einen
 Namen, der auf ihn zeigt, hier `sync.example.com`. Sechs Schritte von nichts
@@ -92,17 +91,22 @@ Mit nginx, im `server`-Block, der das Zertifikat für den Namen schon hält:
         proxy_set_header X-Real-IP $remote_addr;
     }
 
+**Das nginx-Beispiel lief mit nginx 1.29.8 vor dem Dienst, mit einem anderen
+Port und einem selbst ausgestellten Zertifikat:** Anmeldung, ein Dokument von
+60 MB und ein Changes-Socket, der 125 Sekunden still war, gingen durch.
+
 **`client_max_body_size` gehört dazu.** Ohne die Zeile nimmt nginx 1 MiB und
 beantwortet ein größeres Dokument selbst mit `413`: diese Art gleicht nicht
 mehr ab, und im Log des Dienstes steht nichts. `64m` ist die Grenze des
-Dienstes; wer `MAER_SYNC_MAX_BODY_BYTES` anhebt, hebt beide an. Caddy setzt
-von sich aus keine Grenze.
+Dienstes; wer `MAER_SYNC_MAX_BODY_BYTES` anhebt, hebt beide an. Caddy setzt von
+sich aus keine Grenze.
 
-**5. Schlüssel und Socket durch den Proxy belegen.** `/v2/key` antwortet
-mit der Vertragsversion in einem Header. Ohne Token beantwortet der Dienst
-das Upgrade mit `403`: das Upgrade ist durchgekommen. Ein `404` heißt, der
-Proxy hat es verworfen, und der Push wird fehlen, während alles andere gut
-aussieht. In der Probe gingen beide ohne Proxy an den veröffentlichten Port:
+**5. Schlüssel und Socket durch den Proxy belegen.** `/v2/key` antwortet mit
+der Vertragsversion in einem Header. Ohne Token beantwortet der Dienst das
+Upgrade mit `403`: das Upgrade ist durchgekommen. Ein `401` (`426` bei
+abgeschalteten unverschlüsselten Wegen) heißt, der Proxy hat es verworfen, und
+der Push wird fehlen, während alles andere gut aussieht. In der Probe gingen
+beide ohne Proxy an den veröffentlichten Port:
 
     curl -s -D - -o /dev/null https://sync.example.com/v2/key | grep -i -E '^HTTP|x-maer'
 
@@ -294,12 +298,10 @@ Abrufprogramms und der Start beider dauerten 72 Sekunden:
     abruf: started, catalog /var/lib/maer-sync-katalog/katalog.db
     lauf quelle=archive-buch art=voll gelesen=0 version=0->0 dauer_ms=604 ausgang=abgewiesen grund=Echo { ... }
 
-Die Zeile ist hier gekürzt. Ihre Abweisung ist ein Fehler von `v0.4.0`:
-archive.org gibt seine Anfrage in anderer Schreibweise zurück, und `v0.4.0`
-wies deshalb vier Quellen ab. Die Korrektur kam mit `v0.4.1`; auf dem Wirt, der diesen Dienst
-trägt (unter systemd, nicht im Container), liefen danach am 28.11.2026 alle
-vier Quellen ohne Abweisung. Was der Katalog tut und wie du ihn wieder
-abschaltest: [Der Katalog-Index (optional)](catalog.de.md).
+Die Zeile ist hier gekürzt. archive.org gibt seine Anfrage in anderer
+Schreibweise zurück, und `v0.4.0` weist deshalb vier Quellen ab; ab `v0.4.1`
+gehen sie durch. Was der Katalog tut und wie du ihn wieder abschaltest: [Der
+Katalog-Index (optional)](catalog.de.md).
 
 **Aufräumen nach einer Probe, mit dem Namen der Probe im Befehl.** Ohne `-p`
 nimmt Compose das Projekt dieses Ordners, `maer-sync`, und `-v` löscht dann
@@ -319,10 +321,8 @@ Abbild davon.
 Die Schritte stehen oben im [Schnellstart mit Docker](#schnellstart-mit-docker). Dieser Abschnitt sagt, was das
 Abbild und die Compose-Datei entscheiden, und warum.
 
-**Alles in diesem Abschnitt wurde am 24.09.2026 auf einem Debian-Wirt gebaut
-und betrieben**, gegen eine Kopie eines laufenden Speichers mit 78
-Dokumenten, nicht aus der Dokumentation geschrieben. Wo etwas von einem
-sauberen Wirt abweichen musste, steht dabei, was und warum.
+**Die Messungen in diesem Abschnitt stammen von einem Debian-Wirt, vom
+24.09.2026**, mit einem Speicher von 78 Dokumenten.
 
 Das Abbild hat zwei Stufen. Die erste baut die Binärdatei in derselben
 gepinnten Umgebung wie `werkzeug/bau.sh`; die zweite ist leer (`FROM scratch`)
@@ -354,14 +354,13 @@ Nur der veröffentlichte Port wandert; im Container bleibt der Dienst auf
 `8099`, und ebenso alles, worauf der Proxy aus Schritt 7 eingestellt ist.
 
 **Ein neues Volume erzeugt seinen Schlüssel beim ersten Start. Ein
-wiederhergestellter Speicher nicht.** Gemessen mit einer Kopie eines
-laufenden Speichers ohne Schlüsseldatei daneben: der Container verweigert und
-startet in einer Schleife neu (`restarting`, Exit-Code 3, sieben Neustarts in
-den ersten zwölf Sekunden, die Gesundheitsprüfung `unhealthy`), und jeder
-Versuch schreibt denselben Satz mit dem Ausweg ins Log. Leg die
-Schlüsseldatei des alten Wirts in das Volume, und für kein Gerät ändert sich
-etwas (`-a` gibt die Datei dem Benutzer des Dienstes, der sie sonst nicht
-lesen könnte):
+wiederhergestellter Speicher nicht.** Gemessen mit einem kopierten Speicher
+ohne Schlüsseldatei daneben: der Container verweigert und startet in einer
+Schleife neu (`restarting`, Exit-Code 3, sieben Neustarts in den ersten zwölf
+Sekunden, die Gesundheitsprüfung `unhealthy`), und jeder Versuch schreibt
+denselben Satz mit dem Ausweg ins Log. Leg die Schlüsseldatei des alten Wirts
+in das Volume, und für kein Gerät ändert sich etwas (`-a` gibt die Datei dem
+Benutzer des Dienstes, der sie sonst nicht lesen könnte):
 
     docker compose stop maer-sync
     docker compose cp -a ~/maer-sync-identity.key maer-sync:/var/lib/maer-sync/identity.key
@@ -377,34 +376,28 @@ Beispiel den Hörverlauf:
 
 ### Was die beiden Dateien entscheiden, und warum
 
-**Nichts unter der Binärdatei.** Das frühere Python-Abbild musste ein
-Basis-Abbild bis auf den Patch pinnen, weil das Basis-Abbild die Laufzeit
-war. Hier gibt es keine: die letzte Stufe ist leer, und die Baustufe ist per
-Digest gepinnt und wird nie ausgeliefert.
+**Nichts unter der Binärdatei.** Die letzte Stufe ist leer, und die Baustufe
+ist per Digest gepinnt und wird nie ausgeliefert.
 
 **Was gepinnt ist und was nicht.** Das Basis-Abbild der Baustufe, mit seiner
 Rust-Toolchain, ist per Digest gepinnt. Das eine Paket, das daneben steht,
 `musl-dev`, ist auf seine Version gehalten, `1.2.6`, und nicht auf eine
-Revision: Alpine behält von einer Version nur die neueste Revision, und ein
-Pin auf eine Revision (`1.2.5-r11`) brach am 08.11.2026 jeden Bau, als der
-Index zu `1.2.5-r12` weitergezogen war. Eine Revision ist eine Korrektur
-derselben Version, also können zwei Wirte an zwei Tagen mit zwei Revisionen
-bauen, nie mit zwei Versionen. Verlässt `1.2.6` den Index, bricht der Bau ab,
-statt eine andere Version zu nehmen. `tests/abbild.rs` hält beide Dockerfiles
-auf derselben Version.
+Revision: Alpine behält von einer Version nur die neueste Revision, also bricht
+ein Pin auf eine Revision den Bau, sobald die nächste erscheint. Eine Revision
+ist eine Korrektur derselben Version, also können zwei Wirte an zwei Tagen mit
+zwei Revisionen bauen, nie mit zwei Versionen. Verlässt `1.2.6` den Index,
+bricht der Bau ab, statt eine andere Version zu nehmen. `tests/abbild.rs` hält
+beide Dockerfiles auf derselben Version.
 
-**Der Speicher ist ein benanntes Volume, nie ein Pfad im Abbild.** Das ist
-die Zeile, die Daten kostet, wenn sie falsch ist: ein Speicher im Abbild ist
-mit dem nächsten Bau weg, und nichts davon ist beim Lesen der Datei zu sehen.
-Belegt an der Kopie eines laufenden Speichers statt behauptet: die Sicherung
-im Container sagte `fits: 78 documents, 3508517 bytes, came back
-unchanged` nach dem ersten Start, wieder nach `docker compose restart` und
-wieder nach einem vollen `down` und `up`, und `/v2/key` antwortete jedes Mal
-mit demselben Fingerabdruck. Die Kopie war von einem Build der Version 5
-geschrieben (Schema 2); der Build der Version 6 öffnete sie, hob sie
-unterwegs auf Schema 3 (so sagt es sein Code; die Zahl in der Kopie wurde
-nicht gelesen) und lieferte sie aus. Das sind die Zahlen, die die nächtliche
-Sicherung des Wirts selbst für genau diese Datei geschrieben hatte.
+**Der Speicher ist ein benanntes Volume, nie ein Pfad im Abbild.** Das ist die
+Zeile, die Daten kostet, wenn sie falsch ist: ein Speicher im Abbild ist mit
+dem nächsten Bau weg, und nichts davon ist beim Lesen der Datei zu sehen.
+Gemessen: die Sicherung im Container sagte `fits: 78 documents, 3508517 bytes,
+came back unchanged` nach dem ersten Start, wieder nach `docker compose
+restart` und wieder nach einem vollen `down` und `up`, und `/v2/key` antwortete
+jedes Mal mit demselben Fingerabdruck. Der Speicher stammte von einem Build der
+Version 5 (Schema 2); ein Build der Version 6 hebt einen solchen Speicher beim
+Öffnen auf Schema 3.
 
 **Der Benutzer hat eine feste numerische ID, 10001.** Das Volume gehört einer
 UID, und diese UID muss Neubauten des Abbilds überstehen, sonst kommt der
@@ -432,8 +425,8 @@ zusammen.
 
 **Die Gesundheitsprüfung fragt die Binärdatei selbst.** Das Abbild hat kein
 curl und keine Shell, also fragt `/maer-sync health` bei `/v1/health` nach und
-endet mit 0 oder 1. Ihre rote Probe ist gelaufen: bei gestopptem Dienst sagte `docker compose run --rm
-maer-sync health` `not healthy: nothing answers on 127.0.0.1:8099:
+endet mit 0 oder 1. Gemessen: bei gestopptem Dienst sagte `docker compose run
+--rm maer-sync health` `not healthy: nothing answers on 127.0.0.1:8099:
 Connection refused (os error 111)` und endete mit 1; wieder gestartet, sagte
 sie `healthy` und endete mit 0.
 
@@ -445,19 +438,20 @@ und `restart` 502 ms, Exit-Code 143. Das Init ist das, das Docker mitliefert
 (`docker-init`), kein Paket im Abbild. **Wenn du das Abbild ohne Compose
 startest, gib `--init` mit.**
 
-**`mem_limit: 384m` ist absichtlich hoch.** Gemessen an der Kopie mit 78
-Dokumenten: etwa 8 MB in Gebrauch, eine Spitze von 16,9 MB einschließlich
-einer Sicherung. Die Grenze bleibt hoch, weil ein einzelner Schreibvorgang so
-groß sein darf wie `MAER_SYNC_MAX_BODY_BYTES` (64 MiB) und im Arbeitsspeicher
+**`mem_limit: 384m` ist absichtlich hoch.** Gemessen mit dem Speicher von 78
+Dokumenten: etwa 8 MB in Gebrauch, eine Spitze von 16,9 MB einschließlich einer
+Sicherung. Die Grenze bleibt hoch, weil ein einzelner Schreibvorgang so groß
+sein darf wie `MAER_SYNC_MAX_BODY_BYTES` (64 MiB) und im Arbeitsspeicher
 gehalten wird, bevor er beurteilt wird. Der Dienst hält höchstens 64 MiB an
 Körpern von Rufern, die er noch nicht kennt, und noch einmal so viel von
 angemeldeten Geräten; darüber antwortet er `503` mit `Retry-After`. Die Suite
 misst den vollsten Fall gegen diese Zeile. Auch eine Antwort, die noch nicht
 gelesen ist, belegt dort ihren Platz: Eine einzelne zählt höchstens für die
 Hälfte, alle zusammen lassen ein Achtel für das Schreiben frei, und ein Gerät,
-das in 30 Sekunden weniger als 32 KiB liest, verliert seine Verbindung. **Wer `MAER_SYNC_MAX_BODY_BYTES`
-anhebt, hebt die Grenze um das Fünffache des Unterschieds an** (`mem_limit` in
-`compose.yaml`), und in nginx `client_max_body_size` mit.
+das in 30 Sekunden weniger als 32 KiB liest, verliert seine Verbindung. **Wer
+`MAER_SYNC_MAX_BODY_BYTES` anhebt, hebt die Grenze um das Fünffache des
+Unterschieds an** (`mem_limit` in `compose.yaml`), und in nginx
+`client_max_body_size` mit.
 
 ### Die Suite und das Abbild
 
@@ -474,15 +468,14 @@ betreibt, betreiben dasselbe Produkt.
 
 ### Warum der Port eine Variable ist und keine Override-Datei
 
-Der erste Versuch, den Port zu verlegen, am 16.09.2026, nutzte eine
-`compose.override.yaml`, und der Container startete nicht: **Compose führt
-Listeneinträge zusammen, es ersetzt sie nicht**: die Override-Datei fügt einen
-*zweiten* Port hinzu, der Container versucht, beide zu binden, und scheitert
-an dem, der belegt war. Das ist genau der Port, den du meiden wolltest. In
-beiden Varianten gemessen: mit der Override-Datei veröffentlicht
-`compose config` zwei Ports, mit der Variable einen. `ports:
-!override` würde ersetzen (Compose 2.24 und neuer), braucht aber trotzdem
-eine zweite Datei für etwas, das eine Stelle in dieser einen erledigt.
+Eine `compose.override.yaml` verlegt den Port nicht: **Compose führt
+Listeneinträge zusammen, es ersetzt sie nicht.** Die Override-Datei fügt einen
+*zweiten* Port hinzu, der Container versucht, beide zu binden, und scheitert an
+dem, der belegt ist, also genau an dem, den du meiden willst. In beiden
+Varianten gemessen: mit der Override-Datei veröffentlicht `compose config` zwei
+Ports, mit der Variable einen. `ports: !override` würde ersetzen (Compose 2.24
+und neuer), braucht aber trotzdem eine zweite Datei für etwas, das eine Stelle
+in dieser einen erledigt.
 
 ---
 

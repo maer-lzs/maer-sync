@@ -18,15 +18,17 @@ seine Frage an dieser Kopie nicht stellen kann, wird mit seinem Grund übersprun
 
 ## Was gemessen ist, und was nicht
 
-- Der Dienst läuft als statische Binärdatei hinter einem TLS-Proxy auf einem Wirt
-  dessen, der ihn betreibt; die Anmeldung der App, der Hin- und Rückweg eines Dokuments und der
-  Changes-Socket werden dort geübt.
-- Die Übernahme von Ende zu Ende (ein gesperrtes, spielendes Gerät stoppt innerhalb
-  des Rhythmus des Anspruchs, wenn das andere startet) braucht zwei Geräte und gehört in
-  den Gerätetest.
+- Die Suiten fahren den Dienst allein, als Einheiten und über echte
+  Verbindungen: die Anmeldung, den Hin- und Rückweg eines Dokuments und den
+  Changes-Socket. Weder die App noch ein Proxy gehören dazu; was durch nginx
+  gelaufen ist, steht in [Schritt 7 von „Von Hand
+  einrichten“](setup.de.md#7-einen-proxy-davorsetzen-und-den-socket-beweisen).
+- Die Übernahme von Ende zu Ende (ein gesperrtes, spielendes Gerät stoppt
+  innerhalb des Rhythmus des Anspruchs, wenn das andere startet) braucht zwei
+  Geräte und ist hier nicht gemessen.
 - Der Ersatz-Rhythmus, wenn der Changes-Socket unten ist (die App fragt alle
-  dreißig Sekunden, bis er wieder offen ist), ist gewählt, nicht gemessen; die Messung
-  gehört in denselben Gerätetest.
+  dreißig Sekunden, bis er wieder offen ist), ist ein gewählter Wert, kein
+  gemessener.
 
 ---
 
