@@ -24,7 +24,7 @@ use crate::archive::ReadError;
 use crate::text::trim_spaces;
 
 /// The servers of the app, in this order; a run falls back to the next.
-/// Measured 26.11.2026: `at1` and `nl1` no longer resolve, `all` is the same
+/// Measured 26.11.2026: `at1` and `nl1` do not resolve, `all` is the same
 /// machine as `de1`, and the service names only `de1`.
 pub const SERVER: [&str; 2] = [
     "https://de1.api.radio-browser.info",

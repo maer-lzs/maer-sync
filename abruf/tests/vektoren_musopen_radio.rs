@@ -124,7 +124,7 @@ fn musopen_licence_as_the_app() {
     }
 }
 
-/// The cases of iOS `MovementNumberTests` (1d254baa).
+/// The cases of the iOS test `MovementNumberTests`.
 #[test]
 fn musopen_movement_number_as_the_app() {
     let table: [(&str, Option<i64>); 14] = [
@@ -149,7 +149,7 @@ fn musopen_movement_number_as_the_app() {
     }
 }
 
-/// The cases of iOS `MusopenComposerTests.fieldForms` (1d254baa).
+/// The cases of the iOS test `MusopenComposerTests.fieldForms`.
 #[test]
 fn musopen_composer_as_the_app() {
     let table: [(Option<&str>, &str, Option<&str>); 14] = [
@@ -178,7 +178,7 @@ fn musopen_composer_as_the_app() {
     assert_eq!(musopen::composer(None, "La Traviata - Act 1 - Libiamo ne' lieti calici").as_deref(), Some("Giuseppe Verdi"));
 }
 
-/// The cases of iOS `MusopenMetadataTests.artistText` (1d254baa).
+/// The cases of the iOS test `MusopenMetadataTests.artistText`.
 #[test]
 fn musopen_artist_text_as_the_app() {
     assert_eq!(musopen::artist_text(Some("Unknown author<span style=\"display: none;\">Unknown author</span>")), None);

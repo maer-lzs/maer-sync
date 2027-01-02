@@ -142,8 +142,8 @@ fn seitendateien(path: &str) -> Vec<String> {
 /// Start the helper `name` in a second process and wait until it marks
 /// that it holds what it was told to hold.
 fn helfer(name: &str, env: &[(&str, String)]) -> std::process::Child {
-    // One mark per call: two witnesses start the same helper side by side,
-    // and a shared mark let one of them see the other's.
+    // One mark per call: two witnesses may start the same helper side by
+    // side, and a shared mark would let one of them see the other's.
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let mark = frisch(&format!("mark-{name}-{call}"));
@@ -314,8 +314,8 @@ fn a_confirmed_run_ends_when_the_catalog_is_taken() {
 
 #[test]
 fn no_two_runs_interleave() {
-    // Measured 26.11.2026 without the lock: the confirmed run wrote 50, the
-    // program wrote its 150 over it, both lines said ok.
+    // Without the lock the confirmed run writes 50 and the program its 150
+    // over it, and both lines say ok.
     let path = bereit("interleave", 150);
     let _weg = Weg(path.clone());
     let v = Katalog::open_read(&path).unwrap().version("librivox").unwrap();
@@ -359,8 +359,8 @@ fn the_program_starts_beside_a_run() {
     let neu = Programm::new(netz(10, None).netz, &path);
     h.kill().unwrap();
     h.wait().unwrap();
-    // Measured 26.11.2026 before: "another writer holds the catalog" at once,
-    // and the program ended at its start.
+    // Opened for writing it would fail at once with "another writer holds the
+    // catalog", and the program would end at its start.
     assert!(neu.is_ok(), "{:?}", neu.err());
 }
 

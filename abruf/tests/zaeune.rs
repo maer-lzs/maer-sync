@@ -36,7 +36,7 @@ fn witness_files() -> Vec<(String, String)> {
 /// What the fence holds, and no more: a line with the key `"responseHeader"`
 /// calls `wie_archive(` or `.antwort(` (a named case of `Echo`), but for one
 /// header without any query (`"params": {}`), the witness of a missing echo
-/// (katalog_befunde.rs, e5); and no witness takes a free function for an
+/// (`e5_a_missing_echo_stays_refused` in katalog_befunde.rs); and no witness takes a free function for an
 /// echo (`fn(&str) -> String`). It does not check what a named replacement
 /// does: `Echo::Ersetzt` names its pairs at the call, and they are read
 /// there. Nor does it promise an answer unlike the query: archive.org itself
@@ -60,7 +60,7 @@ fn the_fence_on_the_fakes_catches_every_answer_outside_tests_archiv() {
         r#"json!({"responseHeader": {"params": {"query": q.to_string()}}})"#,
         r#"json!({"responseHeader": {"params": {"query": anfrage}}})"#,
         // A free function handed in as a parameter: any function passes,
-        // also one that states the query back as asked (d5b did).
+        // also one that states the query back as asked.
         r#"fn archive(echo: fn(&str) -> String) -> Handler {"#,
         r#"json!({"responseHeader": {"params": {"query": echo(&q), "qin": q}}})"#,
     ] {
@@ -78,10 +78,10 @@ fn the_fence_on_the_fakes_catches_every_answer_outside_tests_archiv() {
 
 #[test]
 fn every_fake_answers_through_tests_archiv() {
-    // The echo faults of 28.11. and 02.12.2026 went through because the
-    // fakes stated every query back as it was asked, also those archive.org
-    // states back in another form. Every fake answers through tests/archiv,
-    // by wie_archive or a named case of Echo, which carry what was measured.
+    // A fake that states every query back as it was asked hides the queries
+    // archive.org states back in another form. Every fake answers through
+    // tests/archiv, by wie_archive or a named case of Echo, which carry what
+    // was measured.
     let mut found = vec![];
     for (name, text) in witness_files() {
         for (i, l) in text.lines().enumerate() {
@@ -269,9 +269,8 @@ fn every_built_fetch_crate_carries_its_licence_texts() {
             .filter(|n| n.to_uppercase().starts_with("LICENSE")).collect();
         assert!(!files.is_empty(), "no licence file for {}", cells[1]);
     }
-    // 17 with ureq, three more with csv (csv, csv-core, ryu) and roxmltree
-    // on 2026-11-27, and once_cell, which the service no longer brings, on
-    // 2026-12-23.
+    // Every line the list marks as built: one that the reading above misses
+    // shows in the number.
     assert_eq!(built, 22);
     let cdla = std::fs::read_to_string(root.join("webpki-roots-1.0.12").join("LICENSE")).unwrap();
     assert!(cdla.contains("Community Data License Agreement"), "the CDLA text of webpki-roots is missing");

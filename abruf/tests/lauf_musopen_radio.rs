@@ -168,7 +168,7 @@ fn station(i: usize) -> Value {
 }
 
 /// The servers that resolve (measured 26.11.2026: `de1` and `all`, one
-/// machine; `at1` and `nl1` no longer resolve).
+/// machine; `at1` and `nl1` do not resolve).
 const RESOLVING: [&str; 2] = ["de1.", "all."];
 
 /// A Radio Browser server; `down` servers fail, a name outside `RESOLVING`

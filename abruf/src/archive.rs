@@ -9,9 +9,10 @@
 //! search (`response.docs`) alike and turns each record into a catalog row
 //! with the id the app uses (`lva:<identifier>`).
 //!
-//! **An answer must prove it belongs to its query.** On 25.11.2026 the
-//! scrape API answered a query with the cached answer of an earlier query
-//! that had the same `fields` and `count`, without any error. So every
+//! **An answer must prove it belongs to its query.** The scrape
+//! API may answer a query with the cached answer of an earlier query that
+//! had the same `fields` and `count`, without any error (measured
+//! 25.11.2026). So every
 //! record has to name the collection of its source, and on a shellac shelf
 //! the subject of that shelf; one record that does not is a foreign answer,
 //! and the whole answer is refused rather than filtered.
@@ -26,8 +27,8 @@
 //!
 //! **Shellac only from a shelf**: the collection is
 //! never read whole. A shellac answer is read only together with its shelf,
-//! and its rows carry that shelf in `reihen`; no other source has rows in
-//! `reihen` before the rotation comes.
+//! and its rows carry that shelf in `reihen`; the rows of every other source
+//! have an empty `reihen`.
 
 use std::collections::BTreeMap;
 

@@ -98,7 +98,7 @@ fn read_case(dir: &Path) -> Result<Vec<Row>, ReadError> {
     rows_from_answer(quelle, &std::fs::read(dir.join("antwort.json")).unwrap(), year, s.as_ref())
 }
 
-// ---------------------------------------------------------------- 1, 2: the vectors
+// ---------------------------------------------------------------- the vectors
 
 #[test]
 fn every_archive_case_has_answer_and_expectation() {
@@ -146,7 +146,7 @@ fn archive_rows_match_the_vectors() {
     assert_eq!(checked, 25);
 }
 
-// ---------------------------------------------------------------- 3: deletion through the catalog
+// ---------------------------------------------------------------- deletion through the catalog
 
 #[test]
 fn a_deletion_runs_through_the_catalog() {
@@ -172,7 +172,7 @@ fn a_deletion_runs_through_the_catalog() {
     }
 }
 
-// ---------------------------------------------------------------- 4, 5: licences
+// ---------------------------------------------------------------- licences
 
 #[test]
 fn the_downloads_of_every_case_match_the_vectors() {
@@ -251,7 +251,7 @@ fn laden_follows_the_mark() {
     ]);
 }
 
-// ---------------------------------------------------------------- 6: shellac years
+// ---------------------------------------------------------------- shellac years
 
 #[test]
 fn shellac_years_by_calendar() {
@@ -284,7 +284,7 @@ fn shellac_years_by_calendar() {
                (Some(1940), "unbekannt".into(), false, None));
 }
 
-// ---------------------------------------------------------------- 7, 8: fields and ids
+// ---------------------------------------------------------------- fields and ids
 
 #[test]
 fn shellac_is_never_loaded() {
@@ -332,7 +332,7 @@ fn ids_carry_the_app_prefix() {
     assert_eq!(rows[0].art, "musik");
 }
 
-// ---------------------------------------------------------------- 9: malformed is not empty
+// ---------------------------------------------------------------- malformed is not empty
 
 #[test]
 fn a_malformed_answer_is_an_error_not_an_empty_run() {
@@ -356,7 +356,7 @@ fn a_malformed_answer_is_an_error_not_an_empty_run() {
     assert!(matches!(rows_from_answer("jamendo", br#"{"items": []}"#, 2026, None), Err(ReadError::UnknownSource(_))));
 }
 
-// ---------------------------------------------------------------- 19: shellac only from shelves
+// ---------------------------------------------------------------- shellac only from shelves
 
 #[test]
 fn shellac_is_read_only_from_a_shelf() {
@@ -402,7 +402,7 @@ fn a_record_of_another_collection_is_a_foreign_answer() {
             "a record that names no collection cannot prove it belongs");
 }
 
-// ---------------------------------------------------------------- rows carry no rotation shelves yet
+// ---------------------------------------------------------------- only shellac rows carry shelves
 
 #[test]
 fn rows_carry_no_rows_before_the_rotation() {
@@ -428,9 +428,8 @@ fn rows_carry_no_rows_before_the_rotation() {
 #[test]
 fn the_program_shelves_are_the_vector_shelves() {
     // The program carries its own list of the theme shelves; the vectors keep
-    // a copy for the device sides. When they differ, the one behind the app
-    // is brought to it. `_quelle` is the note on where each file came from,
-    // not a part of the list.
+    // a copy for the device sides, and both have to be the same. `_quelle`
+    // names where each file came from and is no part of the list.
     let program: Value = serde_json::from_str(maer_sync_abruf::lauf::REGALE_JSON).unwrap();
     let vector = read_json(&root().join("schellack").join("regale.json"));
     assert!(program["regale"].as_array().is_some_and(|r| !r.is_empty()), "the program lists no shelf");

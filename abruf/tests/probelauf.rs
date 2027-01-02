@@ -8,9 +8,7 @@
 //! full pass of LibriVox into a throwaway catalog, then a delta into the
 //! same catalog, and prints the line of each run. Both have to pass the
 //! comparison of the echo with the real archive.org, which no fake can
-//! promise (the delta was refused for its echo from 29.11. to 02.12.2026,
-//! and only this probe can see such a fault before a host does). No witness
-//! here reaches the network unless both are given.
+//! promise. No witness here reaches the network unless both are given.
 
 use maer_sync::katalog::{Katalog, MAX_PAGE};
 use maer_sync_abruf::programm::Programm;
@@ -34,8 +32,8 @@ fn the_system_clock_moves_and_sleeps() {
 
 #[test]
 fn the_probe_run_without_its_variable_says_what_is_missing() {
-    // Run with `--ignored` but without the variable, the probe run ended
-    // green without a request: a green without a measurement.
+    // Run with `--ignored` but without the variable, the probe run is red:
+    // green without a request would claim a measurement.
     // The memory run of Radio Browser asks through the same door.
     let e = real_net(None).err().expect("the real net without its variable");
     assert!(e.contains("MAER_PROBELAUF=1"), "{e}");

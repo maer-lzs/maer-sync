@@ -124,7 +124,7 @@ fn live(k: &Katalog, quelle: &str) -> Vec<String> {
     k.full(quelle, None, MAX_PAGE).unwrap().zeilen.into_iter().map(|s| s.row.id).collect()
 }
 
-// ---------------------------------------------------------------- plan (3 to 7)
+// ---------------------------------------------------------------- plan
 
 const T: i64 = 1_764_000_000;
 
@@ -237,7 +237,7 @@ fn a_failed_run_is_retried_with_backoff() {
     assert_eq!(faellig(T + 7_200, &w), Some(Art::Voll));
 }
 
-// ---------------------------------------------------------------- full pass (8 to 12)
+// ---------------------------------------------------------------- full pass
 
 #[test]
 fn full_pass_counts_first_then_pages() {
@@ -271,8 +271,8 @@ fn full_pass_writes_when_the_count_agrees() {
 
 #[test]
 fn full_pass_refuses_a_short_or_doubled_pass() {
-    // The scrape count says 6, the pages carry 5 (since 02.12.2026 the pass
-    // counts against the scrape total, katalog_zaehlung.rs).
+    // The scrape count says 6, the pages carry 5: the pass counts against the
+    // scrape total (katalog_zaehlung.rs).
     let short: Handler = {
         let mut inner = archive_source("oldtimeradio", ids(5, "ot"), 10);
         Box::new(move |a, p| {
@@ -399,7 +399,7 @@ fn short_scrape_pages_and_an_empty_one_between_still_pass() {
     assert_eq!(live(&k, "librivox").len(), 5);
 }
 
-// ---------------------------------------------------------------- delta (13 to 16)
+// ---------------------------------------------------------------- delta
 
 fn delta_ready(name: &str, quelle: &str, records: Vec<String>) -> (Katalog, i64) {
     let (mut k, _) = katalog(name);
@@ -420,7 +420,7 @@ fn delta_asks_advancedsearch_since_the_last_run() {
     let urls: Vec<String> = log.borrow().iter().map(|(_, a)| a.url.clone()).collect();
     assert!(urls.iter().all(|u| u.starts_with("https://archive.org/advancedsearch.php")), "{urls:?}");
     let p: BTreeMap<String, String> = decode_params(&urls[0]).into_iter().collect();
-    // The form archive.org states back (katalog_delta.rs); "TO null" was refused for its echo.
+    // The form archive.org states back (katalog_delta.rs); the echo of any other form differs from the query.
     assert_eq!(p["q"], format!("{} AND addeddate:[{since}T00\\:00\\:00Z TO *]", base_query("otr").unwrap()));
     let pages: Vec<String> = urls.iter().map(|u| decode_params(u).into_iter().collect::<BTreeMap<_, _>>()["page"].clone()).collect();
     assert_eq!(pages, vec!["1", "2", "3"], "paged by rows and page");
@@ -460,7 +460,7 @@ fn an_empty_delta_is_a_quiet_success() {
     assert!(k.last_run("otr", "delta").unwrap().is_some());
 }
 
-// ---------------------------------------------------------------- shellac (17, 18)
+// ---------------------------------------------------------------- shellac
 
 fn shelf_source(per_shelf: BTreeMap<String, Vec<String>>) -> Handler {
     Box::new(move |a, p| {
@@ -514,7 +514,7 @@ fn a_shelf_larger_than_a_page_is_paged() {
     assert_eq!(live(&k, "schellack").len(), 7);
 }
 
-// ---------------------------------------------------------------- network (19 to 22, 26, 27)
+// ---------------------------------------------------------------- network
 
 #[test]
 fn every_request_names_the_client() {
@@ -607,7 +607,7 @@ fn redirects_are_bounded_and_never_leave_https() {
     assert!(matches!(n.get("http://archive.org/plain"), Err(HolFehler::NichtHttps(_))));
 }
 
-// ---------------------------------------------------------------- 28: an end in the middle
+// ---------------------------------------------------------------- an end in the middle
 
 #[test]
 fn an_end_between_pages_writes_nothing() {

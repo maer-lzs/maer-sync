@@ -133,8 +133,8 @@ pub struct Programm<H: Holer, U: Uhr> {
 
 impl<H: Holer, U: Uhr> Programm<H, U> {
     /// Read the run times, reading only: a run of another process may hold
-    /// the catalog (measured 26.11.2026: opened for writing beside a writer
-    /// it failed at once, and the program ended at its start). A file that
+    /// the catalog (measured 26.11.2026: opening for writing beside a writer
+    /// fails at once, which would end the program at its start). A file that
     /// is not there yet has no run times; the first run lays it down. A
     /// file that holds no catalog yet (no bytes, or no table `meta`, as a
     /// first run leaves it when it ends before the schema) is the same.

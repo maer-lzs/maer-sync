@@ -6,12 +6,11 @@
 //! The full pass of the archive.org sources read by scrape counts against
 //! the `total` of the scrape answer it reads, strictly; `numFound` of
 //! advancedsearch is a cross check that only writes both numbers into the
-//! line of the run (02.12.2026).
+//! line of the run, and refuses the pass only beyond a bound.
 //!
 //! Measured on librivox, 02.12.2026: advancedsearch `numFound=21989`, scrape
 //! `total=21988` and 21988 distinct records, no doubles; the two indexes of
-//! archive.org disagree by one, and the pass that counted against
-//! `numFound` was refused for it. The `total` of a scrape page is the rest
+//! archive.org may disagree by one. The `total` of a scrape page is the rest
 //! from its cursor on (21988, 11988, 1988 over three pages of 10 000), so
 //! only the first page names the count of the pass.
 
@@ -107,7 +106,7 @@ fn voll_gefragt(name: &str, numfound: usize, totals: Vec<usize>, ids: Vec<String
 
 #[test]
 fn c1_numfound_off_the_scrape_total_is_a_cross_check_only() {
-    // The pair of 02.12.2026, one smaller.
+    // The index of advancedsearch counts one more than the scrape total.
     let (b, k) = voll("c1", 4, vec![3], ids(3), 1000);
     assert_eq!(b.ausgang, Ok(()), "{}", b.zeile());
     assert_eq!(k.version("librivox").unwrap(), 1);
@@ -172,9 +171,9 @@ fn c6_only_the_first_page_names_the_count() {
     assert_eq!(b.gelesen, 5, "{}", b.zeile());
 }
 
-// The cross check has a bound (02.12.2026): the pass is refused when
+// The cross check has a bound: the pass is refused when
 // numFound stands further off the scrape total than 10 records or a
-// thousandth of the total, whichever is more. Measured that day on the four
+// thousandth of the total, whichever is more. Measured 02.12.2026 on the four
 // scrape sources: never more than one, either way.
 
 #[test]

@@ -265,9 +265,9 @@ fn settings() -> Einstellungen { Einstellungen { scrape_count: 10_000, adv_rows:
 #[test]
 fn a_count_that_moves_during_the_pass_is_counted_again() {
     // The scrape count says 5, a record is added before the pages are read:
-    // the second scrape count says 6 and the pass of 6 is written (since
-    // 02.12.2026 the pass counts against the scrape total; advancedsearch is
-    // a cross check, katalog_zaehlung.rs).
+    // the second scrape count says 6 and the pass of 6 is written. The
+    // pass counts against the scrape total; advancedsearch is a cross check
+    // (katalog_zaehlung.rs).
     let counts = Rc::new(RefCell::new(vec![5usize, 6]));
     let c2 = counts.clone();
     let handler: Handler = Box::new(move |a, p| {
@@ -339,8 +339,8 @@ fn netz_mit(handler: Handler) -> Netz<Fake, Clock> {
 #[test]
 fn the_program_starts_beside_an_empty_catalog_file() {
     // An empty file is what a first run leaves when it ends between laying
-    // the file down and writing the schema. It held the program off at every
-    // start, and the container restarted into the same end.
+    // the file down and writing the schema. Refusing it would end the program
+    // at every start.
     let (path, dir) = vor_dem_start("leer", |p| std::fs::write(p, b"").unwrap());
     let mut p = Programm::new(netz_mit(archive(2, 1920)), &path)
         .unwrap_or_else(|e| panic!("the program did not start beside an empty file: {e}"));

@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! The three findings of the first runs on a host (28.11.2026).
+//! Three things a run has to allow for, measured on 28.11.2026: the echo of
+//! archive.org, the count of Radio Browser and the speed of the Gutenberg
+//! mirror.
 //!
 //! Echo: archive.org states the query back without the parentheses around a
 //! single value and with the quotes as `&quot;` (measured on all twelve
-//! queries; the vector `schellack/ohne-jahr` carries the same). The fakes of
-//! the older witnesses echoed the query as asked, so none of them saw it.
+//! queries; the vector `schellack/ohne-jahr` carries the same). The fakes
+//! state the query back in that form.
 //!
 //! Radio Browser: the statistics count one station fewer than the pages list,
 //! in two runs one after the other; the list did not move. A list may stand

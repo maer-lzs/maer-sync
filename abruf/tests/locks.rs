@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! The lock file of the fetch program started as a copy of the service's;
-//! every crate both lock files name must keep the same version in both, so
-//! the catalog code is built and tested against what the service delivers.
+//! Every crate the lock file of the service names stands in the one of the
+//! fetch program in the same version, so the catalog code is built and tested
+//! against what the service delivers.
 
 use std::collections::BTreeMap;
 

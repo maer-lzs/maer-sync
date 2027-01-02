@@ -5,7 +5,7 @@
 
 //! Measurements, not witnesses: the peak memory of a full run of 190 000
 //! rows against a throwaway catalog. Run it by hand with `--ignored`; it
-//! prints the number for the report.
+//! prints the number.
 
 use maer_sync::katalog::{Katalog, Row};
 use maer_sync_abruf::lauf::{lauf, Einstellungen};

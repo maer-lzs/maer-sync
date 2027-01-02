@@ -3,17 +3,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! The delta of the five archive.org sources, and the message a refusal
-//! that repeats leaves (02.12.2026).
+//! The delta of the five archive.org sources, and the message a source
+//! leaves that is refused again and again.
 //!
 //! Delta: archive.org states the bound on `addeddate` back as a time with
 //! masked colons and an open upper end, whatever form it was asked in
 //! (measured on four forms, librivox and the jazz shelf: `2026-11-27 TO
 //! null`, `2026-11-27 TO *`, `2026-11-27T00:00:00Z TO *`, and
 //! `2026-11-27T00\:00\:00Z TO *`; the count was the same, only the last came
-//! back as asked). From 29.11. to 01.12. every delta of the five sources was
-//! refused for its echo, 70 times; the fakes of the older witnesses echoed
-//! the query as asked, so none of them saw it.
+//! back as asked). A fake that echoes the query as asked cannot show a
+//! mismatch, so the fakes state it back in the measured form.
 //!
 //! Message: a source refused three runs in a row, or refused again 24 hours
 //! after the first refusal of the row, leaves one message, until a run of it
@@ -55,11 +54,11 @@ impl Holer for Fake {
     }
 }
 
-/// The full pass of the log: librivox, 28.11.2026 09:40:54 UTC.
+/// The time of the full pass: 28.11.2026 09:40:54 UTC.
 const VOLL_MS: i64 = 1_795_858_854_000;
 const TAG_MS: i64 = 86_400_000;
 
-/// The pair of the log (01.12.2026 20:44, librivox), as it stands there.
+/// A query with the bound in one form, and as archive.org states it back.
 const LOG_GESTELLT: &str = "collection:librivoxaudio AND addeddate:[2026-11-27 TO null]";
 const LOG_ZURUECK: &str = "collection:librivoxaudio AND addeddate:[2026-11-27T00\\:00\\:00Z TO *]";
 
@@ -114,8 +113,8 @@ fn asked(log: &Rc<RefCell<Vec<Anfrage>>>) -> Vec<String> {
     log.borrow().iter().filter_map(|a| decode_params(&a.url).into_iter().find(|(k, _)| k == "q").map(|(_, v)| v)).collect()
 }
 
-/// A full pass of `quelle` at the time of the log, then a delta three days
-/// later; the answer of the delta.
+/// A full pass of `quelle`, then a delta three days later; the answer of the
+/// delta.
 fn voll_dann_delta(name: &str, quelle: &str, echo: Echo) -> (maer_sync_abruf::lauf::Laufbericht, Vec<String>, Katalog) {
     let mut n = net(archive(echo), VOLL_MS);
     let mut k = katalog(&format!("{name}-{quelle}"));
@@ -152,8 +151,8 @@ fn d2_the_echo_of_archive_org_passes_the_delta_of_all_five_sources() {
 
 #[test]
 fn d3_the_comparison_stays_strict_on_the_pair_of_the_log() {
-    // The pair of the log differs: the comparison does not learn to read a
-    // bound in another form; the query changes, not the comparison.
+    // The two forms differ: the comparison does not read a bound in another
+    // form, so the query has to be asked in the form that comes back.
     assert!(!echo_gleich(LOG_GESTELLT, LOG_ZURUECK));
     assert!(!echo_gleich("addeddate:[2026-11-27T00:00:00Z TO *]", "addeddate:[2026-11-27T00\\:00\\:00Z TO *]"),
             "unmasked colons are another query");
