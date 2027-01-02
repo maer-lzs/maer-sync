@@ -42,13 +42,13 @@ Statement by statement, with the paths and the contract: [docs/design.md](docs/d
 
 ## Quick start
 
-Run on 27.12.2026 from a fresh clone at the code of `v0.5.0` on a Debian host (x86_64). The full run with its output is in [docs/container.md](docs/container.md).
+Run on 02.01.2027 from a fresh clone at the code of `v0.6.0` on a Debian host (x86_64). The full run with its output is in [docs/container.md](docs/container.md).
 
 1. Fetch it and start it:
 
        git clone https://github.com/maer-lzs/maer-sync.git
        cd maer-sync
-       git checkout v0.5.0
+       git checkout v0.6.0
        docker compose up -d --build
        docker compose exec maer-sync /maer-sync health
 

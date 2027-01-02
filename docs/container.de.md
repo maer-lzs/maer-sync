@@ -4,9 +4,9 @@ Der Schnellstart mit Docker, so wie er gelaufen ist, und was das Abbild und die 
 
 ## Schnellstart mit Docker
 
-**Gelaufen am 27.12.2026 auf einem Debian-Server (x86_64, Docker 29.10.2, Compose
+**Gelaufen am 02.01.2027 auf einem Debian-Server (x86_64, Docker 29.10.2, Compose
 5.8.1)**, aus einem frischen Klon von `github.com/maer-lzs/maer-sync` beim Code
-von `v0.5.0`, mit eigenem Projektnamen und Port neben einem laufenden Dienst
+von `v0.6.0`, mit eigenem Projektnamen und Port neben einem laufenden Dienst
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). Die
 Ausgabe unter jedem Befehl ist die, die zurückkam; wo der veröffentlichte Port
 erscheint, ist es dieser Port. **In dieser Probe nicht gelaufen: die App
@@ -19,12 +19,12 @@ Namen, der auf ihn zeigt, hier `sync.example.com`. Sechs Schritte von nichts
 bis zu einem angemeldeten Gerät:
 
 **1. Holen und starten.** Der erste Start baut das Abbild und braucht das
-Netz; der Bau dauerte auf dem gemessenen Server 76 Sekunden, das Grundabbild
+Netz; der Bau dauerte auf dem gemessenen Server 84 Sekunden, das Grundabbild
 war dort schon da; auf einem langsameren dauert er länger.
 
     git clone https://github.com/maer-lzs/maer-sync.git
     cd maer-sync
-    git checkout v0.5.0
+    git checkout v0.6.0
     docker compose up -d --build
     docker compose exec maer-sync /maer-sync health
 
@@ -140,6 +140,10 @@ Gelaufen am 23.12.2026 mit eigenem Projektnamen: von `v0.4.1` auf einen
 Build, der das Schema des Speichers anhebt, und zurück. Das neue Abbild war
 vorher gebaut, die Zeile mit `git` und das `--build` gehörten also nicht zu
 diesem Lauf.
+**`v0.5.0` und `v0.6.0` verwenden denselben Speicher.** Für den Rückweg zwischen
+diesen beiden reicht deshalb das ältere Abbild, es muss nichts zurückgespielt
+werden. Getestet am 02.01.2027 mit zwei angemeldeten Geräten, hin, zurück und
+wieder hin: Beide blieben angemeldet, und nichts ging verloren.
 **Behalte das Abbild, das gerade läuft, unter einem eigenen Namen und sichere
 den Speicher damit, bevor du das nächste baust.**
 
@@ -329,9 +333,9 @@ gepinnten Umgebung wie `werkzeug/bau.sh`; die zweite ist leer (`FROM scratch`)
 und bekommt die Binärdatei, das Datenverzeichnis, ein leeres `/tmp` und die
 beiden Lizenztexte. Keine Shell, keine C-Bibliothek, kein Paketmanager, und
 damit nichts unter der Binärdatei, das zu aktualisieren wäre. Gemessen am
-02.01.2027 mit `v0.5.0`: der Dateibaum ist exportiert 5368320 Bytes groß, davon
-die Binärdatei 5319632 und die beiden Lizenztexte 37718; Docker führt das
-gespeicherte Abbild mit 7838050 Bytes.
+02.01.2027 mit `v0.6.0`: der Dateibaum ist exportiert 5433856 Bytes groß, davon
+die Binärdatei 5383456 und die beiden Lizenztexte 37718; Docker führt das
+gespeicherte Abbild mit 7927617 Bytes.
 
 Ein Container beantwortet mehrere der Schritte aus [Von Hand einrichten](setup.de.md) auf einmal: Schritt
 1 erledigt sich ohnehin, und `restart: unless-stopped` **ersetzt Schritt 8

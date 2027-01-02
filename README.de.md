@@ -42,13 +42,13 @@ Aussage für Aussage, mit den Pfaden und dem Vertrag: [docs/design.de.md](docs/d
 
 ## Schnellstart
 
-Gelaufen am 27.12.2026 aus einem frischen Klon beim Code von `v0.5.0` auf einem Debian-Server (x86_64). Der ganze Lauf mit seiner Ausgabe steht in [docs/container.de.md](docs/container.de.md).
+Gelaufen am 02.01.2027 aus einem frischen Klon beim Code von `v0.6.0` auf einem Debian-Server (x86_64). Der ganze Lauf mit seiner Ausgabe steht in [docs/container.de.md](docs/container.de.md).
 
 1. Holen und starten:
 
        git clone https://github.com/maer-lzs/maer-sync.git
        cd maer-sync
-       git checkout v0.5.0
+       git checkout v0.6.0
        docker compose up -d --build
        docker compose exec maer-sync /maer-sync health
 

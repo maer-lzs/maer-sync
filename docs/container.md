@@ -4,8 +4,8 @@ The quick start with Docker as it was run, and what the image and the compose fi
 
 ## Quick start with Docker
 
-**Run on 27.12.2026 on a Debian host (x86_64, Docker 29.10.2, Compose 5.8.1)**,
-from a fresh clone of `github.com/maer-lzs/maer-sync` at the code of `v0.5.0`,
+**Run on 02.01.2027 on a Debian host (x86_64, Docker 29.10.2, Compose 5.8.1)**,
+from a fresh clone of `github.com/maer-lzs/maer-sync` at the code of `v0.6.0`,
 with its own project name and port beside a running service
 (`COMPOSE_PROJECT_NAME=maer-sync-probe`, `MAER_SYNC_HOST_PORT=18199`). The
 output under each command is the one that came back; where the published port
@@ -19,12 +19,12 @@ points at it, here `sync.example.com`. Six steps from nothing to a signed-in
 device:
 
 **1. Fetch it and start it.** The first start builds the image and needs the
-network; the build took 76 seconds on the measured host, which had
+network; the build took 84 seconds on the measured host, which had
 the base image already, and takes longer on a slower one.
 
     git clone https://github.com/maer-lzs/maer-sync.git
     cd maer-sync
-    git checkout v0.5.0
+    git checkout v0.6.0
     docker compose up -d --build
     docker compose exec maer-sync /maer-sync health
 
@@ -137,6 +137,10 @@ once, at least twelve characters.
 Run on 23.12.2026 with a project name of its own: from `v0.4.1` to a build
 that raises the store schema, and back. The new image was built beforehand,
 so the line with `git` and the `--build` were not part of that run.
+**`v0.5.0` and `v0.6.0` use the same store.** To go back from one to the other
+you only need the older image, and nothing has to be restored. Tested on
+02.01.2027 with two signed-in devices, there, back and there again: both stayed
+signed in, and nothing was lost.
 **Keep the image now in use, under a name of its own, and back up the
 store with it, before you build the next one.**
 
@@ -320,9 +324,9 @@ The image has two stages. The first builds the binary in the same pinned
 environment as `werkzeug/bau.sh`; the second is empty (`FROM scratch`) and
 receives the binary, the data directory, an empty `/tmp` and the two license
 texts. No shell, no C library, no package manager, and so nothing underneath
-the binary to update. Measured on 02.01.2027 with `v0.5.0`: the
-exported file tree is 5368320 bytes, of which the binary is 5319632 and the two
-license texts 37718; Docker lists the stored image at 7838050 bytes.
+the binary to update. Measured on 02.01.2027 with `v0.6.0`: the
+exported file tree is 5433856 bytes, of which the binary is 5383456 and the two
+license texts 37718; Docker lists the stored image at 7927617 bytes.
 
 A container answers several of the [setup steps](setup.md) at once: step 1 is
 settled anyway, and `restart: unless-stopped` **replaces step 8 entirely**: no unit
