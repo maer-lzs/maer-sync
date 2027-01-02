@@ -41,11 +41,11 @@ everything else works as before.
 
 **Switch it on:**
 
-    MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \
-      docker compose --profile katalog up -d
+    echo MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db >> .env
+    docker compose --profile katalog up -d
 
-Set `MAER_SYNC_KATALOG` in the environment of compose (or in `.env`) so
-the service reads the file, and start the profile so the fetch program runs.
+The line in `.env` lets the service read the file, and the profile starts the
+fetch program.
 Its log has one line per run, `lauf quelle=... ausgang=...`. When a source
 is refused three runs in a row, or again a day after its first refusal, the
 log gets one line more, `meldung quelle=... wiederholt abgewiesen grund=...`,
@@ -99,8 +99,8 @@ a server it went past (`uebergangen=...`). Every run ends after four hours
 again.
 
 **Switch it off:** `docker compose --profile katalog stop maer-sync-abruf`,
-unset `MAER_SYNC_KATALOG`, and `docker compose up -d`; the catalog paths
-answer 404 again. (If the variable stands in `.env`, take the line out there.)
+take the line `MAER_SYNC_KATALOG` out of `.env`, and `docker compose up -d`; the
+catalog paths answer 404 again.
 
 **Remove the volume of the catalog** only when you want the space back; the
 next run rebuilds it. The service mounts it too, so both containers have to be removed first.

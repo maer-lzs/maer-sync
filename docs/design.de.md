@@ -34,8 +34,8 @@ Vektoren oder aus dem Vertrag geschrieben. Die Rust-Suite hält sich Fall für
 Fall an sie, und wo Fassung 6 anders antwortet, steht die Ausnahme mit ihrem
 Grund dabei (siehe `vektoren/README.md`).
 
-**Der Rückweg ist die vorherige Binärdatei und eine Sicherung des Speichers**, keine
-zweite Sprache. Siehe [„Einen laufenden Server aktualisieren, und der Rückweg“ in „Einen laufenden Server betreiben“](operation.de.md).
+**Der Rückweg ist die vorherige Binärdatei, und dazu eine Sicherung des Speichers, falls
+sich das Schema geändert hat.** Siehe [„Einen laufenden Server aktualisieren, und der Rückweg“ in „Einen laufenden Server betreiben“](operation.de.md).
 
 ## Warum es das gibt
 

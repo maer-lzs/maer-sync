@@ -66,7 +66,7 @@ Run on 02.01.2027 from a fresh clone at the code of `v0.6.0` on a Debian host (x
 
 4. Put a proxy with TLS in front that passes the WebSocket upgrade through, and check it: without a token the upgrade answers `403`; a `401` means the proxy dropped it. **The nginx example was run with nginx 1.29.8 in front of the service, with another port and a self-signed certificate:** sign-in, a document of 60 MB and a changes socket idle for 125 seconds went through. The lines for Caddy and nginx: [docs/container.md](docs/container.md#quick-start-with-docker).
 
-If `8099` is taken on your host, start with `MAER_SYNC_HOST_PORT=18099` in front of `docker compose up`; the service inside stays on `8099`.
+If `8099` is taken on your host, write the line `MAER_SYNC_HOST_PORT=18099` into a file `.env` beside `compose.yaml` before the first start; the service inside stays on `8099`.
 
 Without Docker, step by step, with a unit file and a backup that proves itself: [docs/setup.md](docs/setup.md).
 
@@ -91,8 +91,8 @@ The whole procedure, and what the way back costs: [docs/operation.md](docs/opera
 
 The service can carry an index of free catalogs, so devices read them from your host instead of asking every source themselves. Off unless you set `MAER_SYNC_KATALOG` and start the profile of the fetch program:
 
-    MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \
-      docker compose --profile katalog up -d
+    echo MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db >> .env
+    docker compose --profile katalog up -d
 
 What it asks, what it stores and how to switch it off: [docs/catalog.md](docs/catalog.md).
 

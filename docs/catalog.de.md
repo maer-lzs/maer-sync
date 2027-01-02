@@ -44,12 +44,11 @@ die Katalogpfade mit 404 oder 503, und alles andere funktioniert wie zuvor.
 
 **Einschalten:**
 
-    MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \
-      docker compose --profile katalog up -d
+    echo MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db >> .env
+    docker compose --profile katalog up -d
 
-Setz `MAER_SYNC_KATALOG` in der Umgebung von Compose (oder in `.env`), damit
-der Dienst die Datei liest, und starte das Profil, damit das Abrufprogramm
-läuft. Sein Log hat eine Zeile pro Lauf, `lauf quelle=... ausgang=...`. Wird
+Die Zeile in `.env` lässt den Dienst die Datei lesen, und das Profil startet das
+Abrufprogramm. Sein Log hat eine Zeile pro Lauf, `lauf quelle=... ausgang=...`. Wird
 eine Quelle dreimal in Folge abgewiesen, oder einen Tag nach ihrer ersten
 Abweisung noch einmal, kommt eine Zeile dazu,
 `meldung quelle=... wiederholt abgewiesen grund=...`, einmal, bis ein Lauf
@@ -106,9 +105,8 @@ wenn mehr als ein Zehntel ausfiel. Ein Radio-Browser-Lauf nennt einen
 erneut versucht.
 
 **Ausschalten:** `docker compose --profile katalog stop maer-sync-abruf`,
-`MAER_SYNC_KATALOG` entfernen und `docker compose up -d`; die Katalogpfade
-antworten wieder mit 404. (Steht die Variable in `.env`, nimm die Zeile dort
-heraus.)
+die Zeile `MAER_SYNC_KATALOG` aus `.env` nehmen und `docker compose up -d`; die
+Katalogpfade antworten wieder mit 404.
 
 **Entfern das Volume des Katalogs** nur, wenn du den Platz zurückhaben willst;
 der nächste Lauf baut es neu auf. Der Dienst bindet es auch ein, also müssen

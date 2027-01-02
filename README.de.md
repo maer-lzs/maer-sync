@@ -66,7 +66,7 @@ Gelaufen am 02.01.2027 aus einem frischen Klon beim Code von `v0.6.0` auf einem 
 
 4. Stell einen Proxy mit TLS davor, der das WebSocket-Upgrade durchreicht, und prüf ihn: ohne Token antwortet das Upgrade mit `403`; ein `401` heißt, dass der Proxy es verschluckt hat. **Das nginx-Beispiel lief mit nginx 1.29.8 vor dem Dienst, mit einem anderen Port und einem selbst ausgestellten Zertifikat:** Anmeldung, ein Dokument von 60 MB und ein Änderungssocket, der 125 Sekunden still war, gingen durch. Die Zeilen für Caddy und nginx: [docs/container.de.md](docs/container.de.md).
 
-Ist `8099` auf deinem Server belegt, starte mit `MAER_SYNC_HOST_PORT=18099` vor `docker compose up`; im Container bleibt der Dienst auf `8099`.
+Ist `8099` auf deinem Server belegt, schreib vor dem ersten Start die Zeile `MAER_SYNC_HOST_PORT=18099` in eine Datei `.env` neben `compose.yaml`; im Container bleibt der Dienst auf `8099`.
 
 Ohne Docker, Schritt für Schritt, mit Unitdatei und einer Sicherung, die sich selbst prüft: [docs/setup.de.md](docs/setup.de.md).
 
@@ -91,8 +91,8 @@ Der ganze Ablauf, und was der Rückweg kostet: [docs/operation.de.md](docs/opera
 
 Der Dienst kann einen Index freier Kataloge tragen, damit die Geräte sie von deinem Server lesen, statt jede Quelle selbst zu fragen. Aus, solange du nicht `MAER_SYNC_KATALOG` setzt und das Profil des Abrufprogramms startest:
 
-    MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \
-      docker compose --profile katalog up -d
+    echo MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db >> .env
+    docker compose --profile katalog up -d
 
 Was es fragt, was es speichert und wie du es wieder abschaltest: [docs/catalog.de.md](docs/catalog.de.md).
 

@@ -31,14 +31,24 @@ the copy. If it answers 200, no device needs to sign in again.
 6. Prove it with `health` **and** `/v2/key`, locally and through the proxy.
 7. Count the documents with a backup and compare against step 2.
 
-**The way back** is the previous binary and the backup from step 2: stop, put
-the previous binary back, put the backup in the place of the store, start,
-prove.
-**Everything written after that backup is lost**, and that is the price of the
-way back rather than an accident of it. A newer build may have raised the
-schema, and an older build refuses a store written by a newer one; it says so
-and does not serve. So the backup goes back, not the file that the newer build
-touched.
+**The way back, first the binary alone.** Stop the service, put the previous
+binary back, start it, and prove it with `health`. This keeps everything written
+since. It is enough as long as the new version left the store schema as it was.
+`v0.5.0` and `v0.6.0` use the same store, so nothing has to be restored between
+these two.
+
+    sudo systemctl stop maer-sync.service
+    sudo install -o <serviceuser> -g <serviceuser> -m 755 \
+      "<the previous binary>" /srv/maer-sync/maer-sync
+    sudo systemctl start maer-sync.service
+    sleep 2
+    MAER_SYNC_BIND=127.0.0.1:8099 /srv/maer-sync/maer-sync health
+
+    healthy: 127.0.0.1:8099
+
+**The backup from step 2 has to go back too only if the previous binary refuses
+the store because of its schema.** Everything written after that backup is then
+missing from the service. The commands below are for that case.
 
 **The store is up to three files; always move them aside together.**
 `sync.sqlite-wal` holds the latest writes, `sync.sqlite-shm` belongs to it,
@@ -71,7 +81,7 @@ in place and served every document of the backup after these lines. The
 container has [its own commands](container.md#updating-the-container-and-the-way-back)
 for the same way.
 
-**Going back also brings back the passwords and the sign-ins of the backup.** A
+**Putting the backup back also brings back its passwords and sign-ins.** A
 password that was replaced after the backup signs in again, the new one does
 not, and every token that was withdrawn since opens the documents again: also
 the one on a stolen phone, if that was the reason for the change. So when a

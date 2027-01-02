@@ -144,6 +144,9 @@ diesem Lauf.
 diesen beiden reicht deshalb das ältere Abbild, es muss nichts zurückgespielt
 werden. Getestet am 02.01.2027 mit zwei angemeldeten Geräten, hin, zurück und
 wieder hin: Beide blieben angemeldet, und nichts ging verloren.
+**Wenn du Werte wie `MAER_SYNC_HOST_PORT` oder `MAER_SYNC_KATALOG` vor einen Befehl
+geschrieben hast, trag sie zuerst in eine Datei `.env` neben `compose.yaml` ein.**
+Sonst starten die folgenden Befehle den Dienst ohne sie.
 **Behalte das Abbild, das gerade läuft, unter einem eigenen Namen und sichere
 den Speicher damit, bevor du das nächste baust.**
 
@@ -294,10 +297,11 @@ nicht mehr brauchst. Gelaufen am 23.12.2026 mit `before-update.sqlite`.
 ### Der Katalogindex im Container
 
 Gelaufen in der Probe am 28.11.2026 bei `v0.4.0`; der Bau des
-Abrufprogramms und der Start beider dauerten 72 Sekunden:
+Abrufprogramms und der Start beider dauerten 72 Sekunden, damals mit dem Wert vor
+dem Befehl statt in `.env`:
 
-    MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \
-      docker compose --profile katalog up -d --build
+    echo MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db >> .env
+    docker compose --profile katalog up -d --build
     docker compose logs --no-log-prefix maer-sync-abruf
 
     abruf: started, catalog /var/lib/maer-sync-katalog/katalog.db
@@ -352,7 +356,8 @@ durchreichen, und das bleibt der Teil, der still scheitert.
 
 **Wenn `8099` auf deinem Server belegt ist, setz den Port, statt die Datei zu bearbeiten:**
 
-    MAER_SYNC_HOST_PORT=18099 docker compose up -d
+    echo MAER_SYNC_HOST_PORT=18099 >> .env
+    docker compose up -d
 
 Nur der veröffentlichte Port wandert; im Container bleibt der Dienst auf
 `8099`, und ebenso alles, worauf der Proxy aus Schritt 7 eingestellt ist.

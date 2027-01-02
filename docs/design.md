@@ -32,8 +32,8 @@ version 5; others are published vectors or were written from the contract. The
 Rust suite holds itself to them case by case, and where version 6 answers
 otherwise the exception is named with its reason (see `vektoren/README.md`).
 
-**The way back is the previous binary and a backup of the store**, not a
-second language. See [Updating a running host, and the way back](operation.md#updating-a-running-host-and-the-way-back).
+**The way back is the previous binary, and also a backup of the store if the
+schema has changed.** See [Updating a running host, and the way back](operation.md#updating-a-running-host-and-the-way-back).
 
 ## Why it exists
 

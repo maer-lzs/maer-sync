@@ -31,13 +31,24 @@ Antwortet er 200, muss sich kein Gerät neu anmelden.
 6. Beweis es mit `health` **und** `/v2/key`, lokal und durch den Proxy.
 7. Zähl die Dokumente mit einer Sicherung und vergleich mit Schritt 2.
 
-**Der Rückweg** ist die vorherige Binärdatei und die Sicherung aus Schritt 2: stoppen, die
-vorherige Binärdatei zurücklegen, die Sicherung an die Stelle des Speichers legen, starten, beweisen.
-**Alles, was nach dieser Sicherung geschrieben wurde, ist verloren**, und das ist der Preis des
-Rückwegs, kein Unfall dabei. Ein neuerer Build kann das Schema angehoben haben,
-und ein älterer Build weist einen Speicher ab, den ein neuerer geschrieben hat; er sagt das
-und läuft nicht. Also geht die Sicherung zurück, nicht die Datei, die der neuere Build
-angefasst hat.
+**Der Rückweg, zuerst nur die Binärdatei.** Stopp den Dienst, leg die vorherige
+Binärdatei zurück, starte ihn und prüf ihn mit `health`. So bleibt alles erhalten, was
+seitdem geschrieben wurde. Das genügt, solange die neue Version das Schema des Speichers
+nicht verändert hat. `v0.5.0` und `v0.6.0` verwenden denselben Speicher, zwischen diesen
+beiden muss also nichts zurückgespielt werden.
+
+    sudo systemctl stop maer-sync.service
+    sudo install -o <serviceuser> -g <serviceuser> -m 755 \
+      "<the previous binary>" /srv/maer-sync/maer-sync
+    sudo systemctl start maer-sync.service
+    sleep 2
+    MAER_SYNC_BIND=127.0.0.1:8099 /srv/maer-sync/maer-sync health
+
+    healthy: 127.0.0.1:8099
+
+**Die Sicherung aus Schritt 2 muss nur dann auch zurück, wenn die vorherige Binärdatei den
+Speicher wegen seines Schemas abweist.** Was nach dieser Sicherung geschrieben wurde, fehlt
+dann im Dienst. Die Befehle darunter gelten für diesen Fall.
 
 **Der Speicher besteht aus bis zu drei Dateien, leg sie immer zusammen beiseite.**
 `sync.sqlite-wal` hält die letzten Schreibvorgänge, `sync.sqlite-shm` gehört dazu,
@@ -69,7 +80,7 @@ Build, der das Schema angehoben hatte: der ältere Build wies ab, solange die `-
 dalag, und lieferte nach diesen Zeilen jedes Dokument der Sicherung aus. Der
 Container hat für denselben Weg [eigene Befehle](container.de.md#den-container-aktualisieren-und-der-rückweg).
 
-**Ein Rückweg bringt auch die Passwörter und Anmeldungen der Sicherung zurück.** Ein
+**Mit der Sicherung kommen auch ihre Passwörter und Anmeldungen zurück.** Ein
 Passwort, das nach der Sicherung ersetzt wurde, meldet wieder an, das neue nicht, und
 jedes seither zurückgezogene Token öffnet die Dokumente wieder: auch das auf einem
 gestohlenen Telefon, falls das der Grund für den Wechsel war. Wurde nach der Sicherung

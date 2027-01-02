@@ -141,6 +141,9 @@ so the line with `git` and the `--build` were not part of that run.
 you only need the older image, and nothing has to be restored. Tested on
 02.01.2027 with two signed-in devices, there, back and there again: both stayed
 signed in, and nothing was lost.
+**If you set values such as `MAER_SYNC_HOST_PORT` or `MAER_SYNC_KATALOG` in front
+of a command, first write them into a file named `.env` beside `compose.yaml`.**
+Otherwise the commands below start the service without them.
 **Keep the image now in use, under a name of its own, and back up the
 store with it, before you build the next one.**
 
@@ -286,10 +289,11 @@ the way back. Run on 23.12.2026 with `before-update.sqlite`.
 ### The catalog index in the container
 
 Run in the trial on 28.11.2026 at `v0.4.0`; it took 72 seconds to build
-the fetch program and start both:
+the fetch program and start both, then with the value in front of the command
+instead of in `.env`:
 
-    MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db \
-      docker compose --profile katalog up -d --build
+    echo MAER_SYNC_KATALOG=/var/lib/maer-sync-katalog/katalog.db >> .env
+    docker compose --profile katalog up -d --build
     docker compose logs --no-log-prefix maer-sync-abruf
 
     abruf: started, catalog /var/lib/maer-sync-katalog/katalog.db
@@ -343,7 +347,8 @@ fails quietly.
 
 **If `8099` is taken on your host, set the port instead of editing the file:**
 
-    MAER_SYNC_HOST_PORT=18099 docker compose up -d
+    echo MAER_SYNC_HOST_PORT=18099 >> .env
+    docker compose up -d
 
 Only the published port moves; inside the container the service stays on
 `8099`, and so does everything the proxy in step 7 is configured against.
