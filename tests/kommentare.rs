@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
-//! Code is no place for decisions: a comment says what the code does and,
-//! where it is not obvious, why it has to. Work-order codes (a letter and a
-//! number, as `K3a-4`) and references to who decided what stay out of
-//! comments; the date of a measurement may stay.
+//! A comment says what the code does and, where it is not obvious, why it has
+//! to. This fence refuses a short reference code (a capital K with a number)
+//! and a reference to a choice by its date, its code or who made it; the date of
+//! a measurement may stay. tests/test_comments.py refuses further forms, in more
+//! kinds of files.
 
 fn code_tokens(line: &str) -> Vec<String> {
     // A capital K, one or more digits, an optional small letter, an optional
@@ -146,7 +147,7 @@ fn faults(kind: Kind, text: &str) -> Vec<(usize, String)> {
         // A reference to a decision: the word with a date, or who decided.
         let word = low.contains("decision") || low.contains("decided") || low.contains("entscheid");
         let who = low.contains("operator's decision") || low.contains("decision of the operator") || low.contains("operator decided");
-        // ... or a decision named by its code ("decision D4").
+        // ... or a decision named by its code, a letter and a number.
         let coded = low.split("decision d").skip(1).any(|r| r.starts_with(|c: char| c.is_ascii_digit()));
         // The German noun "Entscheid" names a decision taken somewhere
         // else; "Entscheidung" and "entscheidet" say what code decides.
